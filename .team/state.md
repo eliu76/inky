@@ -71,6 +71,8 @@ The user wants "a nice web UI" and asked to be asked for more details when we re
 
 ## Later (not in Phase 1, not approved for building)
 
+Planned in detail in `spec.md`, section "After Phase 1: email, schedules and proactive help" (R14 to R19, rules G1 to G11, attacks M1 to M19). Not approved for building. Q6 to Q9 are open and block nothing in Phase 1.
+
 The user's long-term goal is a fully fledged personal agent, reached in small steps. Candidates outside `BRIEF.md` Phases 1 to 4, each to be added as a tool with its own gate rules:
 
 - Memory: notes the user can view and clear
@@ -139,3 +141,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: User on T10: "do A". Not included: permission to keep fixing without asking, so another failed review of T10 goes back to the user.
 - 2026-12-26: T14a passed review. T14c fixes its minor findings before any wiring, above all a hidden resend in Node's `fetch` after a 421. The user asked which integrations are planned; answered from BRIEF.md (Google Calendar and Telegram now, Vapi and Stripe Link in later phases) and asked for further wishes.
 - 2026-12-26: T14c passed review: at most one request per call for 41 replies and faults, and nothing sent to a server with an untrusted certificate.
+- 2026-12-26: User, in writing: "i also want inky to be able to read emails, gather important information from them, create scheculdes, being proactive, etc. make sure thats in the plan as well". Decision: planned as a phase after Phase 1 (REQ-6), because CLAUDE.md allows one phase at a time and reading email needs new access and its own gate rules. Phase 1 does not change. Email replies stay out of scope, as BRIEF.md says.
+- 2026-12-26: `pm` planned email, schedules and proactive messages as steps after Phase 1. Checked by diff: Phase 1 requirements, policy table, tasks and attacks are unchanged; Part B of R13 now points to the new section. Lines for BRIEF.md are proposed in the spec, and the user decides about them.
