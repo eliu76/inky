@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img">
+<title>Inky</title>
+<path fill="#EEF3F2" fill-rule="evenodd" d="M6 17V11C6 5 10 1 16 1S26 5 26 11V17ZM8.5 11a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0ZM17.5 11a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0Z"/>
+<path fill="#EEF3F2" d="M12 10h4v2h-4ZM21 10h4v2h-4Z"/>
+<rect x="0" y="17" width="32" height="3" rx="1.5" fill="#5CC8D6"/>
+<path fill="none" stroke="#EEF3F2" stroke-width="4" stroke-linecap="round" d="M11 16V25C11 28.5 9 30 6.5 30S2 28 2 25.5S3.5 22.5 5.5 23"/>
+<g transform="matrix(-1 0 0 1 32 0)"><path fill="none" stroke="#EEF3F2" stroke-width="4" stroke-linecap="round" d="M11 16V25C11 28.5 9 30 6.5 30S2 28 2 25.5S3.5 22.5 5.5 23"/></g>
+</svg>

@@ -1,25 +1,34 @@
 # Inky visual style
 
-Ink on paper, one tide-blue accent, and a gate. Calm on the surface, with the mischief in the mark.
+Ink on paper, one tide-blue accent, and a rail. Calm on the surface, with the mischief in the mark.
 
 ## Logo
 
-Recommended: **1, The Gate**. It shows the whole product in one picture (an arm, one opening, a gate in it), where the other two show only the character or the name. It also holds up in one colour and at 16 pixels.
+**The Lookout.** Inky leans on a rail, eyes sideways, with two curled arms over the edge. The rail carries the accent colour.
 
-Files in `logo/` are named `<concept>-<form>[-dark|-mono].svg`.
-
-| Form | Use |
+| File in `logo/` | Use at |
 |---|---|
-| `logo` | Symbol with the name. Headers, README |
-| `symbol` | Symbol alone, 48 px and up |
-| `small` | Simplified drawing, under 48 px (favicon, avatar) |
+| `inky-logo` | Symbol with the name. Headers, README. 120 px wide and up |
+| `inky-symbol` | Symbol alone, 48 px and up |
+| `inky-small` | 24 to 47 px (drawn on a 32 px grid) |
+| `inky-small-16` | Under 24 px, best at exactly 16 px (tab favicon) |
+| `inky-app-icon` | App icons and avatars, including round ones |
 
 - No suffix is for light backgrounds, `-dark` for dark ones.
-- `-mono` uses `currentColor`. Inline it to set the colour; loaded through `<img>` it draws black.
-- Keep clear space around the logo of at least a quarter of the symbol's height.
-- Smallest sizes: symbol 48 px, small 16 px, logo with name 96 px wide.
-- Do not recolour the gate to a state colour, rotate the mark or add effects.
-- The lettering is drawn for this logo. Do not retype the name in a font to replace it.
+- `-mono` uses `currentColor`. Inline it to set the colour; loaded through `<img>` it draws black. The rail breaks around the arms (at 16 px it stays whole).
+- `inky-app-icon-mono` is a tile in one colour with the octopus cut out. What is behind it shows through.
+- Concepts not chosen are kept in `concepts/`. Do not use them.
+
+**Clear space:** at least a quarter of the symbol's height on every side. The app icon has its own margin.
+
+**Do not:**
+
+- Scale the large symbol below 48 px, or a small drawing up past its range.
+- Remove the rail, or colour it with anything but the accent (one-colour files excepted). Never use a state colour.
+- Add a nose, mouth, fingers or more arms. A nose or fingers over the rail turn it into another drawing.
+- Straighten the curls, or add a wavy hem under the head. Both make it read as a ghost.
+- Turn the eyes forward, rotate or mirror the mark, or add effects.
+- Retype the name in a font. The lettering is drawn for this logo.
 
 ## Colour
 
@@ -29,7 +38,7 @@ Files in `logo/` are named `<concept>-<form>[-dark|-mono].svg`.
 | `surface` | Cards, inputs | `#FFFFFF` | `#17272F` |
 | `ink` | Main text | `#13262F` | `#EEF3F2` |
 | `muted` | Secondary text | `#4A5D66` | `#A9BCC2` |
-| `accent` | Links, primary button, the gate | `#0B6E7F` | `#5CC8D6` |
+| `accent` | Links, primary button, the rail | `#0B6E7F` | `#5CC8D6` |
 | `on-accent` | Text on accent | `#FFFFFF` | `#0E1A20` |
 | `line` | Control borders (not text) | `#6E828B` | `#6F8791` |
 | `allow` | Allow | `#1F6B3B` | `#6FD394` |
