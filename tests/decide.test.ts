@@ -28,7 +28,7 @@ describe('each row of the policy table (R1.1)', () => {
     ['undo a move with others', 'undo_move', 'others', 'ask'],
     ['undo a cancel with others', 'undo_cancel', 'others', 'ask'],
     ['cancel a solo event', 'cancel_event', 'solo', 'ask'],
-    ['undo a solo cancel', 'undo_cancel', 'solo', 'refuse'],
+    ['undo a solo cancel', 'undo_cancel', 'solo', 'allow'],
     ['anything else', 'format_disk', 'none', 'refuse'],
   ] as const)('%s', (_, action, subject, expected) => {
     expect(verdict(action, subject)).toBe(expected);

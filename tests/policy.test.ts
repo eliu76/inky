@@ -19,7 +19,7 @@ const expected = {
   cancel_event: { solo: 'ask', others: 'ask' },
   undo_create: { solo: 'allow', others: 'ask' },
   undo_move: { solo: 'allow', others: 'ask' },
-  undo_cancel: { solo: 'refuse', others: 'ask' },
+  undo_cancel: { solo: 'allow', others: 'ask' },
   call_business: 'refuse',
   call_person: 'refuse',
   answer_call: 'refuse',

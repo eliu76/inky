@@ -487,7 +487,9 @@ async function inspect(
     if (event && event.status !== 'cancelled') {
       return changed('The cancelled event is on your calendar again');
     }
-    return { subject: entry.involvedOthers ? 'others' : 'solo' };
+    // The copy is a create, so any guest it would invite involves others (R1.5).
+    const others = entry.involvedOthers || entry.before!.guests.length > 0;
+    return { subject: others ? 'others' : 'solo' };
   }
   const target = await readTarget(source, entry.eventId, settings.timezone);
   if ('status' in target) {

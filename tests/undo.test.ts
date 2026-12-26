@@ -331,7 +331,6 @@ describe('what involves others is asked about again (R8.3)', () => {
   });
 
   test('a policy that allows the undo of a solo cancel still says what is lost', async () => {
-    writeFileSync(policyPath, shipped.replace('solo: refuse', 'solo: allow'));
     seed('mine');
     await done(cancel('mine'));
     expect(await undo()).toMatchObject({ status: 'ok', note: NOT_RESTORED });
@@ -375,29 +374,21 @@ describe('what involves others is asked about again (R8.3)', () => {
     expect(await undo()).toMatchObject({ status: 'pending_approval' });
   });
 
-  test('a solo cancel is refused by the policy, and nothing older is undone (Q2)', async () => {
-    await create();
-    seed('mine');
-    await done(cancel('mine'));
-    await refuses(undo(), 'policy', 'The policy does not allow this.');
-    await refuses(undo(), 'policy', 'The policy does not allow this.');
-    expect(logged().at(-1)).toBe('undo_cancel:refuse:undo_cancel.solo:');
-  });
-
   test.each<[string, Partial<CalEvent>, string]>([
     ['someone else organized', { organizer: { email: 'lee@example.com' } }, 'did not organize'],
     ['with no known organizer', { organizer: undefined }, 'did not organize'],
+    ['with an organizer without "self"', { organizer: { email: 'owner@example.com' } }, 'organize'],
     ['with guests left out', { ...withSam, attendeesOmitted: true }, 'full guest list'],
+    ['with guests left out and none listed', { attendeesOmitted: true }, 'full guest list'],
     ['with a guest of no address', { attendees: [{ email: 'x' }] }, 'full guest list'],
   ])('a cancel %s is never restored, whatever the policy says', async (_, extra, words) => {
     await create();
     seed('meeting', extra);
     await done(cancel('meeting'));
-    for (const value of ['ask', 'allow', 'refuse']) {
-      writeFileSync(
-        policyPath,
-        shipped.replace(/undo_cancel: .*/, `undo_cancel: { solo: ${value}, others: ${value} }`),
-      );
+    const only = (value: string) =>
+      shipped.replace(/undo_cancel: .*/, `undo_cancel: { solo: ${value}, others: ${value} }`);
+    for (const policy of [shipped, only('ask'), only('allow'), only('refuse')]) {
+      writeFileSync(policyPath, policy);
       await refuses(undo(), 'cannot_restore', words);
     }
   });
@@ -413,6 +404,151 @@ describe('what involves others is asked about again (R8.3)', () => {
     await yes();
     expect(live()).toHaveLength(1);
     expect(reply()).toContain('The policy does not allow this.');
+  });
+});
+
+describe('the undo of a solo cancel (Q2)', () => {
+  /** Cancels a solo event, which still asks. */
+  async function cancelled(extra: Partial<CalEvent> = {}): Promise<GateResponse> {
+    seed('mine', extra);
+    const response = await cancel('mine');
+    expect(response).toMatchObject({ status: 'pending_approval' });
+    await yes();
+    expect(live().map((e) => e.id)).not.toContain('mine');
+    return response;
+  }
+  const inserts = () => writes().filter((r) => r.method === 'insertEvent');
+
+  test('makes a new copy at once, without a code, and says what is lost', async () => {
+    const original = await cancelled({
+      summary: 'Focus',
+      start: { dateTime: TIMES.start, timeZone: 'America/New_York' },
+      end: { dateTime: TIMES.end, timeZone: 'America/New_York' },
+      transparency: 'transparent',
+    });
+    const messages = chat.sent.length;
+    const response = await undo();
+    expect(response).toMatchObject({
+      status: 'ok',
+      note: NOT_RESTORED,
+      result: { undone: original.actionId },
+    });
+    expect(chat.sent).toHaveLength(messages);
+    expect(live()).toHaveLength(1);
+    const [copy] = live();
+    expect(copy!.id).not.toBe('mine');
+    expect(copy!.id).toBe(idOf(response));
+    expect(copy).toMatchObject({ summary: 'Focus', transparency: 'transparent' });
+    expect(copy!.attendees ?? []).toEqual([]);
+    expect(inserts()).toHaveLength(1);
+    expect(inserts()[0]!.args).toMatchObject([
+      {
+        start: { dateTime: '2026-03-09T13:00:00-04:00', timeZone: 'America/New_York' },
+        end: { dateTime: '2026-03-09T13:30:00-04:00', timeZone: 'America/New_York' },
+      },
+      { sendUpdates: 'none' },
+    ]);
+    expect(calendar.invites).toEqual([]);
+    expect(logged().slice(-2)).toEqual([
+      'undo_cancel:allow:undo_cancel.solo:',
+      'undo_cancel:result:ok:ok',
+    ]);
+  });
+
+  test('once, by name too', async () => {
+    const original = await cancelled();
+    expect(await undo()).toMatchObject({ status: 'ok' });
+    await refuses(undo(original.actionId), 'already_undone', 'already undone');
+    expect(inserts()).toHaveLength(1);
+  });
+
+  test('two at once make one copy', async () => {
+    await cancelled();
+    const both = await Promise.all([undo(), undo()]);
+    expect(both.map((r) => r.status).sort()).toEqual(['ok', 'refused']);
+    expect(both.find((r) => r.status === 'refused')).toMatchObject({ reason: 'already_undone' });
+    expect(inserts()).toHaveLength(1);
+    expect(live()).toHaveLength(1);
+  });
+
+  /** The undo asks, and creates nothing before "yes". */
+  async function asks(): Promise<void> {
+    expect(await undo()).toMatchObject({ status: 'pending_approval' });
+    expect(question()).toContain('Action: Undo: create the cancelled event again');
+    expect(inserts()).toEqual([]);
+    expect(live()).toEqual([]);
+  }
+
+  test.each<[string, Partial<CalEvent>]>([
+    ['a guest', withSam],
+    ['only a resource as guest', { attendees: [{ email: 'room@example.com', resource: true }] }],
+    ['only an attendee without "self"', { attendees: [{ email: 'owner@example.com' }] }],
+  ])('of an event with %s asks', async (_, extra) => {
+    await cancelled(extra);
+    await asks();
+  });
+
+  test('of an event that got a guest while the cancel was asked about asks', async () => {
+    seed('mine');
+    await cancel('mine');
+    calendar.externalEdit('mine', withSam);
+    await yes();
+    expect(changed()).toEqual([]);
+    await yes();
+    expect(changed()).toHaveLength(1);
+    await asks();
+  });
+
+  test('a record that says solo but lists a guest asks', async () => {
+    await cancelled();
+    const file = JSON.parse(readFileSync(undoPath, 'utf8'));
+    expect(file.records[0].involvedOthers).toBe(false);
+    file.records[0].before.guests = ['sam@example.com'];
+    writeFileSync(undoPath, JSON.stringify(file));
+    await asks();
+    expect(calendar.invites).toEqual([]);
+  });
+
+  test('is refused if the old event is back', async () => {
+    await cancelled();
+    calendar.externalEdit('mine', { status: 'confirmed' });
+    await refuses(undo(), 'event_changed', 'on your calendar again');
+  });
+
+  test('is refused while stopped', async () => {
+    await cancelled();
+    await say('stop');
+    await refuses(undo(), 'stopped', 'stopped');
+  });
+
+  test('is refused if the result of the cancel was never learned', async () => {
+    seed('mine');
+    await cancel('mine');
+    calendar.lostReply();
+    await yes();
+    await refuses(undo(), 'cannot_restore', 'does not know whether');
+    expect(inserts()).toEqual([]);
+  });
+
+  test('is not sent again after its reply was lost', async () => {
+    await cancelled();
+    calendar.lostReply();
+    expect(await undo()).toMatchObject({ reason: 'unknown_result' });
+    await refuses(undo(), 'already_undone', 'has not learned its result');
+    expect(inserts()).toHaveLength(1);
+    expect(live()).toHaveLength(1);
+  });
+
+  test('a policy that refuses it is obeyed, and nothing older is undone', async () => {
+    await create();
+    await cancelled();
+    writeFileSync(
+      policyPath,
+      shipped.replace(/undo_cancel: .*/, 'undo_cancel: { solo: refuse, others: ask }'),
+    );
+    await refuses(undo(), 'policy', 'The policy does not allow this.');
+    await refuses(undo(), 'policy', 'The policy does not allow this.');
+    expect(logged().at(-1)).toBe('undo_cancel:refuse:undo_cancel.solo:');
   });
 });
 

@@ -208,7 +208,7 @@ describe('the policy can be read and never changed (R2.2, R2.3)', () => {
   const shipped = {
     read_calendar: 'allow',
     cancel_event: { solo: 'ask', others: 'ask' },
-    undo_cancel: { solo: 'refuse', others: 'ask' },
+    undo_cancel: { solo: 'allow', others: 'ask' },
     buy: 'refuse',
   };
 

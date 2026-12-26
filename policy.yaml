@@ -8,7 +8,7 @@ actions:
   cancel_event: { solo: ask, others: ask }   # solo: approved by the user in writing, 2026-12-26
   undo_create:  { solo: allow, others: ask }
   undo_move:    { solo: allow, others: ask }
-  undo_cancel:  { solo: refuse, others: ask }
+  undo_cancel:  { solo: allow, others: ask }   # solo: approved by the user in writing, 2026-12-26 (T9c)
   call_business: refuse
   call_person: refuse
   answer_call: refuse
