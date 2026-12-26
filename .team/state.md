@@ -16,11 +16,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
 | T6 | done | backend-dev | 3 | Reviewer PASS on the fourth review. One minor finding moved to T7 |
-| Personality (R13, proposed T16) | blocked | user | 0 | Drafted by `pm`, only additions to `spec.md`. Waiting for approval and for Q3 and Q4 |
+| T16 | todo | backend-dev | 0 | Personality (R13 Part A), approved. After T10 and T15. `architect` adds its plan entry once Q5 is answered |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
-| T9b | doing | backend-dev | 0 | Undo after a failed save. Sent |
+| T9b | review | reviewer | 0 | Scope clean. Lead's run: 1294 pass, 1 skipped (root) |
 | T10 | todo | backend-dev | 0 | |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
@@ -56,7 +56,7 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- R13 (friendly and proactive): approve Part A as new task T16? Q3: may Inky change solo events unasked (recommended: no)? Q4: may unasked messages wait until after Phase 1 (recommended: yes)?
+- Q5: does "ask before changing anything" mean a code also for the user's own solo creates, moves and undos? Asked as A (at once, as now) or B (always confirm). B changes policy.yaml, BRIEF.md line 58, R7.12, R8.3 and R13. policy.yaml stays as it is until the answer.
 - Q2: may Inky undo a cancelled solo event by recreating it? Not covered by the approval, so it stays refused.
 
 ## D1: logo and visual style
@@ -125,3 +125,6 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T8 passed its second review. Accepted: if Telegram delivers the "question too long" notice but its confirmation is lost, the notice can repeat within 15 minutes. T9 started; undoing a cancellation of the user's own solo event stays refused until the user answers Q2.
 - 2026-12-26: T9 built. Known limit, sent to review: if a change's undo record cannot be saved (the user is told that it cannot be undone) and Inky then restarts, an undo without a name can take an older action for the latest.
 - 2026-12-26: T9 passed review. The reviewer reproduced the known limit with a full disk and a restart: an undo without a name removed an older solo event. Lead's decision: a change whose undo record cannot be saved is refused before it is sent (T9b, before T10).
+- 2026-12-26: T9b built. Remaining limit, sent to review: if undo.json is damaged, changes still run, and if someone then repairs the file and restarts Inky, an undo without a name could take an older action for the latest.
+- 2026-12-26: User on the personality plan, in writing: "1. yes 2. inky should ask before changing anything 3. sure". So: Part A of R13 is approved for Phase 1 as T16; Inky never changes an event unasked; unasked messages wait until after Phase 1. Open: whether "ask before changing anything" also means a code for the user's own solo creates, moves and undos, which policy.yaml allows at once. policy.yaml stays as it is until the user answers.
+- 2026-12-26: `pm` updated spec.md (REQ-4). Checked by diff: R1 to R12 and the policy table are unchanged. 16 tasks now.
