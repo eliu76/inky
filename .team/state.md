@@ -15,9 +15,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4 | done | backend-dev | 0 | Reviewer PASS, findings moved to T4b |
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
-| T6 | rework | backend-dev | 3 | User chose option A for the restart case. Sent |
+| T6 | done | backend-dev | 3 | Reviewer PASS on the fourth review. One minor finding moved to T7 |
 | Personality (R13, proposed T16) | blocked | user | 0 | Drafted by `pm`, only additions to `spec.md`. Waiting for approval and for Q3 and Q4 |
-| T7 | todo | backend-dev | 0 | |
+| T7 | doing | backend-dev | 0 | Sent |
 | T8 | todo | backend-dev | 0 | |
 | T9 | todo | backend-dev | 0 | |
 | T10 | todo | backend-dev | 0 | |
@@ -116,3 +116,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: D1 passed review. Concepts 1 and 3 are kept in `design/concepts/`.
 - 2026-12-26: User chose option A for the third T6 finding. They did not answer whether the lead may accept further very unlikely cases, so another failed T6 review goes back to them.
 - 2026-12-26: User wants the assistant to be friendly and proactive. `pm` drafts requirements for approval.
+- 2026-12-26: Restart gaps in T6 reported by the developer, all judged unlikely: two undelivered "start" messages sent before a "stop" and a restart; a broken settings file plus a restart makes the chat "stop" ignored, although invalid settings also refuse every action; after a crash in the middle of a write, "stop" cannot name that write.
+- 2026-12-26: T6 passed its fourth review, including 1,500 random fault sequences without a lost "stop". T7 started.
