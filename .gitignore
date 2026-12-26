@@ -7,3 +7,10 @@ token*.json
 node_modules/
 __pycache__/
 *.log
+# Runtime files. They belong outside the repository; these lines are a second guard.
+/local/
+*.jsonl
+stop.json
+undo.json
+settings.yaml
+*.sock
