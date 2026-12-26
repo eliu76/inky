@@ -6,18 +6,30 @@ Branch: `claude/stoic-shannon-t4bcq6`
 |---|---|---|---|---|
 | Requirements | done | pm | 0 | `spec.md`: 12 requirements, 26 attacks, 15 tasks. Read in full by the lead |
 | Technical plan | done | architect | 0 | `plan.md`. Key NanoClaw claims checked in source by the lead |
-| User approval | blocked | user | 0 | Asked. Needed before T1 |
+| User approval | done | user | 0 | "yes to all", 2026-12-26 |
+| Spec update after approval | todo | pm | 0 | Needed before T2 |
+| T1 | doing | backend-dev | 0 | Sent |
+| T2 | todo | backend-dev | 0 | |
+| T3 | todo | backend-dev | 0 | |
+| T4 | todo | backend-dev | 0 | |
+| T5 | todo | backend-dev | 0 | |
+| T6 | todo | backend-dev | 0 | |
+| T7 | todo | backend-dev | 0 | |
+| T8 | todo | backend-dev | 0 | |
+| T9 | todo | backend-dev | 0 | |
+| T10 | todo | backend-dev | 0 | |
+| T11 | todo | backend-dev | 0 | |
+| T12 | todo | backend-dev | 0 | |
+| T13 | todo | backend-dev | 0 | |
+| T14 | todo | backend-dev | 0 | |
+| T15 | todo | backend-dev | 0 | |
 
-T1 to T15 are defined in `spec.md`. All are `todo`.
+T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
 
 ## Open for the user
 
-- Q1: may Inky cancel an event only the user attends? Refused until the user approves a change in writing. `pm` recommends "ask".
-
-- D1: approvals in a separate gate chat (changes R12.3). Needed before T15.
-- D2: chat app and host operating system. Needed before T15.
-- D3 to D6: see `plan.md` section 10.
-- After approval, `pm` updates `spec.md` for the points in `plan.md` section 9.
+- Telegram: the user thinks it may have shut down. Being checked. Affects T15 only.
+- Q2: may Inky undo a cancelled solo event by recreating it? Not covered by the approval, so it stays refused.
 
 ## Later (not in Phase 1, not approved for building)
 
@@ -38,3 +50,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: Lead checked at nanoclaw 622e16e: `bypassPermissions` is set, no `tools` option is passed, `messaging-groups send` takes any sender ID, egress lockdown is off by default. The four main package versions exist on npm.
 - 2026-12-26: Lead corrected `plan.md`: `stop.sock` was in a folder mounted into the assistant's container, which broke R4.1. It moved to `control/`, which is never mounted, with a check in T10.
 - 2026-12-26: User said they want a fully fledged personal agent and are fine with small steps. Recorded as direction. It does not answer D1, D2, Q1 or the `/start` and undo exceptions, so plan approval is still open.
+- 2026-12-26: User replied "yes to all": the 15-task plan, technology, NanoClaw patch, separate gate chat (D1), Telegram on Linux or WSL2 (D2), solo cancel becomes "ask" (Q1), `/start` does not reverse "stop", no undo for cancelling someone else's event.

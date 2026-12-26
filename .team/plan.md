@@ -264,7 +264,7 @@ actions:
   find_free_time: allow
   create_event: { solo: allow, others: ask }
   move_event:   { solo: allow, others: ask }
-  cancel_event: { solo: refuse, others: ask }
+  cancel_event: { solo: ask, others: ask }   # solo: approved by the user in writing, 2026-12-26
   undo_create:  { solo: allow, others: ask }
   undo_move:    { solo: allow, others: ask }
   undo_cancel:  { solo: refuse, others: ask }
@@ -459,11 +459,13 @@ There are no tests, so none passed or failed before this change. Tools seen: nod
 
 ## 10. Decisions for the user
 
+**All approved by the user on 2026-12-26 ("yes to all").** Telegram's availability is being checked before T15.
+
 | | Decision | Recommendation |
 |---|---|---|
 | D1 | Where approvals happen: a second chat with the gate's own bot, or inside the assistant chat | **Second bot**, plus "stop" relayed from the assistant chat. Needs approval of the change to R12.3 |
 | D2 | Chat app and host operating system | Telegram; Linux or WSL2 |
 | D3 | Patch NanoClaw to remove all built-in tools (agent loses memory, web, skills, scheduling) | Accept |
 | D4 | New technology and dependencies (3.0) | Accept; no database, no migration |
-| D5 | Q1 solo cancel | Stays "refuse" until approved in writing |
+| D5 | Q1 solo cancel | "ask". `undo_cancel.solo` was not part of the approval and stays "refuse" |
 | D6 | Spec problems 2 and 3 | Accept the stated handling |
