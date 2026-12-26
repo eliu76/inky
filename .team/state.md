@@ -20,8 +20,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
-| T9b | review | reviewer | 0 | Scope clean. Lead's run: 1294 pass, 1 skipped (root) |
-| T10 | todo | backend-dev | 0 | |
+| T9b | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T10 and T15 |
+| T10 | doing | backend-dev | 0 | Sent |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
 | T13 | todo | backend-dev | 0 | |
@@ -128,3 +128,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T9b built. Remaining limit, sent to review: if undo.json is damaged, changes still run, and if someone then repairs the file and restarts Inky, an undo without a name could take an older action for the latest.
 - 2026-12-26: User on the personality plan, in writing: "1. yes 2. inky should ask before changing anything 3. sure". So: Part A of R13 is approved for Phase 1 as T16; Inky never changes an event unasked; unasked messages wait until after Phase 1. Open: whether "ask before changing anything" also means a code for the user's own solo creates, moves and undos, which policy.yaml allows at once. policy.yaml stays as it is until the user answers.
 - 2026-12-26: `pm` updated spec.md (REQ-4). Checked by diff: R1 to R12 and the policy table are unchanged. 16 tasks now.
+- 2026-12-26: T9b passed review: with a really full disk nothing was sent and no wrong undo followed. Accepted limit: a damaged undo.json that is repaired by hand instead of deleted can lack newer changes; T15's setup guide says to delete it. T10 started.
