@@ -21,7 +21,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
 | T9b | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T10 and T15 |
-| T10 | review | reviewer | 2 | Cost of each message limited, scope clean. Lead's run: 1693 pass, 1 skipped (root). Third review |
+| T10 | blocked | user | 3 | Review 3 FAIL: message floods are fixed, but floods of real changes still delay "stop" by up to 0.78 s. Waiting for the user's choice |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
@@ -57,7 +57,7 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- Nothing.
+- T10: speed up two slow places and limit how many changes Inky makes without a code (recommended), only speed them up, or accept the delay? May the lead keep fixing without asking?
 
 ## D1: logo and visual style
 
@@ -145,3 +145,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: `pm` planned email, schedules and proactive messages as steps after Phase 1. Checked by diff: Phase 1 requirements, policy table, tasks and attacks are unchanged; Part B of R13 now points to the new section. Lines for BRIEF.md are proposed in the spec, and the user decides about them.
 - 2026-12-26: User on the email plan, in writing: "i want to be able to reply to emails eventually too. but that can be later, with permission of the user obviously. user will decide which emails to read, we just need to provide options. 2. yesa. 3. yes. 4. yes". So: replies become a later step, each one approved by the user; Q6: the user picks what Inky may read from several options; Q7: a code for every calendar change once an email was read in the conversation; Q8: the AI service may see allowed mail; Q9: the order is right.
 - 2026-12-26: `pm` added the options for which mail Inky may read and the later step for replies (R20). Phase 1 part of `spec.md` compared line by line: identical.
+- 2026-12-26: T10 review 3 FAIL. The fixes in `mcp.ts` hold ("stop" 4 to 28 ms for 22 crafted messages). Two new causes, in code from T8 and T9: `findOverlaps` formats every overlap although five are listed (521 to 782 ms with 16 connections creating events at one time), and `undo.json` is rewritten whole for every change (339 ms after 4.5 minutes of non-stop moves, 12 MB, still growing). Both need thousands of allowed solo changes in minutes: nothing limits how many the assistant can make. No write went out after "stop" took effect. Minor: some malformed calls get no reply and no log entry. T11 to T13, T14b, T15 and T16 wait for T10.
