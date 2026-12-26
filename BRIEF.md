@@ -24,7 +24,7 @@ Collect these from Phase 1 on:
 - [ ] A two-minute demo video using made-up data
 - [ ] A short write-up of one thing that failed and how it was fixed
 
-Keep the repository private while building. Before making it public, check the whole git history for keys, phone numbers, transcripts and calendar data.
+This repository is public. Never commit keys, real phone numbers, transcripts, calendar data or action logs. Use made-up data in tests, examples and screenshots.
 
 ## Approach
 
