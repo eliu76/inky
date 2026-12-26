@@ -125,6 +125,8 @@ export class FakeGoogleApi {
     this.refreshes.push(request);
     const answer = this.#tokenAnswers.shift();
     if (answer) return answer(response, request);
+    // A grant that has ended is refused here, as RFC 6749 section 5.2 says.
+    if (this.#calendar.authExpired) return reply(response, 400, { error: 'invalid_grant' });
     const form = new URLSearchParams(request.body);
     const { clientId, clientSecret, refreshToken } = FAKE_CREDENTIALS;
     if (

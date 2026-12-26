@@ -1,4 +1,4 @@
-// Google Calendar API v3 with `fetch` (plan section 3.3, T14). Proven only against
+// Google Calendar API v3 with `node:https` (plan section 3.3, T14). Proven only against
 // `fakes/google-api.ts`: no request of this code has ever reached Google.
 //
 // Every reply is outside data and is checked before use. An error holds only its kind: never a
@@ -6,7 +6,13 @@
 //
 // After a failed write there are two answers only. A kind other than `unknown_result` says that it is
 // certain that nothing changed; anything short of certain is `unknown_result`. Nothing is retried.
+//
+// Not `fetch`: Node's sends a request again by itself after a 421, and "stop" may have arrived in
+// between. `http.request` writes a request once, on a connection opened for it alone, and follows
+// no redirect, answers no challenge and speaks no HTTP/2. It uses no proxy of the environment.
 
+import http, { type IncomingMessage } from 'node:http';
+import https from 'node:https';
 import { z } from 'zod';
 import { parseRfc3339 } from '../time.ts';
 import type { Clock } from '../types.ts';
@@ -81,6 +87,8 @@ const event = z.object({
         self: z.boolean().optional(),
         resource: z.boolean().optional(),
         responseStatus: z.enum(['needsAction', 'declined', 'tentative', 'accepted']).optional(),
+        // People this guest brings, who are not listed.
+        additionalGuests: z.number().optional(),
       }),
     )
     .optional(),
@@ -111,7 +119,15 @@ const problem = z.object({
 const RATE_LIMITS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded']);
 
 function checked(value: z.infer<typeof event>): CalEvent {
-  const { endTimeUnspecified, ...found } = value;
+  const { endTimeUnspecified, attendees, ...rest } = value;
+  const found: CalEvent = { ...rest };
+  if (attendees) {
+    found.attendees = attendees.map(({ additionalGuests, ...guest }) => {
+      // An event with guests who are not listed is never solo.
+      if ((additionalGuests ?? 0) > 0) found.attendeesOmitted = true;
+      return guest;
+    });
+  }
   // An end that says nothing must not make the event take no time.
   if (endTimeUnspecified && !(instantOf(found.end) > instantOf(found.start))) found.end = {};
   return found;
@@ -128,27 +144,50 @@ function nextTurn(): Promise<void> {
   return queue;
 }
 
-/** True if the request cannot have left this computer. */
-function neverSent(error: unknown): boolean {
-  const cause = (error as { cause?: unknown } | null)?.cause;
-  const causes = cause instanceof AggregateError ? cause.errors : [cause];
-  return (
-    causes.length > 0 &&
-    causes.every((one) => {
-      const { code, syscall } = (one ?? {}) as { code?: unknown; syscall?: unknown };
-      return (
-        syscall === 'connect' || syscall === 'getaddrinfo' || code === 'UND_ERR_CONNECT_TIMEOUT'
-      );
-    })
-  );
+type Outgoing = {
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+  /** The time limit of the whole exchange, the reply's body included. */
+  signal: AbortSignal;
+};
+
+/**
+ * Sends one request, at once, and gives the reply when its head is there. It is never sent again.
+ * Rejects with `false` only if it cannot have left this computer: there was no connection yet.
+ */
+function exchange(url: URL, { method, headers, body, signal }: Outgoing): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    const secure = url.protocol === 'https:';
+    let connected = false;
+    const failed = () => reject(connected);
+    const length = body === undefined ? {} : { 'content-length': String(Buffer.byteLength(body)) };
+    const request = (secure ? https : http).request(url, {
+      method,
+      headers: { ...headers, ...length },
+      // A new connection, so that none that the server has closed meanwhile is ever written to.
+      agent: false,
+      // Whatever the environment says.
+      rejectUnauthorized: true,
+      signal,
+    });
+    request.on('socket', (socket) => {
+      socket.once(secure ? 'secureConnect' : 'connect', () => (connected = true));
+    });
+    request.on('response', resolve);
+    request.on('error', failed);
+    // Some endings, such as an unasked-for change of protocol, come without an error.
+    request.on('close', failed);
+    request.end(body);
+  });
 }
 
 /** The bytes of a reply as text. Throws if it is cut off, too long or too slow. */
-async function textOf(response: Response, limit: number): Promise<string> {
-  const chunks: Uint8Array[] = [];
+async function textOf(response: IncomingMessage, limit: number): Promise<string> {
+  const chunks: Buffer[] = [];
   let length = 0;
-  // Leaving the loop early cancels the rest of the body.
-  for await (const chunk of response.body ?? []) {
+  // Leaving the loop early drops the connection, and with it the rest of the body.
+  for await (const chunk of response as AsyncIterable<Buffer>) {
     length += chunk.byteLength;
     if (length > limit) throw new Error('too long');
     chunks.push(chunk);
@@ -372,10 +411,11 @@ export class GoogleCalendar implements CalendarConnection {
   #refusal({ status, text }: Reply): CalendarErrorKind | undefined {
     switch (status) {
       case 400:
+      // The token was not accepted: an old one, as far as anyone knows. Only a refused refresh
+      // says that access has expired. There is no kind for "try again".
+      case 401:
       case 429:
         return 'unreachable';
-      case 401:
-        return 'auth_expired';
       case 403:
         return this.#isRateLimit(text) ? 'unreachable' : 'auth_expired';
       case 404:
@@ -405,7 +445,7 @@ export class GoogleCalendar implements CalendarConnection {
     for (const [name, value] of Object.entries(query)) {
       if (value !== undefined) url.searchParams.set(name, value);
     }
-    const init: RequestInit = {
+    const outgoing: Outgoing = {
       method,
       headers: {
         authorization: `Bearer ${access}`,
@@ -413,23 +453,22 @@ export class GoogleCalendar implements CalendarConnection {
         ...(ifMatch === undefined ? {} : { 'if-match': ifMatch }),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      // A redirect is not followed: it could carry the token elsewhere, or send a write twice.
-      redirect: 'manual',
       signal: AbortSignal.timeout(this.#timeoutMs),
     };
     const writes = method !== 'GET';
 
     // No `await` between this and the send.
     this.#beforeRequest();
-    const sending = fetch(url, init);
+    const sending = exchange(url, outgoing);
 
-    let response: Response;
+    let response: IncomingMessage;
     try {
       response = await sending;
-    } catch (error) {
-      throw new CalendarError(writes && !neverSent(error) ? 'unknown_result' : 'unreachable');
+    } catch (maybeSent) {
+      throw new CalendarError(writes && maybeSent !== false ? 'unknown_result' : 'unreachable');
     }
-    const { status, ok } = response;
+    const status = response.statusCode!;
+    const ok = status >= 200 && status < 300;
     // The next call gets a new token. This one is not sent again.
     if (status === 401) this.#access = undefined;
     try {
@@ -446,31 +485,30 @@ export class GoogleCalendar implements CalendarConnection {
     const cached = this.#access;
     if (cached && this.#clock.monotonicMs() < cached.until) return cached.token;
     const { clientId, clientSecret, refreshToken } = this.#credentials;
-    const init: RequestInit = {
+    const outgoing: Outgoing = {
       method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: new URLSearchParams({
         client_id: clientId,
         client_secret: clientSecret,
         refresh_token: refreshToken,
         grant_type: 'refresh_token',
-      }),
-      redirect: 'manual',
+      }).toString(),
       signal: AbortSignal.timeout(this.#timeoutMs),
     };
     const asked = this.#clock.monotonicMs();
 
     this.#beforeRequest('token_refresh');
-    const sending = fetch(this.#tokenUrl, init);
+    const sending = exchange(new URL(this.#tokenUrl), outgoing);
 
     let kind: CalendarErrorKind = 'unreachable';
     try {
       const response = await sending;
       // RFC 6749 section 5.2: a grant or client that is not accepted.
-      if (response.status === 400 || response.status === 401 || response.status === 403) {
-        kind = 'auth_expired';
-      }
-      if (response.status !== 200) {
-        await response.body?.cancel();
+      const status = response.statusCode!;
+      if (status === 400 || status === 401 || status === 403) kind = 'auth_expired';
+      if (status !== 200) {
+        response.destroy();
         throw new Error('refused');
       }
       const reply = token.parse(JSON.parse(await textOf(response, MAX_ERROR_BYTES)));

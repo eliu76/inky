@@ -1,9 +1,12 @@
 // The Google Calendar connection (T14, R12.2), against a loopback imitation. Nothing here shows
 // what Google itself does.
 
-import { createServer } from 'node:http';
+import http, { createServer } from 'node:http';
 import type { ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import https from 'node:https';
+import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
+import { EventEmitter } from 'node:events';
+import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
@@ -123,6 +126,14 @@ async function closedPort(): Promise<string> {
   return `http://127.0.0.1:${port}/`;
 }
 
+/** A request that goes nowhere: `behave` says what becomes of it once it is sent. */
+function madeUpRequest(behave: (request: EventEmitter) => void): http.ClientRequest {
+  const request = new EventEmitter();
+  return Object.assign(request, {
+    end: () => void queueMicrotask(() => behave(request)),
+  }) as unknown as http.ClientRequest;
+}
+
 describe('where it may send (criterion 1, 5)', () => {
   test.each([
     'https://calendar.example.com/v3/',
@@ -160,21 +171,27 @@ describe('where it may send (criterion 1, 5)', () => {
     }
   });
 
-  test('uses Google if no address is given, with a time limit on every request', async () => {
+  test('uses Google over checked https if no address is given, with a time limit', async () => {
     const limit = vi.spyOn(AbortSignal, 'timeout');
-    const sent = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      const body = String(url).endsWith('/token')
-        ? { access_token: 'x', expires_in: 3600 }
-        : { kind: 'calendar#events', items: [] };
-      return Response.json(body);
-    });
+    const sent = vi.spyOn(https, 'request').mockImplementation(((url: URL) =>
+      madeUpRequest((request) => {
+        const body = url.href.endsWith('/token')
+          ? { access_token: 'x', expires_in: 3600 }
+          : { kind: 'calendar#events', items: [] };
+        const response = Readable.from([Buffer.from(JSON.stringify(body))]);
+        request.emit('response', Object.assign(response, { statusCode: 200 }));
+      })) as never);
     await connect({ baseUrl: undefined, tokenUrl: undefined }).listEvents(week);
-    expect(String(sent.mock.calls[0][0])).toBe(GOOGLE_TOKEN_URL);
-    expect(String(sent.mock.calls[1][0])).toMatch(`${GOOGLE_BASE_URL}calendars/primary/events?`);
+    const calls = sent.mock.calls as unknown as [URL, https.RequestOptions][];
+    expect(calls[0][0].href).toBe(GOOGLE_TOKEN_URL);
+    expect(calls[1][0].href).toMatch(`${GOOGLE_BASE_URL}calendars/primary/events?`);
     expect(limit.mock.calls).toEqual([[20_000], [20_000]]);
-    expect(sent.mock.calls.map(([, init]) => init?.signal)).toEqual(
+    expect(calls.map(([, sentWith]) => sentWith.signal)).toEqual(
       limit.mock.results.map((result) => result.value),
     );
+    for (const [, sentWith] of calls) {
+      expect(sentWith).toMatchObject({ rejectUnauthorized: true, agent: false });
+    }
   });
 
   test('a missing credential or a calendar ID that is no path part is refused', () => {
@@ -269,11 +286,11 @@ describe('what it sends', () => {
 describe('beforeRequest (R5.4)', () => {
   test('is named for a refresh only, and called with no await before the request', async () => {
     const order: string[] = [];
-    const real = globalThis.fetch;
-    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
-      order.push('fetch');
+    const real = http.request;
+    vi.spyOn(http, 'request').mockImplementation(((url: URL, init: http.RequestOptions) => {
+      order.push('send');
       return real(url, init);
-    });
+    }) as never);
     const connection = connect({
       beforeRequest: (kind) => {
         order.push(kind ?? 'request');
@@ -282,13 +299,13 @@ describe('beforeRequest (R5.4)', () => {
     });
     await connection.getEvent('abc123');
     await connection.getEvent('abc123');
-    expect(order.filter((_, i) => order[i - 1] !== 'fetch')).toEqual([
+    expect(order.filter((_, i) => order[i - 1] !== 'send')).toEqual([
       'token_refresh',
-      'fetch',
+      'send',
       'request',
-      'fetch',
+      'send',
       'request',
-      'fetch',
+      'send',
     ]);
   });
 
@@ -338,11 +355,49 @@ describe('the access token', () => {
     expect(allowed).toEqual(['request', 'token_refresh', 'request']);
   });
 
-  test('is asked for again after a 401, and the refused request is not sent again', async () => {
+  test.each([...WRITES, ...READS])(
+    'a 401 to %s with a stored token is not expired access, and is not sent again',
+    async (_, call) => {
+      const connection = await ready();
+      api.next((response) => reply(response, 401));
+      expect(await failure(call(connection))).toBe('unreachable');
+      expect(api.requests).toHaveLength(1);
+      expect(api.refreshes).toHaveLength(1);
+      expect(allowed).toEqual(['request']);
+      await connection.listEvents(week);
+      expect(api.refreshes).toHaveLength(2);
+      expect(api.requests[1].headers.authorization).toBe('Bearer made-up-access-token-2');
+    },
+  );
+
+  test('access that was withdrawn is said to have expired once the refresh is refused', async () => {
     const connection = await ready();
-    api.next((response) => reply(response, 401));
+    calendar.seed({ id: 'abc123', ...times });
+    calendar.authExpired = true;
+    expect(await failure(connection.deleteEvent('abc123', options))).toBe('unreachable');
     expect(await failure(connection.deleteEvent('abc123', options))).toBe('auth_expired');
     expect(api.requests).toHaveLength(1);
+    expect(calendar.events()).toMatchObject([{ status: 'confirmed' }]);
+  });
+
+  test('lives from when it was asked for, not from when it came', async () => {
+    const connection = connect();
+    api.nextToken((response) => {
+      clock.advance(100_000);
+      reply(response, 200, { access_token: 'made-up-access-token-x', expires_in: 3600 });
+    });
+    api.next((response) => reply(response, 200, { kind: 'calendar#events', items: [] }));
+    await connection.listEvents(week);
+    clock.advance(3440_000);
+    await connection.listEvents(week);
+    expect(api.refreshes).toHaveLength(2);
+  });
+
+  test('without a life of its own is used once', async () => {
+    const connection = connect();
+    api.nextToken((response) => reply(response, 200, { access_token: 'made-up-access-token-x' }));
+    api.next((response) => reply(response, 200, { kind: 'calendar#events', items: [] }));
+    await connection.listEvents(week);
     await connection.listEvents(week);
     expect(api.refreshes).toHaveLength(2);
   });
@@ -383,7 +438,7 @@ const status = (code: number, body?: unknown) => (r: ServerResponse) => reply(r,
 const rate = (reason: string) => ({ error: { errors: [{ reason }] } });
 const ERRORS: [string, (response: ServerResponse) => void, string][] = [
   ['400', status(400), 'unreachable'],
-  ['401', status(401), 'auth_expired'],
+  ['401', status(401), 'unreachable'],
   ['403 without a reason', status(403), 'auth_expired'],
   ['403, no rights', status(403, rate('forbidden')), 'auth_expired'],
   ['403, rate limit', status(403, rate('rateLimitExceeded')), 'unreachable'],
@@ -487,32 +542,68 @@ describe('errors (criterion 4)', () => {
     expect(await failure(WRITES[0][1](noToken))).toBe('unreachable');
   });
 
-  // Made up, as `fetch` reports them: a test must not look up a name or reach another computer.
+  // Made up, as Node reports them: a test must not look up a name or reach another computer.
   test.each([
-    ['DNS failure', { code: 'ENOTFOUND', syscall: 'getaddrinfo' }, 'unreachable'],
-    ['DNS not answering', { code: 'EAI_AGAIN', syscall: 'getaddrinfo' }, 'unreachable'],
-    ['no route', { code: 'ENETUNREACH', syscall: 'connect' }, 'unreachable'],
-    ['a time out while connecting', { code: 'UND_ERR_CONNECT_TIMEOUT' }, 'unreachable'],
-    [
-      'no address that connects',
-      new AggregateError([{ syscall: 'connect' }, { syscall: 'connect' }]),
-      'unreachable',
-    ],
-    [
-      'an address that got further',
-      new AggregateError([{ syscall: 'connect' }, { syscall: 'read' }]),
-      'unknown_result',
-    ],
-    ['a reset while reading', { code: 'ECONNRESET', syscall: 'read' }, 'unknown_result'],
-    ['an error without a cause', undefined, 'unknown_result'],
-  ])('%s', async (_, cause, kind) => {
+    ['DNS failure', false, 'unreachable'],
+    ['no route', false, 'unreachable'],
+    ['a reset while reading', true, 'unknown_result'],
+  ])('%s', async (_, connected, kind) => {
     const connection = await ready();
-    const sent = vi
-      .spyOn(globalThis, 'fetch')
-      .mockRejectedValue(new TypeError(`fetch failed ${FAKE_CREDENTIALS.clientSecret}`, { cause }));
+    const sent = vi.spyOn(http, 'request').mockImplementation((() =>
+      madeUpRequest((request) => {
+        const socket = new EventEmitter();
+        request.emit('socket', socket);
+        if (connected) socket.emit('connect');
+        request.emit('error', new Error(`failed ${FAKE_CREDENTIALS.clientSecret}`));
+      })) as never);
     for (const [, call] of WRITES) expect(await failure(call(connection))).toBe(kind);
     for (const [, call] of READS) expect(await failure(call(connection))).toBe('unreachable');
     expect(sent).toHaveBeenCalledTimes(5);
+  });
+
+  test.each([
+    ['never finished', (_: Socket) => {}],
+    ['answered with something else', (socket: Socket) => void socket.end('HTTP/1.1 200 OK\r\n')],
+  ])('a TLS handshake that is %s sent nothing', async (_, answer) => {
+    const sockets: Socket[] = [];
+    const server = createTcpServer((socket) => {
+      sockets.push(socket);
+      socket.on('error', () => {});
+      answer(socket);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const other = connect({ baseUrl: `https://127.0.0.1:${port}/`, timeoutMs: 200 });
+    expect(await failure(other.deleteEvent('abc123', options))).toBe('unreachable');
+    expect(sockets).toHaveLength(1);
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  test.each<[number, string]>([
+    [403, 'auth_expired'],
+    [412, 'conflict'],
+  ])('a %i of which the text cannot be read keeps its status', async (code, kind) => {
+    const connection = await ready({ timeoutMs: 2000 });
+    for (const [, call] of WRITES) {
+      api.next((r) => {
+        r.writeHead(code, { 'content-length': '1000' });
+        r.write('{"error":', () => r.socket!.end());
+      });
+      expect(await failure(call(connection))).toBe(kind);
+    }
+  });
+
+  test('the reason of a 403 is not read from a reply that is too long', async () => {
+    const connection = await ready();
+    const long = (length: number) => ({
+      ...rate('rateLimitExceeded'),
+      padding: ' '.repeat(length),
+    });
+    api.next(status(403, long(60_000)));
+    expect(await failure(connection.deleteEvent('abc123', options))).toBe('unreachable');
+    api.next(status(403, long(70_000)));
+    expect(await failure(connection.deleteEvent('abc123', options))).toBe('auth_expired');
   });
 
   test.each<[string, object]>([
@@ -552,6 +643,64 @@ describe('errors (criterion 4)', () => {
   });
 });
 
+describe('one request on the wire, whatever the answer (T14c, R5.4)', () => {
+  const answers: [string, (response: ServerResponse) => void][] = [
+    ['421', status(421)],
+    ['401 with a challenge', (r) => void r.writeHead(401, { 'www-authenticate': 'Basic' }).end()],
+    ['407', (r) => void r.writeHead(407, { 'proxy-authenticate': 'Basic' }).end()],
+    ['307', (r) => void r.writeHead(307, { location: '/calendar/v3/elsewhere' }).end()],
+    ['308', (r) => void r.writeHead(308, { location: '/calendar/v3/elsewhere' }).end()],
+    ['503 with Retry-After', (r) => void r.writeHead(503, { 'retry-after': '0' }).end()],
+    [
+      'a change of protocol',
+      (r) => void r.writeHead(101, { connection: 'upgrade', upgrade: 'h2c' }).end(),
+    ],
+    ['a closed connection', (r) => void r.socket!.destroy()],
+  ];
+
+  describe.each(answers)('%s', (_, answer) => {
+    test.each([...WRITES, ...READS])('to %s, with "stop" right after', async (_, call) => {
+      let stopped = false;
+      const connection = await ready({
+        timeoutMs: 2000,
+        beforeRequest: (kind) => {
+          if (stopped) throw new StoppedError();
+          allowed.push(kind ?? 'request');
+        },
+      });
+      api.next((response) => {
+        stopped = true;
+        answer(response);
+      });
+      await failure(call(connection));
+      expect(api.requests).toHaveLength(1);
+      expect(allowed).toEqual(['request']);
+    });
+
+    test('to the refresh of a token', async () => {
+      api.nextToken(answer);
+      await failure(connect({ timeoutMs: 2000 }).deleteEvent('abc123', options));
+      expect(api.refreshes).toHaveLength(1);
+      expect(api.requests).toEqual([]);
+      expect(allowed).toEqual(['token_refresh']);
+    });
+  });
+
+  test('each request has a connection of its own, which is not kept', async () => {
+    const used = new Set<unknown>();
+    const connection = await ready();
+    for (let i = 0; i < 3; i++) {
+      api.next((response) => {
+        used.add(response.socket);
+        reply(response, 200, { kind: 'calendar#events', items: [] });
+      });
+      await connection.listEvents(week);
+    }
+    expect(used.size).toBe(3);
+    for (const { headers } of api.requests) expect(headers.connection).toBe('close');
+  });
+});
+
 describe('replies are checked (criterion 6)', () => {
   const stored = {
     ...right,
@@ -582,6 +731,7 @@ describe('replies are checked (criterion 6)', () => {
     ['recurrence: "daily"', { recurrence: 'daily' }],
     ['visibility: 1', { visibility: 1 }],
     ['summary: {}', { summary: {} }],
+    ['additionalGuests: "1"', { attendees: [{ self: true, additionalGuests: '1' }] }],
     ['etag: 1', { etag: 1 }],
   ])('%s fails the reply', async (_, odd) => {
     const connection = await ready();
@@ -618,8 +768,24 @@ describe('replies are checked (criterion 6)', () => {
     ['an organizer without self', { organizer: { email: 'owner@example.com' } }],
     ['omitted guests', { attendeesOmitted: true }],
     ['a guest without an address', { attendees: [{}] }],
+    ['a guest who brings others', { attendees: [{ self: true, additionalGuests: 1 }] }],
   ])('with %s it is not solo', async (_, odd) => {
     expect(isSolo(await listed({ ...stored, ...odd }))).toBe(false);
+  });
+
+  test('a guest who brings nobody leaves it solo, on a read and on a write', async () => {
+    const attendees = [{ email: 'owner@example.com', self: true, additionalGuests: 0 }];
+    const found = await listed({ ...stored, attendees });
+    expect(isSolo(found)).toBe(true);
+    expect(found).not.toHaveProperty('attendeesOmitted');
+    expect(found.attendees![0]).not.toHaveProperty('additionalGuests');
+
+    const others = [{ self: true, additionalGuests: 2 }];
+    const connection = await ready();
+    api.next(status(200, { ...stored, attendees: others }));
+    expect(isSolo((await connection.getEvent('abc123'))!)).toBe(false);
+    api.next(status(200, { ...stored, attendees: others }));
+    expect(isSolo(await connection.patchEventTime('abc123', change, options))).toBe(false);
   });
 
   test.each<[string, object]>([

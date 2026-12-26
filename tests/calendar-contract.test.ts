@@ -15,6 +15,8 @@ type Subject = {
   /** How often `beforeRequest()` was called, token refreshes apart. */
   allowed(): number;
   stop(): void;
+  /** Requests that reach the calendar once access has expired: none if the token is refused. */
+  reachesWhenExpired: 0 | 1;
   close(): Promise<void>;
 };
 
@@ -36,6 +38,7 @@ const SETUPS: [string, () => Promise<Subject>][] = [
         calendar,
         allowed: () => allowed,
         stop: () => (stopped = true),
+        reachesWhenExpired: 1,
         close: async () => {},
       };
     },
@@ -63,6 +66,7 @@ const SETUPS: [string, () => Promise<Subject>][] = [
         calendar,
         allowed: () => allowed,
         stop: () => (stopped = true),
+        reachesWhenExpired: 0,
         close: () => api.close(),
       };
     },
@@ -190,10 +194,16 @@ describe.each(SETUPS)('the calendar contract: %s', (_, setup) => {
 
   test('says that access has expired, and changes nothing', async () => {
     calendar.authExpired = true;
-    await expect(one(() => connection.listEvents(week))).rejects.toEqual(kind('auth_expired'));
-    await expect(
-      one(() => connection.insertEvent(newEvent(), { sendUpdates: 'none' })),
-    ).rejects.toEqual(kind('auth_expired'));
+    const times = subject.reachesWhenExpired;
+    for (const call of [
+      () => connection.listEvents(week),
+      () => connection.insertEvent(newEvent(), { sendUpdates: 'none' }),
+    ]) {
+      const [sent, allowed] = [calendar.requests.length, subject.allowed()];
+      await expect(call()).rejects.toEqual(kind('auth_expired'));
+      expect(calendar.requests.length - sent).toBe(times);
+      expect(subject.allowed() - allowed).toBe(times);
+    }
     expect(calendar.events()).toEqual([]);
   });
 
