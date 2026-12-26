@@ -25,7 +25,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T13 | todo | backend-dev | 0 | |
 | T14 | todo | backend-dev | 0 | |
 | T15 | todo | backend-dev | 0 | |
-| D1 | doing | frontend-dev | 0 | User chose concept 2, The Lookout. Small version being redrawn and the set finalised |
+| D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
@@ -62,6 +62,8 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 ## D1: logo and visual style
 
 Asked for by the user on 2026-12-26. Files: `design/` only. Three logo concepts as SVG, one recommended, and a short style guide with colours, type and use. The user picks one. No web UI code.
+
+Touch-ups from the review, before the web UI: `inky-app-icon-mono.svg` must work when inlined twice (fixed id `inky-cut`); `style.md` must give 136 px, not 120, as the smallest logo width; the arm tops in `inky-small-mono.svg` cut into the eyes at 47 px; `preview.html` wrongly says the 16 px one-colour rail breaks.
 
 ## Web UI (needs its own approval)
 
@@ -112,3 +114,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: User chose logo concept 2, The Lookout. Its small version must stop looking like a ghost, given Pac-Man's Inky.
 - 2026-12-26: Accepted limits for T6: swapping in a copy of the state folder, or another Inky's, between a "stop" and a restart can bring back a running state. It needs the owner to keep two state folders. Goes into the setup steps.
 - 2026-12-26: T6 failed its third review. The earlier findings are fixed and confirmed. No fourth attempt without the user's answer. The code was saved again as work in progress.
+- 2026-12-26: D1 passed review. Concepts 1 and 3 are kept in `design/concepts/`.
