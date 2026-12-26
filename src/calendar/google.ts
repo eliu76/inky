@@ -1,0 +1,484 @@
+// Google Calendar API v3 with `fetch` (plan section 3.3, T14). Proven only against
+// `fakes/google-api.ts`: no request of this code has ever reached Google.
+//
+// Every reply is outside data and is checked before use. An error holds only its kind: never a
+// credential, a URL, a reply or a cause.
+//
+// After a failed write there are two answers only. A kind other than `unknown_result` says that it is
+// certain that nothing changed; anything short of certain is `unknown_result`. Nothing is retried.
+
+import { z } from 'zod';
+import { parseRfc3339 } from '../time.ts';
+import type { Clock } from '../types.ts';
+import {
+  CalendarError,
+  type CalEvent,
+  type CalendarConnection,
+  type CalendarErrorKind,
+  type ListPage,
+  type ListQuery,
+  type NewEvent,
+  type SendUpdates,
+  type TimeChange,
+} from './types.ts';
+
+/** From Google's API description (`baseUrl`). */
+export const GOOGLE_BASE_URL = 'https://www.googleapis.com/calendar/v3/';
+/** Not in that description; unconfirmed. */
+export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+const TIMEOUT_MS = 20_000;
+/** More than a page of 250 ordinary events takes. A longer reply is not read to its end. */
+export const MAX_REPLY_BYTES = 10 * 1024 * 1024;
+/** Of an error reply, of which only the reason is wanted. */
+const MAX_ERROR_BYTES = 64 * 1024;
+const PAGE_SIZE = 250;
+/** A token is renewed this long before it ends. */
+const TOKEN_MARGIN_MS = 60_000;
+
+export type GoogleCredentials = { clientId: string; clientSecret: string; refreshToken: string };
+
+export type GoogleOptions = {
+  calendarId: string;
+  credentials: GoogleCredentials;
+  /** Called synchronously immediately before every request. What it throws is passed on. */
+  beforeRequest: (kind?: 'token_refresh') => void;
+  clock: Clock;
+  baseUrl?: string;
+  tokenUrl?: string;
+  timeoutMs?: number;
+};
+
+// Replies. Unknown fields are dropped. A known field of another type, `null` included, fails the
+// whole reply. A missing one gets the value that does not make an event solo or free.
+
+const time = z.object({
+  dateTime: z.string().optional(),
+  date: z.string().optional(),
+  timeZone: z.string().optional(),
+});
+
+const event = z.object({
+  id: z.string().min(1),
+  // Without one the gate changes nothing.
+  etag: z.string().default(''),
+  status: z.enum(['confirmed', 'tentative', 'cancelled']).default('confirmed'),
+  eventType: z.string().default('default'),
+  summary: z.string().default(''),
+  description: z.string().default(''),
+  location: z.string().default(''),
+  transparency: z.enum(['opaque', 'transparent']).default('opaque'),
+  // Without times an event is counted as busy.
+  start: time.default({}),
+  end: time.default({}),
+  organizer: z.object({ email: z.string().optional(), self: z.boolean().optional() }).optional(),
+  attendees: z
+    .array(
+      z.object({
+        // A guest without an address is still a guest.
+        email: z.string().default(''),
+        displayName: z.string().optional(),
+        self: z.boolean().optional(),
+        resource: z.boolean().optional(),
+        responseStatus: z.enum(['needsAction', 'declined', 'tentative', 'accepted']).optional(),
+      }),
+    )
+    .optional(),
+  attendeesOmitted: z.boolean().optional(),
+  recurrence: z.array(z.string()).optional(),
+  recurringEventId: z.string().optional(),
+  visibility: z.string().optional(),
+  endTimeUnspecified: z.boolean().optional(),
+});
+
+const page = z.object({
+  // So that some other reply is never taken for an empty calendar.
+  kind: z.literal('calendar#events'),
+  items: z.array(event),
+  nextPageToken: z.string().min(1).optional(),
+});
+
+const token = z.object({
+  access_token: z.string().regex(/^[\x21-\x7e]+$/),
+  expires_in: z.number().optional(),
+});
+
+const problem = z.object({
+  error: z.object({ errors: z.array(z.object({ reason: z.string() })) }),
+});
+
+/** Reasons of a 403 that say "later", not "no". Unconfirmed: not in the API description. */
+const RATE_LIMITS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded']);
+
+function checked(value: z.infer<typeof event>): CalEvent {
+  const { endTimeUnspecified, ...found } = value;
+  // An end that says nothing must not make the event take no time.
+  if (endTimeUnspecified && !(instantOf(found.end) > instantOf(found.start))) found.end = {};
+  return found;
+}
+
+const instantOf = (value: { dateTime?: string }) =>
+  parseRfc3339(value.dateTime ?? '')?.getTime() ?? Number.NaN;
+
+// Large replies are worked through one for each turn of the event loop, over all connections, so
+// that "stop" is read between two of them.
+let queue: Promise<void> = Promise.resolve();
+function nextTurn(): Promise<void> {
+  queue = queue.then(() => new Promise<void>((resolve) => setImmediate(resolve)));
+  return queue;
+}
+
+/** True if the request cannot have left this computer. */
+function neverSent(error: unknown): boolean {
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  const causes = cause instanceof AggregateError ? cause.errors : [cause];
+  return (
+    causes.length > 0 &&
+    causes.every((one) => {
+      const { code, syscall } = (one ?? {}) as { code?: unknown; syscall?: unknown };
+      return (
+        syscall === 'connect' || syscall === 'getaddrinfo' || code === 'UND_ERR_CONNECT_TIMEOUT'
+      );
+    })
+  );
+}
+
+/** The bytes of a reply as text. Throws if it is cut off, too long or too slow. */
+async function textOf(response: Response, limit: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  // Leaving the loop early cancels the rest of the body.
+  for await (const chunk of response.body ?? []) {
+    length += chunk.byteLength;
+    if (length > limit) throw new Error('too long');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Only https, or plain http to this computer itself, and nothing hidden in the address. */
+function address(value: string): string {
+  const url = URL.canParse(value) ? new URL(value) : undefined;
+  const loopback = url && (url.hostname === '[::1]' || /^127(\.\d+){3}$/.test(url.hostname));
+  const safe = url && (url.protocol === 'https:' || (url.protocol === 'http:' && loopback));
+  if (!safe || url.username || url.password || url.search || url.hash) {
+    // Without the address: it might hold a secret.
+    throw new Error('the calendar address must be https, or http to a loopback address');
+  }
+  return url.href;
+}
+
+/** As one part of a path. "." and ".." would be read as steps through it. */
+const isSegment = (value: string) => value !== '' && value !== '.' && value !== '..';
+
+type Request = {
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  path: string;
+  query?: Record<string, string | undefined>;
+  body?: object;
+  ifMatch?: string;
+};
+
+/** A reply that the API accepted, or the status of one that it did not. */
+type Reply = { status: number; text: string };
+
+export class GoogleCalendar implements CalendarConnection {
+  readonly calendarId: string;
+  // Private, so that printing the connection shows none of them.
+  #credentials: GoogleCredentials;
+  #beforeRequest: GoogleOptions['beforeRequest'];
+  #clock: Clock;
+  #events: string;
+  #tokenUrl: string;
+  #timeoutMs: number;
+  #access?: { token: string; until: number };
+
+  constructor(options: GoogleOptions) {
+    const { calendarId, credentials, beforeRequest, clock } = options;
+    if (!isSegment(calendarId)) throw new Error('not a calendar ID');
+    const { clientId, clientSecret, refreshToken } = credentials;
+    if (!clientId || !clientSecret || !refreshToken) {
+      throw new Error('a Google credential is missing');
+    }
+    this.calendarId = calendarId;
+    this.#credentials = { clientId, clientSecret, refreshToken };
+    this.#beforeRequest = beforeRequest;
+    this.#clock = clock;
+    const base = address(options.baseUrl ?? GOOGLE_BASE_URL).replace(/\/*$/, '/');
+    this.#events = `${base}calendars/${encodeURIComponent(calendarId)}/events`;
+    this.#tokenUrl = address(options.tokenUrl ?? GOOGLE_TOKEN_URL);
+    this.#timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
+  }
+
+  async listEvents({ timeMin, timeMax, pageToken }: ListQuery): Promise<ListPage> {
+    const reply = await this.#send({
+      method: 'GET',
+      path: '',
+      query: {
+        timeMin,
+        timeMax,
+        pageToken,
+        singleEvents: 'true',
+        showDeleted: 'false',
+        maxResults: String(PAGE_SIZE),
+      },
+    });
+    if (reply.status !== 200) throw new CalendarError(this.#readKind(reply));
+    const { items, nextPageToken } = await this.#parse(reply.text, page, 'unreachable');
+    return { events: items.map(checked), ...(nextPageToken ? { nextPageToken } : {}) };
+  }
+
+  async getEvent(id: string): Promise<CalEvent | null> {
+    if (!isSegment(id)) return null;
+    const reply = await this.#send({ method: 'GET', path: `/${encodeURIComponent(id)}` });
+    if (reply.status === 404 || reply.status === 410) return null;
+    if (reply.status !== 200) throw new CalendarError(this.#readKind(reply));
+    const found = checked(await this.#parse(reply.text, event, 'unreachable'));
+    if (found.id !== id) throw new CalendarError('unreachable');
+    return found;
+  }
+
+  async insertEvent(
+    newEvent: NewEvent,
+    { sendUpdates }: { sendUpdates: SendUpdates },
+  ): Promise<CalEvent> {
+    const { id, summary, description, location, transparency, start, end } = newEvent;
+    const { attendees, visibility } = newEvent;
+    const reply = await this.#send({
+      method: 'POST',
+      path: '',
+      query: { sendUpdates },
+      body: {
+        id,
+        summary,
+        description,
+        location,
+        transparency,
+        start,
+        end,
+        attendees,
+        visibility,
+      },
+    });
+    if (reply.status !== 200) throw new CalendarError(this.#writeKind(reply, 'duplicate'));
+    return this.#written(reply, id, start, end);
+  }
+
+  async patchEventTime(
+    id: string,
+    { start, end, timeZone }: TimeChange,
+    { ifMatch, sendUpdates }: { ifMatch: string; sendUpdates: SendUpdates },
+  ): Promise<CalEvent> {
+    this.#checkTarget(id, ifMatch);
+    const times = {
+      start: { dateTime: start, timeZone },
+      end: { dateTime: end, timeZone },
+    };
+    const reply = await this.#send({
+      method: 'PATCH',
+      path: `/${encodeURIComponent(id)}`,
+      query: { sendUpdates },
+      body: times,
+      ifMatch,
+    });
+    if (reply.status !== 200) throw new CalendarError(this.#writeKind(reply, 'conflict'));
+    return this.#written(reply, id, times.start, times.end);
+  }
+
+  async deleteEvent(
+    id: string,
+    { ifMatch, sendUpdates }: { ifMatch: string; sendUpdates: SendUpdates },
+  ): Promise<void> {
+    this.#checkTarget(id, ifMatch);
+    const reply = await this.#send({
+      method: 'DELETE',
+      path: `/${encodeURIComponent(id)}`,
+      query: { sendUpdates },
+      ifMatch,
+    });
+    if (reply.status !== 200 && reply.status !== 204) {
+      throw new CalendarError(this.#writeKind(reply, 'conflict'));
+    }
+    // A deletion is answered with nothing. Anything else is not the answer to it.
+    if (reply.text !== '') throw new CalendarError('unknown_result');
+  }
+
+  // Internals.
+
+  /**
+   * A change to a stored event is tied to one version of it, or is not sent. "*" matches every
+   * version, and a list matches any of its members.
+   */
+  #checkTarget(id: string, ifMatch: string): void {
+    if (!isSegment(id)) throw new CalendarError('not_found');
+    if (
+      typeof ifMatch !== 'string' ||
+      ifMatch === '*' ||
+      !/^[\x21-\x2b\x2d-\x7e]+$/.test(ifMatch)
+    ) {
+      throw new CalendarError('conflict');
+    }
+  }
+
+  /** The event a write returned, if it is the one that was written. */
+  async #written(
+    reply: Reply,
+    id: string,
+    start: { dateTime?: string },
+    end: { dateTime?: string },
+  ): Promise<CalEvent> {
+    const found = checked(await this.#parse(reply.text, event, 'unknown_result'));
+    // A time that was not sent as one (an all-day date) is not compared.
+    const differs = (sent: { dateTime?: string }, got: { dateTime?: string }) =>
+      sent.dateTime !== undefined && instantOf(sent) !== instantOf(got);
+    if (
+      found.id !== id ||
+      found.status === 'cancelled' ||
+      differs(start, found.start) ||
+      differs(end, found.end)
+    ) {
+      throw new CalendarError('unknown_result');
+    }
+    return found;
+  }
+
+  async #parse<T extends z.ZodType>(
+    text: string,
+    schema: T,
+    otherwise: CalendarErrorKind,
+  ): Promise<z.infer<T>> {
+    await nextTurn();
+    try {
+      return schema.parse(JSON.parse(text));
+    } catch {
+      // Neither error is passed on: both can quote the reply.
+      throw new CalendarError(otherwise);
+    }
+  }
+
+  #isRateLimit(text: string): boolean {
+    try {
+      const { error } = problem.parse(JSON.parse(text));
+      return error.errors.some(({ reason }) => RATE_LIMITS.has(reason));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The kind of an error status that says the request was not carried out, or nothing for one that
+   * does not say so. The kinds have none for a request the service finds wrong: `unreachable`.
+   */
+  #refusal({ status, text }: Reply): CalendarErrorKind | undefined {
+    switch (status) {
+      case 400:
+      case 429:
+        return 'unreachable';
+      case 401:
+        return 'auth_expired';
+      case 403:
+        return this.#isRateLimit(text) ? 'unreachable' : 'auth_expired';
+      case 404:
+      case 410:
+        return 'not_found';
+      case 412:
+        return 'conflict';
+      default:
+        return undefined;
+    }
+  }
+
+  /** A read changes nothing, whatever became of it. */
+  #readKind(reply: Reply): CalendarErrorKind {
+    return this.#refusal(reply) ?? 'unreachable';
+  }
+
+  #writeKind(reply: Reply, on409: 'duplicate' | 'conflict'): CalendarErrorKind {
+    if (reply.status === 409) return on409;
+    return this.#refusal(reply) ?? 'unknown_result';
+  }
+
+  /** The one request of a method, after a token refresh if one is needed. */
+  async #send({ method, path, query = {}, body, ifMatch }: Request): Promise<Reply> {
+    const access = await this.#token();
+    const url = new URL(`${this.#events}${path}`);
+    for (const [name, value] of Object.entries(query)) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+    const init: RequestInit = {
+      method,
+      headers: {
+        authorization: `Bearer ${access}`,
+        ...(body ? { 'content-type': 'application/json' } : {}),
+        ...(ifMatch === undefined ? {} : { 'if-match': ifMatch }),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      // A redirect is not followed: it could carry the token elsewhere, or send a write twice.
+      redirect: 'manual',
+      signal: AbortSignal.timeout(this.#timeoutMs),
+    };
+    const writes = method !== 'GET';
+
+    // No `await` between this and the send.
+    this.#beforeRequest();
+    const sending = fetch(url, init);
+
+    let response: Response;
+    try {
+      response = await sending;
+    } catch (error) {
+      throw new CalendarError(writes && !neverSent(error) ? 'unknown_result' : 'unreachable');
+    }
+    const { status, ok } = response;
+    // The next call gets a new token. This one is not sent again.
+    if (status === 401) this.#access = undefined;
+    try {
+      return { status, text: await textOf(response, ok ? MAX_REPLY_BYTES : MAX_ERROR_BYTES) };
+    } catch {
+      // The status of an error is known even if its text is not.
+      if (!ok) return { status, text: '' };
+      throw new CalendarError(writes ? 'unknown_result' : 'unreachable');
+    }
+  }
+
+  /** An access token. Whatever fails here, the request it was for has not been sent. */
+  async #token(): Promise<string> {
+    const cached = this.#access;
+    if (cached && this.#clock.monotonicMs() < cached.until) return cached.token;
+    const { clientId, clientSecret, refreshToken } = this.#credentials;
+    const init: RequestInit = {
+      method: 'POST',
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token',
+      }),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(this.#timeoutMs),
+    };
+    const asked = this.#clock.monotonicMs();
+
+    this.#beforeRequest('token_refresh');
+    const sending = fetch(this.#tokenUrl, init);
+
+    let kind: CalendarErrorKind = 'unreachable';
+    try {
+      const response = await sending;
+      // RFC 6749 section 5.2: a grant or client that is not accepted.
+      if (response.status === 400 || response.status === 401 || response.status === 403) {
+        kind = 'auth_expired';
+      }
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        throw new Error('refused');
+      }
+      const reply = token.parse(JSON.parse(await textOf(response, MAX_ERROR_BYTES)));
+      const lasts = (reply.expires_in ?? 0) * 1000 - TOKEN_MARGIN_MS;
+      this.#access = { token: reply.access_token, until: asked + lasts };
+      return reply.access_token;
+    } catch {
+      throw new CalendarError(kind);
+    }
+  }
+}

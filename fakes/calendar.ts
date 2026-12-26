@@ -163,6 +163,10 @@ export class FakeCalendar implements CalendarConnection {
           throw new Error(`fake calendar: invalid guest address ${JSON.stringify(guest.email)}`);
         }
       }
+      const { visibility = 'default' } = event;
+      if (!['default', 'public', 'private', 'confidential'].includes(visibility)) {
+        throw new Error(`fake calendar: invalid visibility ${JSON.stringify(visibility)}`);
+      }
       if (!/^[a-v0-9]{5,1024}$/.test(event.id)) {
         throw new Error(`fake calendar: invalid event id ${event.id}`);
       }

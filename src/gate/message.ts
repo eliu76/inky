@@ -2,6 +2,7 @@
 // written is on one line that starts with a gate label, between « and », with anything unseen
 // made visible. So such a value cannot start a line, end early or pass for the gate's own words.
 
+import type { Visibility } from '../calendar/types.ts';
 import { formatRfc3339, parseRfc3339, weekdayOf, type Weekday } from '../time.ts';
 import type { Approval, FrozenProposal } from './approvals.ts';
 
@@ -25,6 +26,14 @@ export type StoredEvent = {
 /** The times are missing if the calendar's could not be read. */
 export type Overlap = { title: string; start?: string; end?: string };
 
+/** What a proposal to create a cancelled event again says about who can see the copy. */
+export type Restoring = {
+  /** Sent with the copy. Missing for the calendar's default. */
+  visibility?: Exclude<Visibility, 'default'>;
+  /** Set if the cancelled event's own cannot be restored: the value, or null if none was kept. */
+  visibilityLost?: { was: string | null };
+};
+
 /**
  * `event` is required for a move, a cancel and an undo of a create or move. Every time is
  * RFC 3339 with an offset, also for an all-day event that overlaps.
@@ -44,6 +53,17 @@ const MAX_SHORT = 100;
 /** Of a cancelled event that is created again (R8.2). */
 export const NOT_RESTORED =
   'This makes a new copy of the event. Guest responses, reminders and similar extras are not restored.';
+
+/** In gate words only, so that it can be told to the assistant. */
+export const VISIBILITY_NOT_RESTORED =
+  "The event's visibility could not be restored, so the copy is private. Check it in your calendar.";
+
+/** For the user: this names a value the calendar had, which is outside text. */
+export function visibilityLost({ was }: { was: string | null }): string {
+  const why =
+    was === null ? 'Inky did not record it' : `Inky does not know the value ${shortened(was)}`;
+  return `Visibility: the cancelled event's cannot be restored, because ${why}. The copy is private.`;
+}
 
 const ASKED_AGAIN = {
   changed: 'the event was changed after you were asked',
@@ -211,6 +231,9 @@ export function writeQuestion(
     `Messages to guests: ${proposal.sendUpdates === 'all' ? 'sent' : 'not sent'}`,
   );
   if (proposal.action === 'undo_cancel') {
+    const { visibility, visibilityLost: lost } = proposal as Restoring;
+    if (lost) after.push(visibilityLost(lost));
+    else if (visibility) after.push(`Visibility: ${visibility}`);
     after.push(NOT_RESTORED);
   }
   if (proposal.action.startsWith('undo_')) after.push('Guests may be notified again.');

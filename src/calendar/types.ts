@@ -12,6 +12,9 @@ export type Attendee = {
   responseStatus?: ResponseStatus;
 };
 
+/** The values of `visibility` in Google's API description. */
+export type Visibility = 'default' | 'public' | 'private' | 'confidential';
+
 export type CalEvent = {
   id: string;
   etag: string;
@@ -28,12 +31,17 @@ export type CalEvent = {
   attendeesOmitted?: boolean;
   recurrence?: string[];
   recurringEventId?: string;
+  /** One of `Visibility`, but what the calendar says is kept, known or not. Missing is "default". */
+  visibility?: string;
 };
 
 export type NewEvent = Pick<
   CalEvent,
   'id' | 'summary' | 'description' | 'location' | 'transparency' | 'start' | 'end'
-> & { attendees?: Pick<Attendee, 'email' | 'displayName'>[] };
+> & {
+  attendees?: Pick<Attendee, 'email' | 'displayName'>[];
+  visibility?: Visibility;
+};
 
 export type SendUpdates = 'all' | 'none';
 
@@ -42,8 +50,9 @@ export type ListPage = { events: CalEvent[]; nextPageToken?: string };
 export type TimeChange = { start: string; end: string; timeZone: string };
 
 /**
- * Each method is exactly one HTTP request. An implementation takes `beforeRequest: () => void`
- * in its constructor and calls it synchronously immediately before every request.
+ * Each method is exactly one HTTP request, apart from a token refresh before it. An implementation
+ * takes `beforeRequest: (kind?: 'token_refresh') => void` in its constructor and calls it
+ * synchronously immediately before every request, naming only a refresh.
  */
 export interface CalendarConnection {
   /** The calendar every request goes to, fixed when the connection is made. */

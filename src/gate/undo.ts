@@ -27,7 +27,13 @@ import type { Clock, GateResponse, Subject } from '../types.ts';
 import type { FrozenProposal, Proposal } from './approvals.ts';
 import { decide } from './decide.ts';
 import { assertRuntimeLocation } from './log.ts';
-import { NOT_RESTORED, type QuestionContext } from './message.ts';
+import {
+  NOT_RESTORED,
+  VISIBILITY_NOT_RESTORED,
+  visibilityLost,
+  type QuestionContext,
+  type Restoring,
+} from './message.ts';
 import { instant, isSolo } from './read.ts';
 import { schemas } from './requests.ts';
 import type { Settings } from './settings.ts';
@@ -73,6 +79,8 @@ const snapshot = z.strictObject({
   guests: z.array(z.string()),
   /** False if the calendar did not give every guest. */
   guestsComplete: z.boolean(),
+  /** As the calendar had it. Records made before it was kept have none. */
+  visibility: z.string().optional(),
 });
 
 const record = z
@@ -160,7 +168,16 @@ function snapshotOf(event: CalEvent, userZone: string): z.infer<typeof snapshot>
       .filter((guest) => guest.self !== true)
       .map((guest) => String(guest.email)),
     guestsComplete: event.attendeesOmitted !== true,
+    // Missing means "default" in the calendar. Anything that is not text is a value not known.
+    visibility: event.visibility === undefined ? 'default' : text(event.visibility),
   };
+}
+
+/** The visibility of a copy. Where the old one cannot be restored, the copy shows the least. */
+function restoring(was: string | undefined): Restoring {
+  if (was === 'default') return {};
+  if (was === 'public' || was === 'private' || was === 'confidential') return { visibility: was };
+  return { visibility: 'private', visibilityLost: { was: was ?? null } };
 }
 
 /** `undo.json`. Every method is synchronous. */
@@ -506,7 +523,7 @@ async function inspect(
   return { subject: others ? 'others' : 'solo', target };
 }
 
-function propose(entry: UndoRecord, found: Inspected, settings: Settings): Proposal {
+function propose(entry: UndoRecord, found: Inspected, settings: Settings): Proposal & Restoring {
   const { calendarId, eventId } = entry;
   const sendUpdates = found.subject === 'solo' ? 'none' : 'all';
   if (entry.kind === 'create') {
@@ -548,6 +565,7 @@ function propose(entry: UndoRecord, found: Inspected, settings: Settings): Propo
     end,
     timeZone,
     transparency,
+    ...restoring(before.visibility),
     sendUpdates,
   };
 }
@@ -579,7 +597,10 @@ async function performUndo(
   }
   store.spend(original);
   const done = { ...response, result: { ...response.result, undone: original } };
-  return proposal.action === 'undo_cancel' ? withNote(done, NOT_RESTORED) : done;
+  if (proposal.action !== 'undo_cancel') return done;
+  const lost = (proposal as Restoring).visibilityLost;
+  const noted = withNote(done, NOT_RESTORED);
+  return lost ? withNote(noted, VISIBILITY_NOT_RESTORED) : noted;
 }
 
 /** For the check after "yes". `targets` says which action each asked undo means. */
@@ -684,9 +705,21 @@ export async function runUndo(
     eventId,
     proposal,
     question,
-    send: (writer) => {
+    send: async (writer) => {
       sent = true;
-      return performUndo(store, entry.actionId, proposal, etag, writer, actionId, context.requests);
+      const response = await performUndo(
+        store,
+        entry.actionId,
+        proposal,
+        etag,
+        writer,
+        actionId,
+        context.requests,
+      );
+      // No question was asked, which would have named it.
+      const lost = (proposal as Restoring).visibilityLost;
+      if (lost && response.status === 'ok') context.tell(visibilityLost(lost));
+      return response;
     },
     // The gate refused before the send: nothing changed.
     after: () => {

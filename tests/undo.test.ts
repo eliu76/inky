@@ -1224,6 +1224,86 @@ describe('what the review found untested', () => {
   });
 });
 
+describe('a cancelled event comes back with its visibility', () => {
+  const COPY_PRIVATE =
+    "The event's visibility could not be restored, so the copy is private. Check it in your calendar.";
+  const insert = () => writes().findLast((r) => r.method === 'insertEvent')!.args[0];
+  const stored = () => JSON.parse(readFileSync(undoPath, 'utf8')).records[0].before;
+
+  async function cancelled(extra: Partial<CalEvent> = {}): Promise<void> {
+    seed('mine', extra);
+    await cancel('mine');
+    await yes();
+  }
+
+  /** A record made before visibility was kept. */
+  function forget(): void {
+    const file = JSON.parse(readFileSync(undoPath, 'utf8'));
+    delete file.records[0].before.visibility;
+    writeFileSync(undoPath, JSON.stringify(file));
+    boot();
+  }
+
+  test.each(['public', 'private', 'confidential'])('%s', async (visibility) => {
+    await cancelled({ visibility });
+    expect(stored()).toMatchObject({ visibility });
+    expect(await undo()).toMatchObject({ status: 'ok', note: NOT_RESTORED });
+    expect(insert()).toMatchObject({ visibility });
+    expect(live()[0]).toMatchObject({ visibility });
+  });
+
+  test.each([undefined, 'default'])('%s is left to the calendar', async (visibility) => {
+    await cancelled(visibility === undefined ? {} : { visibility });
+    expect(stored()).toMatchObject({ visibility: 'default' });
+    expect(await undo()).toMatchObject({ status: 'ok', note: NOT_RESTORED });
+    expect(insert()).not.toHaveProperty('visibility');
+  });
+
+  test('one that is not known makes the copy private, and the user is told its name', async () => {
+    await cancelled({ visibility: SECRET });
+    const response = await undo();
+    expect(response).toMatchObject({ status: 'ok', note: `${NOT_RESTORED} ${COPY_PRIVATE}` });
+    expect(insert()).toMatchObject({ visibility: 'private' });
+    expect(chat.sent.at(-1)).toBe(
+      `Visibility: the cancelled event's cannot be restored, because Inky does not know the value «${SECRET}». The copy is private.`,
+    );
+    expect(JSON.stringify(response)).not.toContain(SECRET);
+    expect(JSON.stringify(logged())).not.toContain(SECRET);
+  });
+
+  test('a record without it still loads, and the user is told', async () => {
+    await cancelled({ visibility: 'private' });
+    forget();
+    expect(await undo()).toMatchObject({
+      status: 'ok',
+      note: `${NOT_RESTORED} ${COPY_PRIVATE}`,
+    });
+    expect(insert()).toMatchObject({ visibility: 'private' });
+    expect(chat.sent.at(-1)).toContain('because Inky did not record it. The copy is private.');
+  });
+
+  const sam = { attendees: [{ email: 'sam@example.com' }] };
+
+  test('the question of an asked undo names it, and the approval sends it', async () => {
+    await cancelled({ ...sam, visibility: 'private' });
+    await undo();
+    expect(question()).toContain('\nVisibility: private\n');
+    await yes();
+    expect(live()[0]).toMatchObject({ visibility: 'private' });
+  });
+
+  test('the question says that it cannot be restored', async () => {
+    await cancelled({ ...sam, visibility: 'new-kind' });
+    await undo();
+    expect(question()).toContain(
+      'because Inky does not know the value «new-kind». The copy is private.',
+    );
+    await yes();
+    expect(live()[0]).toMatchObject({ visibility: 'private' });
+    expect(reply()).toContain(COPY_PRIVATE);
+  });
+});
+
 /** A calendar on which, after a write, a second request follows that "stop" then refuses. */
 function writesThenAsks(): void {
   const after = async <T>(write: Promise<T>): Promise<T> => {

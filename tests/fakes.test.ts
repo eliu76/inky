@@ -87,6 +87,16 @@ describe('fake calendar (R9.1)', () => {
     );
   });
 
+  test('keeps the visibility of a new event, and takes no unknown one', async () => {
+    const created = await calendar.insertEvent(newEvent({ visibility: 'private' }), {
+      sendUpdates: 'none',
+    });
+    expect(created.visibility).toBe('private');
+    const odd = newEvent({ id: 'def456', visibility: 'secret' as 'private' });
+    await expect(calendar.insertEvent(odd, { sendUpdates: 'none' })).rejects.toThrow('visibility');
+    expect(calendar.events()).toHaveLength(1);
+  });
+
   test('records no invite without guests or with sendUpdates none', async () => {
     await calendar.insertEvent(newEvent(), { sendUpdates: 'all' });
     await calendar.insertEvent({ ...withSam(), id: 'def456' }, { sendUpdates: 'none' });

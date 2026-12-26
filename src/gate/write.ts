@@ -15,7 +15,14 @@ import { StoppedError } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import type { AskRequest, AskUserResult, ConfigPaths, Executor, Prepared } from './gate.ts';
 import type { LogEntry } from './log.ts';
-import { shortened, shown, span, summarise, type QuestionContext } from './message.ts';
+import {
+  shortened,
+  shown,
+  span,
+  summarise,
+  type QuestionContext,
+  type Restoring,
+} from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
 import { instant, interval, isAllDay, isBusy, isSolo, readAll, TooManyEvents } from './read.ts';
 import type { OperationRequest } from './requests.ts';
@@ -332,6 +339,7 @@ export async function perform(
     let written: CalEvent | undefined;
     if (proposal.action === 'create_event' || proposal.action === 'undo_cancel') {
       const { timeZone, guests } = proposal;
+      const { visibility } = proposal as Restoring;
       written = await writer.insertEvent(
         {
           id: eventId,
@@ -339,6 +347,7 @@ export async function perform(
           description: proposal.description,
           location: proposal.location,
           transparency: proposal.transparency,
+          ...(visibility ? { visibility } : {}),
           start: { dateTime: proposal.start, timeZone },
           end: { dateTime: proposal.end, timeZone },
           ...(guests.length === 0 ? {} : { attendees: guests.map(({ email }) => ({ email })) }),
