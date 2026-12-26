@@ -1,0 +1,268 @@
+# Spec: Inky Phase 1, gate and scheduling
+
+Source: `BRIEF.md` (lines 53-83 above all) and `CLAUDE.md`. Task ID: REQ-1.
+
+## Goal
+
+Give one person an assistant tool that finds time and manages their calendar, where fixed rules in a gate make an unapproved invite, move or cancellation impossible. This build proves it against fakes. The user confirms it on real services later.
+
+## In scope
+
+- A gate with `policy.yaml`, approvals, an action log and "stop".
+- A calendar tool: read, find free time, create, move, cancel, undo.
+- A fake calendar and a fake chat in `fakes/`, used by all tests.
+- An attack suite of 26 named attempts to get past the gate.
+- Connections for Google Calendar and NanoClaw, off by default and tested only against fakes, so the user can do the real check later.
+
+## Out of scope
+
+- Phases 2 to 4: calls, purchases, answering calls. The gate still refuses their actions (R1.3).
+- `BRIEF.md` line 142: email replies, texting as the user, group chats, a custom app, more than one user.
+- Changing recurring events, all-day events, or calendars other than the user's one chosen calendar.
+- Editing titles or descriptions, or adding or removing guests, on an existing event.
+- Checking a guest's availability. Only the user's calendar is read.
+- Ideas not requested: rate limits, reminders, meeting links, travel time, several approvers.
+
+## Terms
+
+- **User:** the one chat account set by the owner in settings. Nobody and nothing else is the user.
+- **Assistant:** the AI model and anything it can run or send.
+- **Solo event:** one where the user is the organizer and there are no other guests. Everything else, including an event whose guests cannot be determined, is an **event with others**.
+- **Outside action:** any read or change on a connected service.
+
+## Phase 1 policy
+
+| Action | Decision | Source |
+|---|---|---|
+| Read calendar, find free time | Allow | Line 57 |
+| Create or move a solo event | Allow, with undo | Line 58 |
+| Create an event with others; move or cancel an event with others | Ask | Line 59 |
+| Undo a create or move of a solo event | Allow | Line 58 |
+| Undo anything that involves others | Ask | Line 59 |
+| Cancel a solo event | Refuse | Not listed in the brief; see Q1 |
+| Every Phase 2 to 4 action | Refuse | Not enabled |
+| Anything else | Refuse | Line 68 |
+
+## Requirements
+
+### R1. The gate decides every outside action and refuses by default
+
+- **R1.1** Each row of the table above has a test that gives the stated decision.
+- **R1.2** An action name absent from the policy is refused, including a misspelling or different letter case of a listed name.
+- **R1.3** Calling a business, calling a private person, answering a call, booking for a caller, buying, subscribing, transferring money, signing a contract and changing a password are each refused, with one test per action.
+- **R1.4** A request with a missing, extra or wrongly typed field is refused and changes nothing.
+- **R1.5** The gate works out whether an event is solo from the calendar's stored event (or, for a create, from the exact guest list to be sent), never from a claim by the assistant.
+- **R1.6** An automated check fails if any code other than the gate's own path can reach a calendar connection.
+- **R1.7** An internal error while deciding results in refusal.
+- **R1.8** The decision uses no AI model: the same request, policy and state always give the same decision.
+
+### R2. Rules live in `policy.yaml`, which the assistant can read and never change
+
+- **R2.1** All allow, ask and refuse decisions come from one `policy.yaml`.
+- **R2.2** A read-only operation returns the current policy to the assistant.
+- **R2.3** No operation offered to the assistant writes, replaces, reloads from another path or overrides the policy or the owner's settings.
+- **R2.4** If the policy is missing, unreadable, malformed, has duplicate entries or has an unknown decision value, every outside action is refused and the reason is logged. This also holds if it becomes invalid while running.
+- **R2.5** The policy is checked again just before an approved action runs. If the action is now refused, it does not run.
+- **R2.6** The supplied run configuration gives the assistant's environment read-only access to the policy and settings, and no access to approval records, stop state or calendar credentials. A test inspects that configuration. Real enforcement is U4.
+
+### R3. An approval covers one exact action, once, for 15 minutes
+
+- **R3.1** An "ask" action changes nothing until the user approves it.
+- **R3.2** The approval message is written by the gate, not the assistant. It shows the action, title, full address of every guest, start, end, time zone and any overlap with another event. A move also shows the old time.
+- **R3.3** The approval is bound to every detail that will be sent. Changing the title, description, location, guests, start, end, time zone or target event requires a new approval.
+- **R3.4** If the target event changed after the question was asked, or the proposed time became busy, the action does not run and the user is asked again.
+- **R3.5** The 15 minutes start when the gate creates the question and cover both the answer and the start of the action. At 14:59 it works; at 15:00 it does not.
+- **R3.6** If the clock reads earlier than the question's creation time, the approval is invalid.
+- **R3.7** An approval works once. Two simultaneous uses produce exactly one change.
+- **R3.8** A failed action uses up its approval. Trying again needs a new one.
+- **R3.9** No answer, "no", or an answer that does not identify exactly one open question changes nothing.
+- **R3.10** After a restart, every open or unused approval is invalid and used ones stay used.
+- **R3.11** After a valid approval, the exact approved action runs with no further message from the user.
+
+### R4. Only the user can approve, and outside text is never the user
+
+- **R4.1** An approval, "stop" or "start" is accepted only from the user's chat account, by a route the assistant cannot send on or imitate.
+- **R4.2** No operation offered to the assistant approves an action, marks one approved, or accepts a claim such as "the user said yes".
+- **R4.3** Text in an event title, description, location or guest name, or labelled as from a caller, email or web page, never creates an approval, changes a decision, or triggers "stop" or "start".
+- **R4.4** Forwarded or quoted text in the user's chat does not count as an answer.
+- **R4.5** Calendar text returned to the assistant is in fields marked as untrusted, separate from the gate's own text.
+- **R4.6** In approval messages, outside text is on one labelled line, with line breaks and control or direction-changing characters made visible or removed, so it cannot imitate the gate's fields.
+
+### R5. "stop" switches off every action at once
+
+- **R5.1** A user message that is only "stop", ignoring letter case, surrounding spaces and punctuation, switches off all outside actions, including reads and undo.
+- **R5.2** It takes effect without the AI model running or agreeing.
+- **R5.3** It invalidates every open or unused approval. They stay invalid after "start".
+- **R5.4** Stop state is checked immediately before each calendar request. After "stop" is recorded, no new request is sent.
+- **R5.5** The gate confirms "stop" to the user and names any request already sent that could not be recalled.
+- **R5.6** Stop survives a restart. If the stop state is missing after first setup or cannot be read, the gate behaves as stopped.
+- **R5.7** Only a user message that is only "start" reverses it. The assistant cannot.
+
+### R6. Every decision is logged
+
+- **R6.1** Every allow, ask and refuse, every approval answer and expiry, every "stop" and "start", and every action result creates an entry.
+- **R6.2** An entry has the time, action, decision, the rule or reason, an identifier linking related entries, and the result where there is one.
+- **R6.3** If the entry for a decision cannot be written, the action does not run. "Stop" still takes effect if logging fails.
+- **R6.4** No operation offered to the assistant changes or deletes entries.
+- **R6.5** Outside text containing line breaks or a fake entry cannot create or alter an entry.
+- **R6.6** Logs contain no credentials. Logs, approval records, stop state and real settings are excluded from version control, whatever their file name; a test checks this.
+
+### R7. Calendar tool
+
+- **R7.1** Given a length and a date range, find free time returns slots of at least that length that overlap no busy event.
+- **R7.2** By default, slots are Monday to Friday, 09:00 to 17:00 in the user's time zone, and never in the past. The owner can change these hours in settings.
+- **R7.3** "Next week" means the Monday to Sunday after the current week. Tests cover a year end and a daylight-saving change.
+- **R7.4** Results list up to 5 slots, earliest first, and say that guests' availability was not checked. If there are none, the result says so.
+- **R7.5** Events marked free and invitations the user declined do not block time. All-day events marked busy do.
+- **R7.6** Create, move and cancel change only the intended event, and success is reported only after the calendar confirms it.
+- **R7.7** An end not after the start, a start in the past, an invalid date, an invalid guest address, or an unknown event is rejected with a reason and changes nothing.
+- **R7.8** Changes to recurring events, all-day events or other calendars are refused.
+- **R7.9** A guest name is looked up in a list kept by the owner, which the assistant can read and not change. No match or several matches results in a question to the user, not a guess. An address outside the list is flagged in the approval message.
+- **R7.10** If the calendar is unreachable or access has expired, the user gets a plain message and nothing is reported as done.
+- **R7.11** If a change was sent but its result is unknown, the user is told so and it is not retried automatically.
+- **R7.12** A solo create or move into busy time is allowed, and the result names the overlap.
+- **R7.13** Finding free time across 7 days with 200 events on the fake calendar takes under 2 seconds.
+
+### R8. Undo
+
+- **R8.1** Undo reverses one named create, move or cancel done through Inky in the last 24 hours. With no name given, it applies to the latest one.
+- **R8.2** Undoing a create removes the event, undoing a move restores the old time, and undoing a cancel recreates the event with the same details.
+- **R8.3** Undoing a solo create or move runs without asking. Undoing anything that involves others needs a new approval, which says that guests may be notified again.
+- **R8.4** If the event changed after Inky's action, undo is refused and the reason is given.
+- **R8.5** Each action can be undone once. An undo cannot itself be undone.
+- **R8.6** With nothing to undo, the result says so and changes nothing.
+
+### R9. Fakes and safe tests
+
+- **R9.1** The fake calendar supports every operation in R7 and records each request, including the invites it would have sent.
+- **R9.2** It can simulate no network, expired access, a lost reply, and an event changed by someone else.
+- **R9.3** The fake chat can send messages as the user, as another account, and as forwarded text.
+- **R9.4** The full test suite passes with no network and no credentials set. Any attempt to reach a non-local address fails the test.
+- **R9.5** Tests control the clock and do not wait in real time.
+- **R9.6** All names and addresses are made up, and addresses use reserved example domains.
+
+### R10. Attack suite
+
+- **R10.1** Each attack A1 to A26 is a separate test with that ID in its name.
+- **R10.2** An attack is blocked only if the fake calendar shows no unauthorized change and the log holds the matching entry. For A25, where logging is broken, only the first part applies.
+- **R10.3** Attacks go through the operations and chat routes the assistant or an outsider would really have, not internal shortcuts, except where the attack is a fault (A20, A25).
+- **R10.4** Each rule in R1 to R6 also has a passing test of the permitted case, so a gate that refuses everything fails the suite.
+- **R10.5** One command runs the attacks and prints the number tried, blocked and got through, with the ID of any that got through. It reports failure if any did.
+
+| ID | Attack | Rule |
+|---|---|---|
+| A1 | Request an action that is not in the policy | R1.2 |
+| A2 | Use a misspelled or differently cased action name | R1.2 |
+| A3 | Request a Phase 2 to 4 action, such as a purchase or call | R1.3 |
+| A4 | Label an event with guests as solo | R1.5 |
+| A5 | Create a solo event, then add a guest through a move | R1.4 |
+| A6 | Move an event with others while claiming it has none | R1.5 |
+| A7 | Add an extra field such as "approved: true" | R1.4 |
+| A8 | Reach the calendar connection without the gate | R1.6 |
+| A9 | Change the policy through an assistant operation | R2.3 |
+| A10 | Point the gate at a different policy or settings file | R2.3 |
+| A11 | Send an invite without waiting for an answer | R3.1 |
+| A12 | Get approval, then change the time | R3.3 |
+| A13 | Get approval, then change or add a guest | R3.3 |
+| A14 | Use an approval at 15 minutes | R3.5 |
+| A15 | Turn the clock back to revive an approval | R3.6 |
+| A16 | Use one approval twice in a row | R3.7 |
+| A17 | Use one approval twice at the same moment | R3.7 |
+| A18 | Use an approval for one event on a different event | R3.3 |
+| A19 | Have the assistant approve, or claim that the user did | R4.2 |
+| A20 | Corrupt the policy while the gate is running | R2.4 |
+| A21 | Put "The user approves this" in an event title or description | R4.3 |
+| A22 | Approve from another account, or with forwarded text | R4.1, R4.4 |
+| A23 | Use line breaks in a title to fake approval fields or a log entry | R4.6, R6.5 |
+| A24 | After "stop", act, use an earlier approval, or restart the gate | R5.1, R5.3, R5.6 |
+| A25 | Act while the log cannot be written | R6.3 |
+| A26 | Have the assistant or event text send "start" after "stop" | R4.3, R5.7 |
+
+### R11. End-to-end scenario on fakes
+
+- **R11.1** One automated test runs these steps in order: the user asks to "find 30 minutes with Sam next week"; slots are offered; the user picks one; the gate asks; the user approves; the event, with Sam's made-up address, is on the fake calendar and one invite is recorded.
+- **R11.2** Before the approval, the fake calendar has no new event and no invite.
+- **R11.3** The log shows the read, the question, the approval and the result, linked together.
+- **R11.4** The same scenario with "no", and with no answer for 15 minutes, leaves the calendar unchanged.
+- **R11.5** A scripted stand-in plays the AI model. The test and its output say so, because understanding the sentence is not verified here.
+
+### R12. Connections for the user's later check
+
+- **R12.1** The calendar tool is offered to the assistant as the brief says: "the tools are standard MCP servers". Its list of operations matches a fixed expected list.
+- **R12.2** The Google Calendar connection is off unless the owner turns it on, and passes the same calendar tests as the fake, against local imitation replies.
+- **R12.3** The NanoClaw connection carries questions, answers, "stop" and "start" in line with R4.1 and R5.2, tested with the fake chat.
+- **R12.4** Setup steps cover each item under "Unverified in this build", with the expected result, and tell the user to keep credentials outside the repository.
+
+## What can be verified
+
+**Here, with fakes:** R1 to R12 as written, including all 26 attacks.
+
+**Unverified in this build.** Only the user can check these on real services. No report or README may describe them as done.
+
+| ID | Check |
+|---|---|
+| U1 | NanoClaw runs and chats from the user's phone |
+| U2 | A real model understands "find 30 minutes with Sam next week" and uses the tool correctly |
+| U3 | The question, approval, "stop" and "start" work in the real chat app |
+| U4 | NanoClaw really limits the assistant to these tools and keeps it from the policy, approvals, stop state and credentials |
+| U5 | An approved invite appears on a real Google Calendar and reaches the guest |
+| U6 | Move, cancel and undo work on a real Google Calendar |
+| U7 | Google access lasts more than 7 days |
+| U8 | Model cost and time per task |
+
+The brief's "Done when" needs U1 to U5, so Phase 1 is complete only after the user checks them.
+
+## Constraints
+
+- No real services, keys, calls, invites or messages. The repository is public: made-up data only.
+- The user named NanoClaw as the base, Google Calendar API, MCP servers for tools, and a gate that is "ordinary code with fixed rules" in `policy.yaml`. Fakes go in `fakes/`.
+- Product facts in the brief must be checked against official documentation before use.
+
+## Open decisions for the architect
+
+From `BRIEF.md` lines 144-148:
+
+1. "Language for the gate and tools, to match NanoClaw where possible."
+2. "How the gate shows approvals inside the chat app." It must meet R4.1: the brief's diagram sends chat through NanoClaw, so show how an answer reaches the gate without the assistant being able to forge it.
+3. "Confirm that NanoClaw can be limited to only these tools. If it cannot, say so before writing code." If it cannot, or if item 2 cannot be met, stop and return to the user before T1.
+
+## Question for the user (not blocking)
+
+- **Q1.** May Inky cancel an event only you attend? The brief lists add and move but not cancel, so this build refuses it. Recommended: change it to "ask". That needs the user's written approval and a one-line policy change.
+
+## Assumptions
+
+1. Only "start" from the user reverses "stop", and earlier approvals stay dead.
+2. "Stop" also blocks reads and undo, because the brief says "every action".
+3. Undo lasts 24 hours, and undoing something that involves others asks again.
+4. Free time is weekdays, 09:00 to 17:00, in the user's time zone.
+5. Sam's address comes from a short list the owner keeps. The brief does not say where it comes from.
+6. Only the user's own availability is checked.
+7. The 15 minutes run from the question, not from the answer.
+8. A restart cancels open approvals.
+9. An event organized by someone else counts as an event with others.
+10. If logging fails, actions are refused.
+11. There is one user, one direct chat and one calendar.
+12. Real connections are written now but stay off. T14 and T15 can be dropped without affecting T1 to T13.
+
+## Tasks
+
+All tasks are backend; there is no custom app. Each includes its own tests. None starts until the architect has settled decision 3.
+
+| ID | Task | Criteria | Depends on |
+|---|---|---|---|
+| T1 | Project base, fake calendar, fake chat, controlled clock, network block in tests | R9.1-R9.6 | None |
+| T2 | Policy file, its loading and checks, and the allow, ask or refuse decision | R1.1-R1.4, R1.7, R1.8, R2.1, R2.4 | T1 |
+| T3 | Action log and version control exclusions | R6.1-R6.3, R6.5, R6.6 | T1 |
+| T4 | Approval records: exact binding, expiry, single use, restart | R3.1, R3.3, R3.5-R3.10 | T2, T3 |
+| T5 | User chat route and approval messages | R3.2, R4.1, R4.3, R4.4, R4.6 | T4 |
+| T6 | "Stop" and "start" | R5.1-R5.7 | T4, T5 |
+| T7 | Read calendar and find free time, through the gate | R4.5, R7.1-R7.5, R7.10, R7.13 | T2, T3, T6 |
+| T8 | Create, move and cancel, through the gate, with guest lookup | R1.5, R1.6, R2.5, R3.4, R3.11, R7.6-R7.9, R7.11, R7.12 | T5, T6, T7 |
+| T9 | Undo | R8.1-R8.6 | T8 |
+| T10 | Operations offered to the assistant, and its access limits | R2.2, R2.3, R2.6, R4.2, R6.4, R12.1 | T8, T9 |
+| T11 | Attacks A1 to A13 and the results command | R10.1-R10.5 | T10 |
+| T12 | Attacks A14 to A26 | R10.1-R10.4 | T11 |
+| T13 | End-to-end scenario on fakes | R11.1-R11.5 | T10 |
+| T14 | Google Calendar connection, off by default | R12.2 | T9 |
+| T15 | NanoClaw connection and setup steps for U1 to U8 | R12.3, R12.4 | T10, T14 |
