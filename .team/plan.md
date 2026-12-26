@@ -416,6 +416,7 @@ Test: `pnpm vitest run tests/undo.test.ts`.
 
 ### T10. Assistant operations and access limits (R2.2, R2.3, R2.6, R4.2, R6.4, R12.1). Depends: T8, T9
 Files: `src/server/mcp.ts`, `src/gate/connect.ts`, `src/gate/gate.ts`, `src/main.ts`, `nanoclaw/relay.js`, `nanoclaw/mounts.json`, `nanoclaw/mount-allowlist.example.json`, `package.json` (scripts `gate`, `init`), `tests/server.test.ts`, `tests/access.test.ts`.
+From the T1b review: `main.ts` creates one `ActionLog` with one fixed path. When the log cannot be written, the gate tells the owner why on its console (`LogError` and its cause, no entry text), because the assistant only sees `log_unavailable`.
 Steps: sockets mode 0600, folders 0700. `relay.js` pipes stdio to the socket. `main.ts init` creates folders, copies the policy, example settings and `relay.js` (into `run/`), writes `stop.json`; never overwrites. Gate refuses to start if `INKY_HOME` is inside the repository (except `local/`). `access.test.ts` asserts the mounts are exactly `run` (RO) and `config` (RO), neither containing `state` or `control`, and that no `stop.sock` is in `run`.
 Test: `pnpm vitest run tests/server.test.ts tests/access.test.ts`.
 
@@ -440,7 +441,7 @@ Test: `pnpm vitest run tests/calendar-contract.test.ts tests/google.test.ts`.
 
 ### T15. NanoClaw and chat connection, setup steps (R12.3, R12.4). Depends: T10, T14, decision D1
 Files (D1 recommended): `src/chat/telegram.ts`, `fakes/telegram-api.ts`, `src/main.ts`, `src/server/stop-socket.ts`, `nanoclaw/host/stop-relay.ts`, `nanoclaw/patches/limit-tools.patch`, `docs/setup.md`, `.env.example` (add `TELEGRAM_BOT_TOKEN`), `tsconfig.json` (exclude `nanoclaw/host`), `tests/telegram.test.ts`, `tests/stop-relay.test.ts`, `tests/nanoclaw-files.test.ts`.
-Steps: adapter maps updates to `ChatMessage`, persists the update offset, starts only when `main.ts` has a token. `stop-relay.ts` keeps the logic in a pure function (tested); its few lines of NanoClaw registration cannot be typechecked here (U3). Setup covers U1 to U8 with expected results, the pinned NanoClaw commit, `git apply`, `--cli-scope disabled`, both mounts, `add-mcp-server --name inky --command bun --args '["/workspace/extra/inky-run/relay.js"]'`, obtaining a Google refresh token, the OneCLI warning, credentials outside the repository.
+Steps: adapter maps updates to `ChatMessage`, persists the update offset, starts only when `main.ts` has a token. `stop-relay.ts` keeps the logic in a pure function (tested); its few lines of NanoClaw registration cannot be typechecked here (U3). Setup covers U1 to U8 with expected results, the pinned NanoClaw commit, `git apply`, `--cli-scope disabled`, both mounts, `add-mcp-server --name inky --command bun --args '["/workspace/extra/inky-run/relay.js"]'`, obtaining a Google refresh token, what to do when the log blocks all actions (restore the file or restart the gate), the OneCLI warning, credentials outside the repository.
 If D1 = one chat: replace `telegram.ts` with a NanoClaw host module that **wraps the channel adapter's `onInbound`** (not a router interceptor, see point 1), a Telegram adapter patch exposing forwarded and edited, and a second gate socket carrying `ChatMessage` in and text out.
 Test: `pnpm vitest run tests/telegram.test.ts tests/stop-relay.test.ts tests/nanoclaw-files.test.ts`.
 

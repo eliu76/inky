@@ -9,7 +9,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | User approval | done | user | 0 | "yes to all", 2026-12-26 |
 | Spec update after approval | done | pm | 0 | Diff read by the lead; `plan.md` aligned |
 | T1 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
-| T1b | review | reviewer | 1 | Rework done, scope clean. Second review |
+| T1b | done | backend-dev | 1 | Reviewer PASS on the second review |
 | T2 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T7 and T8 |
 | T3 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
 | T4 | done | backend-dev | 0 | Reviewer PASS, findings moved to T4b |
@@ -87,3 +87,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T4 passed review with no way found to misuse an approval in the current code. Because a mistake in T8 could have skipped the final check, the gate now has to make it (T4b).
 - 2026-12-26: T1b failed review once. R6.3 itself held: every failed write was reported, so no action would have run. Accepted limit: if the disk fails twice and the gate then restarts, one failed entry can stay in the log.
 - 2026-12-26: T4b passed review. Committed with `src/types.ts` from T1b (one line, already reviewed), because T4b does not compile without it. The writer handed to `send` will be built in T8, so executors cannot write early.
+- 2026-12-26: T1b passed its second review. Left as is: no test covers the link and pipe flags on the log's retry path; the plan's single fixed log path and single-gate lock (T10) cover the other two notes.
