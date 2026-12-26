@@ -410,7 +410,8 @@ Tests include next week across a year end and both DST changes, 200 events under
 Test: `pnpm vitest run tests/read.test.ts tests/free-time.test.ts`.
 
 ### T8. Create, move, cancel, guests (R1.5, R1.6, R2.5, R3.4, R3.11, R7.6-R7.9, R7.11, R7.12). Depends: T5, T6, T7
-Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `tests/message.test.ts`, `src/types.ts` (add the refusal `too_many_open`), `tests/approvals.test.ts`, `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`.
+Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `tests/message.test.ts`, `src/types.ts` (add the refusals `too_many_open` and `settings_invalid`; T7 reports invalid settings as `internal_error`), `tests/read.test.ts`, `tests/approvals.test.ts`, `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`, `src/gate/read.ts`, `src/gate/chat.ts`, `src/gate/requests.ts`, `tests/free-time.test.ts`, `tests/chat.test.ts`, `tests/stop.test.ts`.
+From the T7 review: (1) a user listed twice as a guest, once accepted and once declined, is busy; (2) an all-day event whose end holds other text never puts that text outside `untrusted`; (3) tests fail if the user's zone is replaced by UTC for "next week" or today, if the margin after the range goes, or if cancelled events block time.
 From the T5 review: overlap titles and any other outside text in a `note` or `message` go through `shown()`. In questions, shorten long overlap titles and list at most 5 overlaps, then say how many more there are, so that an outsider's invitations cannot block a create.
 Long descriptions (lead, a gap found in T5): a move or cancel does not send the description, so if the question would be too long, show the start of the stored description and say how many characters are left out. A create or undo of a cancel does send it, so there a question that is too long is still refused.
 From the T2 review: a guest written with a look-alike `＠` or only invisible characters (such as U+3164) reaches the name lookup. It must end in `needs_input`, never in an address.
@@ -445,6 +446,7 @@ Test: `pnpm vitest run tests/e2e`.
 
 ### T14. Google connection (R12.2, plus a time limit on every request, so an action cannot stay "sent and unfinished" forever; a write that times out is `unknown_result`). Depends: T9 (parallel with T10-T13; wiring step needs T10)
 Files: `src/calendar/google.ts`, `fakes/google-api.ts`, `tests/calendar-contract.test.ts`, `tests/google.test.ts`, `src/gate/connect.ts`, `.env.example` (add `GOOGLE_REFRESH_TOKEN`).
+From the T7 review: check in Google's documentation, or mark as unconfirmed, whether an event changed between two pages can make another one disappear from the list.
 From T6: call `beforeRequest('token_refresh')` before a token refresh and `beforeRequest()` before every other request. Only a refresh may use that name, because the gate uses the count to decide whether it can say "nothing was changed". Test both.
 Steps: `fetch` only; base and token URLs are constructor arguments (never settings or requests). One contract suite runs against the fake and against `google.ts` talking to a loopback imitation backed by the fake. Off unless `calendar.provider: google`.
 Test: `pnpm vitest run tests/calendar-contract.test.ts tests/google.test.ts`.

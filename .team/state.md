@@ -17,8 +17,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
 | T6 | done | backend-dev | 3 | Reviewer PASS on the fourth review. One minor finding moved to T7 |
 | Personality (R13, proposed T16) | blocked | user | 0 | Drafted by `pm`, only additions to `spec.md`. Waiting for approval and for Q3 and Q4 |
-| T7 | doing | backend-dev | 0 | Sent |
-| T8 | todo | backend-dev | 0 | |
+| T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
+| T8 | doing | backend-dev | 0 | Sent |
 | T9 | todo | backend-dev | 0 | |
 | T10 | todo | backend-dev | 0 | |
 | T11 | todo | backend-dev | 0 | |
@@ -118,3 +118,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: User wants the assistant to be friendly and proactive. `pm` drafts requirements for approval.
 - 2026-12-26: Restart gaps in T6 reported by the developer, all judged unlikely: two undelivered "start" messages sent before a "stop" and a restart; a broken settings file plus a restart makes the chat "stop" ignored, although invalid settings also refuse every action; after a crash in the middle of a write, "stop" cannot name that write.
 - 2026-12-26: T6 passed its fourth review, including 1,500 random fault sequences without a lost "stop". T7 started.
+- 2026-12-26: T7 passed review. An independent free-time finder matched on 12,000 random calendars. Accepted: working hours that start or end inside a clock-change hour can be off by up to 45 minutes that day.
