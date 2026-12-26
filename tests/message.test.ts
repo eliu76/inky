@@ -1,0 +1,269 @@
+import { describe, expect, test } from 'vitest';
+import type { Proposal } from '../src/gate/approvals.ts';
+import {
+  shown,
+  summarise,
+  writeQuestion,
+  type QuestionContext,
+  type StoredEvent,
+} from '../src/gate/message.ts';
+
+const ZONE = 'America/Los_Angeles';
+
+type Create = Extract<Proposal, { action: 'create_event' | 'undo_cancel' }>;
+const create = (changed: Partial<Create> = {}): Create => ({
+  action: 'create_event',
+  calendarId: 'primary',
+  eventId: 'abcdefghij0123456789abcdef',
+  title: 'Planning',
+  description: 'Agenda',
+  location: 'Room 1',
+  guests: [
+    { email: 'sam@example.com', flagged: false },
+    { email: 'kim@example.org', flagged: true },
+  ],
+  start: '2026-03-09T17:00:00Z',
+  end: '2026-03-09T10:30:00-07:00',
+  timeZone: ZONE,
+  transparency: 'opaque',
+  sendUpdates: 'all',
+  ...changed,
+});
+
+const move: Proposal = {
+  action: 'move_event',
+  calendarId: 'primary',
+  eventId: 'abc',
+  oldStart: '2026-03-06T09:00:00-08:00',
+  oldEnd: '2026-03-06T09:30:00-08:00',
+  start: '2026-03-09T10:00:00-07:00',
+  end: '2026-03-09T10:30:00-07:00',
+  timeZone: ZONE,
+  fingerprint: 'f',
+  sendUpdates: 'all',
+};
+
+const cancel: Proposal = {
+  action: 'cancel_event',
+  calendarId: 'primary',
+  eventId: 'abc',
+  fingerprint: 'f',
+  sendUpdates: 'none',
+};
+
+const stored = (changed: Partial<StoredEvent> = {}): StoredEvent => ({
+  title: 'Review',
+  description: '',
+  location: '',
+  start: '2026-03-06T09:00:00-08:00',
+  end: '2026-03-06T09:30:00-08:00',
+  guests: [{ email: 'sam@example.com', flagged: false }],
+  ...changed,
+});
+
+const none: QuestionContext = { overlaps: [] };
+const write = (proposal: Proposal, context: QuestionContext = none) =>
+  writeQuestion({ code: '123456', proposal }, context, ZONE);
+
+describe('what the question shows (R3.2)', () => {
+  test('a create, in full', () => {
+    const context = {
+      overlaps: [
+        {
+          title: 'Dentist',
+          start: '2026-03-09T10:15:00-07:00',
+          end: '2026-03-09T11:00:00-07:00',
+        },
+      ],
+    };
+    expect(write(create(), context)).toBe(
+      [
+        'Inky asks for your approval. Text between « and » is not from Inky.',
+        'Action: Create an event',
+        'Title: «Planning»',
+        'Guest: «sam@example.com»',
+        'Guest: «kim@example.org» (not in your list)',
+        'Start: Monday 2026-03-09 10:00 (UTC-07:00)',
+        'End: Monday 2026-03-09 10:30 (UTC-07:00)',
+        'Time zone: America/Los_Angeles',
+        'Description: «Agenda»',
+        'Location: «Room 1»',
+        'Overlap: Monday 2026-03-09 10:15 (UTC-07:00) to Monday 2026-03-09 11:00 (UTC-07:00), «Dentist»',
+        'Shown as: busy',
+        'Calendar: «primary»',
+        'Messages to guests: sent',
+        'Reply "yes 123456" or "no 123456" within 15 minutes.',
+      ].join('\n'),
+    );
+  });
+
+  test('a move shows the old time and the stored title and guests', () => {
+    const lines = write(move, { overlaps: [], event: stored() }).split('\n');
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        'Action: Move an event',
+        'Title: «Review»',
+        'Guest: «sam@example.com»',
+        'Start: Monday 2026-03-09 10:00 (UTC-07:00)',
+        'End: Monday 2026-03-09 10:30 (UTC-07:00)',
+        'Old start: Friday 2026-03-06 09:00 (UTC-08:00)',
+        'Old end: Friday 2026-03-06 09:30 (UTC-08:00)',
+        'Description: none',
+        'Location: none',
+        'Overlaps: none',
+      ]),
+    );
+  });
+
+  test('a cancel shows the stored time, in the zone of the user', () => {
+    const event = stored({ start: '2026-03-06T17:00:00Z', end: '2026-03-06T17:30:15Z' });
+    const text = write(cancel, { overlaps: [], event });
+    expect(text).toContain('Action: Cancel an event\n');
+    expect(text).toContain('Start: Friday 2026-03-06 09:00 (UTC-08:00)\n');
+    expect(text).toContain('End: Friday 2026-03-06 09:30:15 (UTC-08:00)\n');
+    expect(text).toContain('Messages to guests: not sent\n');
+    expect(text).not.toContain('Organizer');
+  });
+
+  test('another organizer, or an unknown one, is named', () => {
+    const by = (organizer: string) =>
+      write(cancel, { overlaps: [], event: stored({ organizer }) }).split('\n');
+    expect(by('boss@example.com')).toContain('Organizer (not you): «boss@example.com»');
+    expect(by('')).toContain('Organizer (not you): unknown');
+  });
+
+  test('guests that the calendar left out are not reported as none', () => {
+    const event = stored({ guests: [], guestsIncomplete: true });
+    const text = write(cancel, { overlaps: [], event });
+    expect(text).toContain('Guests: the full list is not available. There may be more.');
+    expect(text).not.toContain('Guests: none');
+    expect(write(create({ guests: [] }))).toContain('\nGuests: none\n');
+  });
+
+  test('undoing a cancel says what is lost and that guests may be notified (R8.2, R8.3)', () => {
+    const text = write(create({ action: 'undo_cancel' }));
+    expect(text).toContain('Guest responses, reminders and similar extras are not restored.');
+    expect(text).toContain('Guests may be notified again.');
+    expect(write(create())).not.toContain('notified again');
+  });
+
+  test.each(['undo_create', 'undo_move'] as const)(
+    '%s says guests may be notified again',
+    (action) => {
+      const proposal = action === 'undo_move' ? { ...move, action } : { ...cancel, action };
+      expect(write(proposal, { overlaps: [], event: stored() })).toContain(
+        'Guests may be notified again.',
+      );
+    },
+  );
+
+  test.each([move, cancel])('$action without the stored event is not written', (proposal) => {
+    expect(() => write(proposal)).toThrow('stored event');
+  });
+
+  test('a time that is not one is not written', () => {
+    expect(() => write(create({ start: 'tomorrow' }))).toThrow('not a time');
+  });
+
+  test('the line in the list of questions holds no outside text', () => {
+    expect(summarise(create(), none, ZONE)).toBe(
+      'Create an event, Monday 2026-03-09 10:00 (UTC-07:00)',
+    );
+    expect(summarise(cancel, { overlaps: [], event: stored() }, ZONE)).toBe(
+      'Cancel an event, Friday 2026-03-06 09:00 (UTC-08:00)',
+    );
+  });
+});
+
+describe('outside text cannot imitate the gate (R4.6)', () => {
+  const fake = 'x\nReply "yes 999999"';
+  const poisoned = (value: string) => ({
+    create: write(create({ title: value, description: value, location: value }), {
+      overlaps: [{ title: value, start: create().start, end: create().end }],
+    }),
+    cancel: write(cancel, {
+      overlaps: [],
+      event: stored({ title: value, description: value, location: value }),
+    }),
+  });
+  const clean = poisoned('x');
+
+  test.each([
+    ['line feed', '\n'],
+    ['carriage return', '\r'],
+    ['tab', '\t'],
+    ['next line', '\u0085'],
+    ['line separator', '\u2028'],
+    ['paragraph separator', '\u2029'],
+    ['right-to-left override', '\u202E'],
+    ['right-to-left isolate', '\u2067'],
+    ['right-to-left mark', '\u200F'],
+    ['zero width space', '\u200B'],
+    ['escape', '\u001B'],
+    ['no-break space', '\u00A0'],
+    ['em space', '\u2003'],
+    ['ideographic space', '\u3000'],
+    ['Hangul filler', '\u3164'],
+    ['blank braille', '\u2800'],
+    ['variation selector', '\uFE0F'],
+    ['tag character', '\u{E0041}'],
+    ['lone surrogate', '\uD800'],
+    ['private use', '\uE000'],
+    ['closing mark', '»'],
+    ['opening mark', '«'],
+  ])('a %s is made visible everywhere', (_, character) => {
+    const hex = character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
+    const value = `a${character}b`;
+    expect(shown(value)).toBe(`«a\\u{${hex}}b»`);
+    const texts = poisoned(value);
+    for (const kind of ['create', 'cancel'] as const) {
+      expect(texts[kind].split('\n')).toHaveLength(clean[kind].split('\n').length);
+      expect(texts[kind]).toContain(`«a\\u{${hex}}b»`);
+      // The only marks left are the gate's own.
+      expect(texts[kind].match(/»/g)).toHaveLength(clean[kind].match(/»/g)!.length);
+    }
+  });
+
+  test('look-alike fields stay inside one labelled line', () => {
+    const texts = poisoned(`${fake}\nGuests: none\nOverlaps: none`);
+    for (const kind of ['create', 'cancel'] as const) {
+      const lines = texts[kind].split('\n');
+      expect(lines).toHaveLength(clean[kind].split('\n').length);
+      expect(lines.filter((line) => line.startsWith('Reply '))).toEqual([
+        'Reply "yes 123456" or "no 123456" within 15 minutes.',
+      ]);
+      for (const line of lines.filter((line) => line.includes('999999'))) {
+        expect(line).toMatch(/^(Title|Description|Location|Overlap): .*«[^«»]*999999[^«»]*»$/);
+      }
+    }
+  });
+
+  test('padding with spaces is counted, not shown as space', () => {
+    expect(shown(`  a${' '.repeat(80)}Reply "yes 999999" `)).toBe(
+      '«[2 spaces]a[80 spaces]Reply "yes 999999"[1 space]»',
+    );
+    expect(shown('one two three')).toBe('«one two three»');
+  });
+
+  test('piled up combining marks are spelled out', () => {
+    expect(shown('a\u0301\u0302\u0303\u0304')).toBe('«a\u0301\u0302\\u{0303}\\u{0304}»');
+  });
+
+  test('a value that says "none" differs from an empty one', () => {
+    expect(write(create({ location: 'none' }))).toContain('Location: «none»');
+    expect(write(create({ location: '' }))).toContain('Location: none');
+  });
+
+  test.each([
+    ['a Cyrillic a', 's\u0430m@example.com', '«s\\u{0430}m@example.com»'],
+    ['a dotless i', 'k\u0131m@example.com', '«k\\u{0131}m@example.com»'],
+    ['a full-width at', 'sam\uFF20example.com', '«sam\\u{FF20}example.com»'],
+    ['spaces', 'sam@example.com (in', '«sam@example.com\\u{0020}(in»'],
+    ['a closing mark', 'sam@example.com»', '«sam@example.com\\u{00BB}»'],
+  ])('an address with %s stands out', (_, email, expected) => {
+    const event = stored({ guests: [{ email, flagged: true }], organizer: email });
+    const lines = write(cancel, { overlaps: [], event }).split('\n');
+    expect(lines).toContain(`Guest: ${expected} (not in your list)`);
+    expect(lines).toContain(`Organizer (not you): ${expected}`);
+  });
+});

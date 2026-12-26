@@ -1,5 +1,5 @@
-// The gate. So far: asking for approval and running an approved action (R3), with their log
-// entries (R6). The action itself is injected.
+// The gate. So far: asking for approval, delivering the question and running an approved action
+// (R3), with their log entries (R6). The action itself is injected.
 
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -29,6 +29,21 @@ export type AskRequest = NewApproval & {
 export type AskResult =
   { ok: true; approval: Approval } | { ok: false; reason: 'too_many_open' | 'log_unavailable' };
 
+export type AskUserResult =
+  | AskResult
+  /** `approval_ended`: delivered, but ended meanwhile, for example by "stop". */
+  | { ok: false; reason: 'chat_unavailable' | 'approval_ended' };
+
+/** Thrown by a delivery to give the log a more exact reason than `chat_unavailable`. */
+export class Undeliverable extends Error {
+  readonly rule: string;
+
+  constructor(rule: string) {
+    super(rule);
+    this.rule = rule;
+  }
+}
+
 export type AnswerResult =
   /**
    * `ran`: `send` was called, so the calendar may have changed. `not_sent`: the executor stopped or
@@ -37,6 +52,8 @@ export type AnswerResult =
   | { outcome: 'ran' | 'not_sent'; actionId: string; response: GateResponse; logged: boolean }
   | { outcome: 'declined' | 'expired'; actionId: string }
   | { outcome: 'not_run'; actionId: string; reason: 'log_unavailable' | 'approval_ended' }
+  /** The question is still being sent. It stays open and can be answered afterwards. */
+  | { outcome: 'not_delivered' }
   | { outcome: 'not_open' };
 
 // What an executor or `send` returns is checked, so that nothing else reaches a response.
@@ -103,6 +120,8 @@ export class Gate {
   #approvals: Approvals;
   #log: Pick<ActionLog, 'write'>;
   #execute: Executor;
+  /** Codes of questions whose delivery is not yet confirmed. */
+  #delivering = new Set<string>();
 
   constructor(parts: { clock: Clock; log: Pick<ActionLog, 'write'>; execute: Executor }) {
     this.#approvals = new Approvals(parts.clock);
@@ -110,7 +129,34 @@ export class Gate {
     this.#execute = parts.execute;
   }
 
-  /** Creates the question. Nothing runs until `answer` (R3.1). */
+  /**
+   * Creates a question and has `deliver` send it. It can be answered only once `deliver` has
+   * resolved. If it rejects, the approval ends and nothing can have run on it (R3.12).
+   */
+  async askUser(
+    request: AskRequest,
+    deliver: (approval: Approval) => Promise<void>,
+  ): Promise<AskUserResult> {
+    const asked = this.ask(request);
+    if (!asked.ok) return asked;
+    const { code, actionId } = asked.approval;
+    // No `await` between `ask` and this, so no answer can come first.
+    this.#delivering.add(code);
+    try {
+      await deliver(asked.approval);
+    } catch (error) {
+      this.invalidate(actionId, error instanceof Undeliverable ? error.rule : 'chat_unavailable');
+      return { ok: false, reason: 'chat_unavailable' };
+    } finally {
+      this.#delivering.delete(code);
+    }
+    this.tick();
+    if (this.#approvals.find(code)?.state !== 'open')
+      return { ok: false, reason: 'approval_ended' };
+    return asked;
+  }
+
+  /** Creates a question without sending it. Outside tests, only `askUser` calls this. */
   ask(request: AskRequest): AskResult {
     this.tick();
     const approval = this.#approvals.prepare(request);
@@ -149,6 +195,10 @@ export class Gate {
     }
     const { approval } = found;
     const { actionId } = approval;
+    if (this.#delivering.has(code)) {
+      this.#tryWrite(entryFor(approval, 'refuse', 'not_delivered'));
+      return { outcome: 'not_delivered' };
+    }
 
     if (verdict === 'no') {
       this.#approvals.decline(code);
@@ -185,16 +235,28 @@ export class Gate {
     return this.#end(reason);
   }
 
-  /** Expires what is due and logs it. */
+  /**
+   * Expires what is due and logs it. Writing an entry takes time, in which more can fall due, so
+   * it returns only after a sweep that found nothing.
+   */
   tick(): void {
-    for (const { approval, why } of this.#approvals.sweep()) {
-      this.#tryWrite(entryFor(approval, 'expired', why));
+    for (;;) {
+      const lapses = this.#approvals.sweep();
+      if (lapses.length === 0) return;
+      for (const { approval, why } of lapses) {
+        this.#tryWrite(entryFor(approval, 'expired', why));
+      }
     }
   }
 
   openApprovals(): Approval[] {
     this.tick();
     return this.#approvals.open();
+  }
+
+  /** The open questions that reached the user. */
+  openQuestions(): Approval[] {
+    return this.openApprovals().filter(({ code }) => !this.#delivering.has(code));
   }
 
   /**
@@ -215,7 +277,10 @@ export class Gate {
       const next = prepared.parse(
         await this.#execute({ actionId, conversation, proposal, shownOverlapIds }),
       );
-      if (next.kind === 'stop') return { outcome: 'not_sent', response: next.response };
+      if (next.kind === 'stop') {
+        if (next.response.actionId !== actionId) throw new Error('another action');
+        return { outcome: 'not_sent', response: next.response };
+      }
       send = next.send;
       // The last check. No `await` from here to the call of `send` (R3.5, R3.7).
       this.tick();
@@ -225,7 +290,9 @@ export class Gate {
       return { outcome: 'not_sent', response };
     }
     try {
-      return { outcome: 'ran', response: sentResponse.parse(await send()) };
+      const response = sentResponse.parse(await send());
+      if (response.actionId !== actionId) throw new Error('another action');
+      return { outcome: 'ran', response };
     } catch {
       const message = 'The action was sent but its result is unknown. Check your calendar.';
       return { outcome: 'ran', response: failure('unknown_result', message) };

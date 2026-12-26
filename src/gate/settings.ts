@@ -1,0 +1,82 @@
+// Loading and checking settings.yaml (plan section 3.8). Like the policy, anything doubtful makes
+// the whole file invalid, and nothing is cached. Invalid settings refuse everything.
+
+import { readFileSync } from 'node:fs';
+import { parseDocument, visit } from 'yaml';
+import { z } from 'zod';
+import { schemas } from './requests.ts';
+
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const chatIdentity = z.string().regex(/^\d{1,20}$/);
+const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const text = z
+  .string()
+  .max(254)
+  .refine((value) => value.trim() !== '' && !HIDDEN.test(value));
+/** The same address check as for a guest in a request. */
+const address = schemas.create_event.shape.guests.element.refine((value) => value.includes('@'));
+
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const settings = z.strictObject({
+  timezone: z.string().refine(isTimeZone),
+  user: z.strictObject({ senderId: chatIdentity, chatId: chatIdentity }),
+  calendar: z.strictObject({ provider: z.enum(['none', 'google']), id: text }),
+  workHours: z
+    .strictObject({
+      days: z
+        .array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']))
+        .min(1)
+        .refine((days) => new Set(days).size === days.length),
+      start: clockTime,
+      end: clockTime,
+    })
+    .refine(({ start, end }) => start < end),
+  guests: z.array(z.strictObject({ name: text, email: address })),
+});
+
+export type Settings = z.infer<typeof settings>;
+
+/** Reasons are fixed words: they are logged, so they never quote the file. */
+export type SettingsError = 'unreadable' | 'yaml_error' | 'bad_structure';
+export type SettingsResult =
+  { ok: true; settings: Settings } | { ok: false; reason: SettingsError };
+
+export function parseSettings(source: string): SettingsResult {
+  try {
+    const document = parseDocument(source, { uniqueKeys: true, resolveKnownTags: false });
+    if (document.errors.length > 0 || document.warnings.length > 0) {
+      return { ok: false, reason: 'yaml_error' };
+    }
+    let aliases = false;
+    visit(document, {
+      Alias: () => {
+        aliases = true;
+      },
+    });
+    if (aliases) return { ok: false, reason: 'yaml_error' };
+    const parsed = settings.safeParse(document.toJS());
+    return parsed.success
+      ? { ok: true, settings: parsed.data }
+      : { ok: false, reason: 'bad_structure' };
+  } catch {
+    return { ok: false, reason: 'yaml_error' };
+  }
+}
+
+export function loadSettings(path: string): SettingsResult {
+  let source: string;
+  try {
+    source = readFileSync(path, 'utf8');
+  } catch {
+    return { ok: false, reason: 'unreadable' };
+  }
+  return parseSettings(source);
+}

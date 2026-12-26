@@ -377,6 +377,8 @@ describe('single use (R3.7, R3.8)', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  /** The identifier the next question will get. */
+  const next = () => `act-${asked + 1}`;
   const unreachable: GateResponse = {
     status: 'failed',
     actionId: 'x',
@@ -388,7 +390,9 @@ describe('single use (R3.7, R3.8)', () => {
   };
   const fine = { status: 'ok', actionId: 'x', result: {} };
   const refused = { status: 'refused', actionId: 'x', reason: 'policy', message: 'No.' };
-  const asked = { status: 'pending_approval', actionId: 'x', expiresAt: START, message: 'Again?' };
+  const again = { status: 'pending_approval', actionId: 'x', expiresAt: START, message: 'Again?' };
+  /** The same response about the action that is running. */
+  const about = (response: object, { actionId }: Approved) => ({ ...response, actionId });
 
   /** Every one is a failure that uses up its approval, with one result entry. */
   async function failsAs(outcome: 'ran' | 'not_sent', reason: string) {
@@ -403,7 +407,7 @@ describe('single use (R3.7, R3.8)', () => {
     return result;
   }
 
-  test.each<[string, () => unknown]>([
+  test.each<[string, (approved: Approved) => unknown]>([
     ['throws', secret],
     ['returns nothing', () => undefined],
     ['returns null', () => null],
@@ -411,34 +415,43 @@ describe('single use (R3.7, R3.8)', () => {
     ['returns an unknown kind', () => ({ kind: 'write' })],
     ['returns a send that is no function', () => ({ kind: 'send', send: 'secret detail' })],
     ['stops with no response', () => ({ kind: 'stop' })],
-    ['stops but says ok', () => ({ kind: 'stop', response: fine })],
+    ['stops but says ok', (a) => ({ kind: 'stop', response: about(fine, a) })],
     [
       'stops with a raw reason',
-      () => ({ kind: 'stop', response: { ...refused, reason: 'secret detail' } }),
+      (a) => ({ kind: 'stop', response: about({ ...refused, reason: 'secret detail' }, a) }),
     ],
     [
       'stops with an extra field',
-      () => ({ kind: 'stop', response: { ...refused, error: 'secret detail' } }),
+      (a) => ({ kind: 'stop', response: about({ ...refused, error: 'secret detail' }, a) }),
+    ],
+    [
+      'stops for another action',
+      () => ({ kind: 'stop', response: { ...refused, actionId: 'secret detail' } }),
     ],
   ])('an executor that %s fails with nothing sent', async (_, returns) => {
-    execute = async () => returns() as Prepared;
+    execute = async (approved) => returns(approved) as Prepared;
     const result = await failsAs('not_sent', 'internal_error');
     expect(result).toMatchObject({
       response: { message: 'The action failed and nothing was sent. Its approval is used up.' },
     });
   });
 
-  test.each<[string, () => unknown]>([
+  test.each<[string, (approved: Approved) => unknown]>([
     ['throws', secret],
     ['rejects', () => Promise.reject(new Error('secret detail'))],
     ['returns nothing', () => undefined],
     ['returns a malformed response', () => ({ status: 'ok' })],
-    ['returns a raw reason', () => ({ ...unreachable, reason: 'secret detail' })],
-    ['says refused', () => refused],
-    ['says it needs input', () => ({ status: 'needs_input', actionId: 'x', message: 'Who?' })],
-    ['asks again', () => asked],
+    ['returns a raw reason', (a) => about({ ...unreachable, reason: 'secret detail' }, a)],
+    ['says refused', (a) => about(refused, a)],
+    ['says it needs input', (a) => about({ status: 'needs_input', message: 'Who?' }, a)],
+    ['asks again', (a) => about(again, a)],
+    ['adds a field to ok', (a) => about({ ...fine, raw: 'secret detail' }, a)],
+    ['adds a field to a failure', (a) => about({ ...unreachable, raw: 'secret detail' }, a)],
+    ['answers for another action', () => ({ ...fine, actionId: 'secret detail' })],
+    ['gives a result that is a list', (a) => about({ ...fine, result: ['secret detail'] }, a)],
   ])('a send that %s gives an unknown result', async (_, returns) => {
-    execute = async () => sendWith((() => returns()) as () => Promise<GateResponse>);
+    execute = async (approved) =>
+      sendWith((() => returns(approved)) as () => Promise<GateResponse>);
     const result = await failsAs('ran', 'unknown_result');
     expect(result).toMatchObject({
       response: {
@@ -450,16 +463,18 @@ describe('single use (R3.7, R3.8)', () => {
   });
 
   test('a failure that send reports is passed on', async () => {
-    execute = async () => sendWith(async () => unreachable);
+    execute = async (approved) =>
+      sendWith(async () => about(unreachable, approved) as GateResponse);
     await failsAs('ran', 'unreachable');
   });
 
   test.each([
     ['refused', refused],
-    ['asking again', asked],
+    ['asking again', again],
     ['a failure', unreachable],
-  ])('an executor that stops, %s, sends nothing', async (_, response) => {
-    execute = async () => ({ kind: 'stop', response: response as GateResponse });
+  ])('an executor that stops, %s, sends nothing', async (_, shape) => {
+    const response = { ...shape, actionId: next() } as GateResponse;
+    execute = async () => ({ kind: 'stop', response });
     const { code } = ask();
     expect(await gate.answer(code, 'yes')).toEqual({
       outcome: 'not_sent',
@@ -717,5 +732,72 @@ describe('log (R6.1, R6.3)', () => {
     failing.add('result');
     expect(await gate.answer(ask().code, 'yes')).toMatchObject({ outcome: 'ran', logged: false });
     expect(changes).toHaveLength(1);
+  });
+});
+
+describe('the last check and what comes back (T4b review)', () => {
+  test('nothing is awaited between the last check and send', async () => {
+    let armed = false;
+    let turnPassed = false;
+    let passedBeforeSend: boolean | undefined;
+    const watched = {
+      now: () => {
+        // The first reading after the executor is the last check.
+        if (armed) {
+          armed = false;
+          queueMicrotask(() => (turnPassed = true));
+        }
+        return clock.now();
+      },
+      monotonicMs: () => clock.monotonicMs(),
+    };
+    gate = new Gate({ clock: watched, log, execute: (approved) => execute(approved) });
+    execute = async ({ actionId }) => {
+      armed = true;
+      return sendWith(async () => {
+        passedBeforeSend = turnPassed;
+        return ok(actionId);
+      });
+    };
+    await gate.answer(ask().code, 'yes');
+    expect(passedBeforeSend).toBe(false);
+  });
+
+  test('a slow log write during the last check cannot let send run after 15:00', async () => {
+    const real = log;
+    log = {
+      write(entry) {
+        real.write(entry);
+        if (entry.decision === 'expired') clock.advance(2000);
+      },
+    };
+    gate = newGate();
+    ask();
+    clock.advance(1000);
+    const running = ask();
+    execute = async (approved) => {
+      // The first question is now over, the second has one second left.
+      clock.advance(MINUTES_15 - 1000);
+      return write(approved);
+    };
+    expect(await gate.answer(running.code, 'yes')).toMatchObject({
+      outcome: 'not_run',
+      reason: 'approval_ended',
+    });
+    expect(changes).toEqual([]);
+  });
+
+  test('a result is a plain record, by type', () => {
+    class Result {
+      id = 'a';
+    }
+    const results: GateResponse[] = [
+      { status: 'ok', actionId: 'a', result: { eventId: 'b', list: [1] } },
+      // @ts-expect-error A list would be rejected after a successful write.
+      { status: 'ok', actionId: 'a', result: [] },
+      // @ts-expect-error So would an instance of a class.
+      { status: 'ok', actionId: 'a', result: new Result() },
+    ];
+    expect(results).toHaveLength(3);
   });
 });

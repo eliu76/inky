@@ -1,0 +1,8 @@
+# Example settings with made-up values. The owner keeps the real file outside the repository,
+# at $INKY_HOME/config/settings.yaml. No tokens or keys belong here.
+timezone: America/Los_Angeles
+user: { senderId: '1000001', chatId: '1000001' }
+calendar: { provider: none, id: primary } # none | google
+workHours: { days: [mon, tue, wed, thu, fri], start: '09:00', end: '17:00' }
+guests:
+  - { name: Sam Rivera, email: sam@example.com }

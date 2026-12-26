@@ -32,7 +32,7 @@ export type EventView = {
 };
 
 export type GateResponse =
-  | { status: 'ok'; actionId: string; result: object; note?: string }
+  | { status: 'ok'; actionId: string; result: Record<string, unknown>; note?: string }
   | { status: 'pending_approval'; actionId: string; expiresAt: string; message: string }
   | { status: 'needs_input'; actionId: string; message: string }
   | { status: 'refused'; actionId: string; reason: Refusal; message: string }
@@ -72,6 +72,10 @@ export type ChatMessage = {
   isPrivate: boolean;
   forwarded: boolean;
   edited: boolean;
+  /**
+   * Only what the sender typed in this message, never the message it replies to or quotes
+   * (R4.4). A connection must mark a message that is itself a quotation as `forwarded`.
+   */
   text: string;
   /** Milliseconds since the Unix epoch. */
   sentAt: number;
