@@ -211,6 +211,17 @@ describe('outside text cannot imitate the gate (R4.6)', () => {
     ['private use', '\uE000'],
     ['closing mark', '»'],
     ['opening mark', '«'],
+    ['much greater-than', '≫'],
+    ['much less-than', '≪'],
+    ['mathematical closing double angle', '⟫'],
+    ['mathematical opening double angle', '⟪'],
+    ['mathematical closing angle', '⟩'],
+    ['closing angle bracket', '〉'],
+    ['heavy closing angle quote', '❯'],
+    ['blank note head', '\u{1D159}'],
+    ['object replacement', '\uFFFC'],
+    ['blank hieroglyph', '\u{13441}'],
+    ['Khitan filler', '\u{16FE4}'],
   ])('a %s is made visible everywhere', (_, character) => {
     const hex = character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
     const value = `a${character}b`;
@@ -265,5 +276,39 @@ describe('outside text cannot imitate the gate (R4.6)', () => {
     const lines = write(cancel, { overlaps: [], event }).split('\n');
     expect(lines).toContain(`Guest: ${expected} (not in your list)`);
     expect(lines).toContain(`Organizer (not you): ${expected}`);
+  });
+});
+
+describe('gaps found in the T5 review', () => {
+  test('a typed escape differs from an escaped character', () => {
+    expect(shown('a\u200Bb')).toBe('«a\\u{200B}b»');
+    expect(shown('a\\u{200B}b')).toBe('«a\\\\u{200B}b»');
+  });
+
+  test('a backslash in an address is doubled too', () => {
+    const event = stored({ guests: [{ email: 'a\\u{0430}@example.com', flagged: false }] });
+    expect(write(cancel, { overlaps: [], event })).toContain('Guest: «a\\\\u{0430}@example.com»\n');
+  });
+
+  test("a cancel is written in the user's zone, whichever it is", () => {
+    const context = { overlaps: [], event: stored() };
+    const text = writeQuestion({ code: '123456', proposal: cancel }, context, 'Europe/Paris');
+    expect(text).toContain('Start: Friday 2026-03-06 18:00 (UTC+01:00)\n');
+    expect(text).toContain('Time zone: Europe/Paris\n');
+  });
+
+  test('each overlap shows its own title', () => {
+    const { start, end } = create();
+    const overlaps = ['Gym', 'Lunch'].map((title) => ({ title, start, end }));
+    const lines = write(create(), { overlaps })
+      .split('\n')
+      .filter((line) => line.startsWith('Overlap'));
+    expect(lines).toEqual([expect.stringMatching(/, «Gym»$/), expect.stringMatching(/, «Lunch»$/)]);
+  });
+
+  test('the busy and calendar lines follow the proposal', () => {
+    const text = write(create({ transparency: 'transparent', calendarId: 'work@example.com' }));
+    expect(text).toContain('\nShown as: free\n');
+    expect(text).toContain('\nCalendar: «work@example.com»\n');
   });
 });

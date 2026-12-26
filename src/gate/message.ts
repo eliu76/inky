@@ -49,13 +49,17 @@ const weekdays: Record<Weekday, string> = {
   sun: 'Sunday',
 };
 
-// Controls, direction marks and other invisible or blank characters, the marks that enclose a
-// value, and combining marks piled high enough to cover another line.
+// Controls, direction marks and other invisible or blank characters (some are blank without
+// Unicode saying so), the marks that enclose a value and those that look like them, the
+// backslash, and combining marks piled high enough to cover another line.
 const UNSEEN =
-  /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800«»‹›《》]|(?! )\p{Zs}|(?<=\p{M}{2})\p{M}/gu;
+  /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800\uFFFC\u{13441}\u{13442}\u{16FE4}\u{1D159}\\«»‹›《》〈〉≪≫⋘⋙⟨⟩⟪⟫⧼⧽⪡⪢❬❭❮❯❰❱\u2329\u232A]|(?! )\p{Zs}|(?<=\p{M}{2})\p{M}/gu;
 
+/** A backslash that was typed is doubled, so that it never reads as one of these escapes. */
 const escaped = (character: string) =>
-  `\\u{${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}}`;
+  character === '\\'
+    ? '\\\\'
+    : `\\u{${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}}`;
 
 /** Outside text as it may appear in a message of the gate. */
 export function shown(value: string): string {
@@ -69,7 +73,7 @@ export function shown(value: string): string {
 const optional = (value: string) => (value === '' ? 'none' : shown(value));
 
 /** Everything but printable ASCII is spelled out, so that a look-alike letter stands out. */
-const address = (value: string) => `«${value.replace(/[^\x21-\x7e]|[«»]/gu, escaped)}»`;
+const address = (value: string) => `«${value.replace(/[^\x21-\x7e]|[«»\\]/gu, escaped)}»`;
 
 function when(value: string, timeZone: string): string {
   const instant = parseRfc3339(value);

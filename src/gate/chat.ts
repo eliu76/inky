@@ -9,27 +9,34 @@ import type { AnswerResult, AskRequest, AskUserResult, Gate } from './gate.ts';
 import { Undeliverable } from './gate.ts';
 import type { ActionLog, LogDecision } from './log.ts';
 import { MAX_MESSAGE_LENGTH, summarise, writeQuestion, type QuestionContext } from './message.ts';
-import { loadSettings } from './settings.ts';
+import { lastValidUser, loadSettings, type Settings } from './settings.ts';
 
 /** How long a send may take before the question counts as not delivered (R3.12). */
 export const DELIVERY_TIMEOUT_MS = 30_000;
 
-/**
- * "stop" and "start" (T6). Each must take effect before it first awaits, and tells the user the
- * outcome itself.
- */
-export type Switches = { stop(): Promise<void>; start(): Promise<void> };
+/** How often ignored messages from strangers get a new log entry at most. */
+export const STRANGER_SUMMARY_MS = 60_000;
 
 const ANSWER = /^(yes|no) (\d{6})$/i;
 const EDGES = /^[\s\p{P}]+|[\s\p{P}]+$/gu;
+/** For "stop" only: symbols too, with the selector that makes one an emoji. */
+const STOP_EDGES = /^[\s\p{P}\p{S}\uFE0F]+|[\s\p{P}\p{S}\uFE0F]+$/gu;
+/** How far ahead of the gate's clock the time of a message is still believed. */
+const CLOCK_TOLERANCE_MS = 60_000;
 
 export class ChatRoute {
   #gate: Gate;
   #port: ChatPort;
   #log: Pick<ActionLog, 'write'>;
   #settingsPath: string;
-  #switches?: Switches;
   #startedAt: number;
+  #clock: Clock;
+  /** A "start" sent before this is older than the last "stop". Never far ahead of the clock. */
+  #stoppedSentAt = Number.NEGATIVE_INFINITY;
+  /** The time of a "stop" that claimed to be far ahead of the clock. */
+  #stoppedAheadAt = Number.NEGATIVE_INFINITY;
+  #strangersLoggedAt?: number;
+  #strangersUnlogged = 0;
   /** By code: what each question is about, in gate words only. */
   #summaries = new Map<string, string>();
   #running = new Set<Promise<unknown>>();
@@ -40,13 +47,22 @@ export class ChatRoute {
     clock: Clock;
     log: Pick<ActionLog, 'write'>;
     settingsPath: string;
-    switches?: Switches;
   }) {
     this.#gate = parts.gate;
     this.#port = parts.port;
     this.#log = parts.log;
     this.#settingsPath = parts.settingsPath;
-    this.#switches = parts.switches;
+    parts.gate.onLateResult((what, response) => {
+      // A failure may mean that it was never sent, so it gets no claim of its own.
+      const text =
+        response.status === 'ok'
+          ? `Sent before "stop": ${what}. Done.`
+          : `${what}: ${'message' in response ? response.message : 'No result.'}`;
+      this.#start(this.say(text));
+    });
+    this.#clock = parts.clock;
+    // So that the user is remembered even if the file breaks before the first message.
+    loadSettings(parts.settingsPath);
     this.#startedAt = parts.clock.now().getTime();
     parts.port.onMessage(async (message) => this.#receive(message));
   }
@@ -62,7 +78,8 @@ export class ChatRoute {
       return { ok: false, reason: 'chat_unavailable' };
     }
     const { timezone } = loaded.settings;
-    return this.#gate.askUser(request, async (approval) => {
+    let sent = false;
+    const result = await this.#gate.askUser(request, async (approval) => {
       let question: string;
       try {
         question = writeQuestion(approval, context, timezone);
@@ -72,7 +89,41 @@ export class ChatRoute {
       }
       if (question.length > MAX_MESSAGE_LENGTH) throw new Undeliverable('message_too_long');
       await this.#deliver(question);
+      sent = true;
     });
+    // The question may have arrived after the reply to "stop", and would look open.
+    if (sent && !result.ok && this.#gate.stopped) {
+      await this.say('Inky is stopped, so the question just sent can no longer be answered.');
+    }
+    return result;
+  }
+
+  /**
+   * The only thing the relay from the assistant chat may call (T15). It can only stop, and needs
+   * no settings.
+   */
+  stopFromRelay(): void {
+    this.#noteStop(this.#clock.now().getTime());
+    this.#start(this.#turnOff('relay'));
+  }
+
+  /** Saves a "stop" that is still unsaved, and counts strangers. Call it now and then. */
+  tick(): void {
+    if (this.#gate.retryStopSave()) {
+      this.#start(this.say('The "stop" is now saved. Inky will stay stopped if it restarts.'));
+    }
+    this.#countStrangers();
+  }
+
+  /** Writes the count of ignored strangers once it is due. */
+  #countStrangers(): void {
+    const now = this.#clock.monotonicMs();
+    if (this.#strangersUnlogged === 0 || now - this.#strangersLoggedAt! < STRANGER_SUMMARY_MS) {
+      return;
+    }
+    this.#note('chat_ignored', 'refuse', 'strangers', randomUUID(), `${this.#strangersUnlogged}`);
+    this.#strangersUnlogged = 0;
+    this.#strangersLoggedAt = now;
   }
 
   /** Sends the user a message of the gate's own. False if it was not confirmed. */
@@ -116,22 +167,32 @@ export class ChatRoute {
 
   #receive(message: ChatMessage): void {
     const loaded = loadSettings(this.#settingsPath);
-    // Without valid settings nobody is known to be the user.
-    const ignored = !loaded.ok ? 'settings_invalid' : reasonToIgnore(message, loaded.settings.user);
+    // With no valid settings ever read, nobody is known to be the user.
+    const user = loaded.ok ? loaded.settings.user : lastValidUser(this.#settingsPath);
+    const ignored = user ? reasonToIgnore(message, user) : 'settings_invalid';
     if (ignored) {
-      this.#note('chat_ignored', 'refuse', ignored);
-      return;
+      const stranger = !user || ignored === 'other_sender' || ignored === 'other_chat';
+      if (stranger) return this.#ignoreStranger(ignored);
+      return this.#note('chat_ignored', 'refuse', ignored);
     }
 
+    if (message.text.replace(STOP_EDGES, '').toLowerCase() === 'stop') {
+      this.#noteStop(message.sentAt);
+      return this.#start(this.#turnOff('user'));
+    }
+    // Without valid settings "stop" is all that is taken.
+    if (!loaded.ok) return this.#note('chat_ignored', 'refuse', 'settings_invalid');
     const word = message.text.replace(EDGES, '').toLowerCase();
-    if (word === 'stop') return this.#switch('stop');
     // Answers and "start" from before this process began are stale. NaN is stale too.
     const current = message.sentAt >= this.#startedAt;
     // Telegram sends "/start" by itself when a bot is opened (R5.7).
     const command = /^[\s\p{P}]*[/／]/u.test(message.text);
     if (word === 'start' && !command) {
-      if (current) return this.#switch('start');
-      return this.#note('chat_ignored', 'refuse', 'old');
+      if (!current) return this.#note('chat_ignored', 'refuse', 'old');
+      if (!this.#beforeStop(message.sentAt)) return this.#start(this.#turnOn());
+      this.#note('chat_ignored', 'refuse', 'before_stop');
+      this.#start(this.say('That "start" was sent before the last "stop". Send it again.'));
+      return;
     }
     if (!current) return this.#note('chat_ignored', 'refuse', 'old');
 
@@ -145,10 +206,82 @@ export class ChatRoute {
     this.#start(this.say(this.#openQuestions()));
   }
 
-  #switch(name: 'stop' | 'start'): void {
-    if (this.#switches) return this.#start(this.#switches[name]());
-    this.#note(name, 'refuse', 'not_available');
-    this.#start(this.say(`"${name}" does not work yet. Nothing was switched on or off.`));
+  /** Whole seconds, because a chat may give no finer time for a message. */
+  #noteStop(sentAt: number): void {
+    const wholeSecond = (time: number) => Math.floor(time / 1000) * 1000;
+    const now = this.#clock.now().getTime();
+    let second = wholeSecond(sentAt);
+    // A time far ahead, or none, must not hold "start" back: the gate's own clock is used.
+    if (!(second <= now + CLOCK_TOLERANCE_MS)) {
+      if (second > this.#stoppedAheadAt) this.#stoppedAheadAt = second;
+      second = wholeSecond(now);
+    }
+    if (second > this.#stoppedSentAt) this.#stoppedSentAt = second;
+  }
+
+  /** True if a "start" sent then may be older than a "stop". */
+  #beforeStop(sentAt: number): boolean {
+    if (sentAt < this.#stoppedSentAt) return true;
+    // The chat's clock may really be far ahead: then a "start" is too, and its own order holds.
+    const ahead = sentAt > this.#clock.now().getTime() + CLOCK_TOLERANCE_MS;
+    return ahead && sentAt < this.#stoppedAheadAt;
+  }
+
+  /** The first gets an entry, later ones are counted, so that they cannot flood the log. */
+  #ignoreStranger(rule: string): void {
+    if (this.#strangersLoggedAt === undefined) {
+      this.#strangersLoggedAt = this.#clock.monotonicMs();
+      return this.#note('chat_ignored', 'refuse', rule);
+    }
+    this.#strangersUnlogged++;
+    this.#countStrangers();
+  }
+
+  async #turnOff(source: 'user' | 'relay'): Promise<void> {
+    // In force before the first `await`.
+    const { saved, logged, sent, direct } = this.#gate.stop(source);
+    const names = [
+      ...sent.map(({ code }) => this.#summaries.get(code) ?? 'an approved action'),
+      ...direct,
+    ];
+    const lines = [
+      'Stopped. Inky will not read or change anything until you send "start" here. Open approvals are cancelled.',
+    ];
+    if (!saved) {
+      lines.push(
+        'Warning: this could not be saved. Inky is stopped now, but if it restarts it might come back on. Fix its disk, then send "stop" again.',
+      );
+    }
+    if (names.length === 0) lines.push('No change to your calendar was being sent.');
+    else {
+      lines.push('Already being sent, and may not be recalled. Check your calendar:', ...names);
+    }
+    if (!logged) lines.push('The "stop" could not be written to the log.');
+    await this.say(lines.join('\n'));
+  }
+
+  async #turnOn(): Promise<void> {
+    const result = this.#gate.start();
+    let text: string;
+    switch (result.outcome) {
+      case 'started':
+        text = 'Started. Inky can act again. Earlier approvals stay cancelled.';
+        break;
+      case 'already_on':
+        text = 'Inky was not stopped. Nothing changed.';
+        break;
+      case 'log_unavailable':
+        text = this.#gate.stopped
+          ? 'Still stopped: "start" could not be written to the log. Fix the log, then send "start" again.'
+          : 'Inky was not stopped. The log cannot be written, so actions are refused.';
+        break;
+      case 'not_saved':
+        text =
+          'Still stopped: "start" could not be saved. Fix its disk, then send "start" again.' +
+          (result.staysStopped ? '' : ' Warning: if Inky restarts, it might come back on.');
+        break;
+    }
+    await this.say(text);
   }
 
   async #answer(code: string, verdict: 'yes' | 'no'): Promise<void> {
@@ -189,6 +322,7 @@ export class ChatRoute {
       .openQuestions()
       .map(({ code }) => `${code}: ${this.#summaries.get(code) ?? 'a question'}`);
     const lines = ['That did not answer a question, so nothing was changed.'];
+    if (this.#gate.stopped) lines.push('Inky is stopped. Send "start" to turn it on.');
     if (open.length === 0) return [...lines, 'There is no open question.'].join('\n');
     return [
       ...lines,
@@ -204,23 +338,22 @@ export class ChatRoute {
     decision: LogDecision,
     rule: string,
     actionId: string = randomUUID(),
+    result?: string,
   ): void {
     try {
-      this.#log.write({ action, decision, rule, actionId });
+      this.#log.write({ action, decision, rule, actionId, result });
     } catch {
       // Nothing runs on this entry: it records something that was refused.
     }
   }
 }
 
-function reasonToIgnore(
-  message: ChatMessage,
-  user: { senderId: string; chatId: string },
-): string | null {
+function reasonToIgnore(message: ChatMessage, user: Readonly<Settings['user']>): string | null {
   if (message.senderId !== user.senderId) return 'other_sender';
   if (message.chatId !== user.chatId) return 'other_chat';
   if (message.isPrivate !== true) return 'not_private';
   if (message.forwarded !== false) return 'forwarded';
   if (message.edited !== false) return 'edited';
+  if (typeof message.text !== 'string') return 'not_text';
   return null;
 }

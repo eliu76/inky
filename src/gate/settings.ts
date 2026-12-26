@@ -2,6 +2,7 @@
 // the whole file invalid, and nothing is cached. Invalid settings refuse everything.
 
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseDocument, visit } from 'yaml';
 import { z } from 'zod';
 import { schemas } from './requests.ts';
@@ -27,7 +28,10 @@ function isTimeZone(value: string): boolean {
 
 const settings = z.strictObject({
   timezone: z.string().refine(isTimeZone),
-  user: z.strictObject({ senderId: chatIdentity, chatId: chatIdentity }),
+  // In a private chat with a bot both are the user's own number (assumed for Telegram).
+  user: z
+    .strictObject({ senderId: chatIdentity, chatId: chatIdentity })
+    .refine(({ senderId, chatId }) => senderId === chatId),
   calendar: z.strictObject({ provider: z.enum(['none', 'google']), id: text }),
   workHours: z
     .strictObject({
@@ -71,6 +75,14 @@ export function parseSettings(source: string): SettingsResult {
   }
 }
 
+// By path. Kept here so that no load of the settings, by any caller, can leave it out of date.
+const users = new Map<string, Readonly<Settings['user']>>();
+
+/** The user of the last valid settings read from `path` by this process. For "stop" only. */
+export function lastValidUser(path: string): Readonly<Settings['user']> | undefined {
+  return users.get(resolve(path));
+}
+
 export function loadSettings(path: string): SettingsResult {
   let source: string;
   try {
@@ -78,5 +90,7 @@ export function loadSettings(path: string): SettingsResult {
   } catch {
     return { ok: false, reason: 'unreadable' };
   }
-  return parseSettings(source);
+  const result = parseSettings(source);
+  if (result.ok) users.set(resolve(path), Object.freeze({ ...result.settings.user }));
+  return result;
 }

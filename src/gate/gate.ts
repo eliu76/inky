@@ -1,10 +1,11 @@
 // The gate. So far: asking for approval, delivering the question and running an approved action
-// (R3), with their log entries (R6). The action itself is injected.
+// (R3), "stop" and "start" (R5), with their log entries (R6). The action itself is injected.
 
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Clock, Failure, GateResponse, Refusal } from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
+import { CalendarGuard, StoppedError, type Operation } from './calendar-guard.ts';
 import type { ActionLog, LogEntry } from './log.ts';
 
 export type Approved = Readonly<{
@@ -27,7 +28,8 @@ export type AskRequest = NewApproval & {
 };
 
 export type AskResult =
-  { ok: true; approval: Approval } | { ok: false; reason: 'too_many_open' | 'log_unavailable' };
+  | { ok: true; approval: Approval }
+  | { ok: false; reason: 'too_many_open' | 'log_unavailable' | 'stopped' };
 
 export type AskUserResult =
   | AskResult
@@ -56,6 +58,27 @@ export type AnswerResult =
   | { outcome: 'not_delivered' }
   | { outcome: 'not_open' };
 
+export type StopOutcome = {
+  /** False if a restart might not come up stopped. */
+  saved: boolean;
+  logged: boolean;
+  /** Approved actions already being sent, which could not be recalled (R5.5). */
+  sent: Approval[];
+  /** The same for writes that needed no approval, as given to `sendDirect`. */
+  direct: string[];
+};
+
+export type StartOutcome =
+  | { outcome: 'started' | 'already_on' | 'log_unavailable' }
+  /** `staysStopped` is false if a restart might not come up stopped. */
+  | { outcome: 'not_saved'; staysStopped: boolean };
+
+/** `what` is in gate words only: it is shown to the user. */
+export type DirectWrite = { actionId: string; what: string };
+
+/** True at any later moment too, whether or not a "start" has followed. */
+const STOPPED_UNSENT = '"stop" ended this before it was sent. Nothing was changed.';
+
 // What an executor or `send` returns is checked, so that nothing else reaches a response.
 const failures: Record<Failure, true> = {
   unreachable: true,
@@ -65,6 +88,7 @@ const failures: Record<Failure, true> = {
   duplicate: true,
   unknown_result: true,
   not_connected: true,
+  stopped: true,
   internal_error: true,
 };
 const refusals: Record<Refusal, true> = {
@@ -122,11 +146,108 @@ export class Gate {
   #execute: Executor;
   /** Codes of questions whose delivery is not yet confirmed. */
   #delivering = new Set<string>();
+  #guard: CalendarGuard;
+  /** Writes without approval that are being sent now. */
+  #direct = new Set<DirectWrite>();
+  #lateResult?: (what: string, response: GateResponse) => void;
 
-  constructor(parts: { clock: Clock; log: Pick<ActionLog, 'write'>; execute: Executor }) {
+  constructor(parts: {
+    clock: Clock;
+    log: Pick<ActionLog, 'write'>;
+    execute: Executor;
+    guard: CalendarGuard;
+  }) {
+    // The guard carries "stop": there is no gate without it.
+    if (!(parts.guard instanceof CalendarGuard)) throw new Error('a gate needs a calendar guard');
     this.#approvals = new Approvals(parts.clock);
     this.#log = parts.log;
     this.#execute = parts.execute;
+    this.#guard = parts.guard;
+  }
+
+  get stopped(): boolean {
+    return this.#guard.state.stopped;
+  }
+
+  /**
+   * "stop" (R5). Synchronous, so it is in force when this returns. It holds even if neither the
+   * state nor the log can be written (R6.3).
+   */
+  stop(source: 'user' | 'relay'): StopOutcome {
+    const { saved } = this.#guard.state.stop();
+    const sent = this.invalidateAll('stopped');
+    const direct = [...this.#direct].map(({ what }) => what);
+    const logged = this.#tryWrite({
+      action: 'stop',
+      decision: 'stop',
+      rule: source,
+      actionId: randomUUID(),
+      result: saved ? 'saved' : 'not_saved',
+    });
+    return { saved, logged, sent, direct };
+  }
+
+  /** Tries again to save a "stop" that could not be. True once, when that succeeds. */
+  retryStopSave(): boolean {
+    if (!this.#guard.state.retrySave()) return false;
+    this.#tryWrite({
+      action: 'stop',
+      decision: 'stop',
+      rule: 'retry',
+      actionId: randomUUID(),
+      result: 'saved',
+    });
+    return true;
+  }
+
+  /** "start" (R5.7). It stays stopped unless both the log and the state can be written. */
+  start(): StartOutcome {
+    const state = this.#guard.state;
+    const wasStopped = state.stopped;
+    // What was asked before or during the "stop" stays dead (R5.3).
+    if (wasStopped) this.invalidateAll('stopped');
+    const actionId = randomUUID();
+    const entry = { action: 'start', actionId } as const;
+    if (!this.#tryWrite({ ...entry, decision: 'start', rule: 'user' })) {
+      return { outcome: 'log_unavailable' };
+    }
+    if (!wasStopped) return { outcome: 'already_on' };
+    const result = state.start();
+    if (result.started) return { outcome: 'started' };
+    this.#tryWrite({ ...entry, decision: 'refuse', rule: 'not_saved' });
+    return { outcome: 'not_saved', staysStopped: result.staysStopped };
+  }
+
+  /**
+   * The one way to send a write that needs no approval: it checks "stop" and lets a "stop" name
+   * it. The caller has already logged its decision, and logs the result.
+   */
+  async sendDirect(
+    operation: Operation,
+    write: DirectWrite,
+    send: () => Promise<GateResponse>,
+  ): Promise<GateResponse> {
+    const state = this.#guard.state;
+    const { actionId, what } = write;
+    // No `await` from here to the call of `send`.
+    if (!operation.live) {
+      return { status: 'failed', actionId, reason: 'stopped', message: STOPPED_UNSENT };
+    }
+    const generation = state.generation;
+    const entry = { actionId, what };
+    this.#direct.add(entry);
+    try {
+      const { response } = await this.#send(actionId, operation, send, '');
+      if (state.generation !== generation) this.#lateResult?.(what, response);
+      return response;
+    } finally {
+      this.#direct.delete(entry);
+    }
+  }
+
+  /** Told the result of each write by `sendDirect` that a "stop" found unfinished. */
+  onLateResult(handler: (what: string, response: GateResponse) => void): void {
+    this.#lateResult = handler;
   }
 
   /**
@@ -151,6 +272,7 @@ export class Gate {
       this.#delivering.delete(code);
     }
     this.tick();
+    if (this.stopped) this.invalidateAll('stopped');
     if (this.#approvals.find(code)?.state !== 'open')
       return { ok: false, reason: 'approval_ended' };
     return asked;
@@ -159,6 +281,17 @@ export class Gate {
   /** Creates a question without sending it. Outside tests, only `askUser` calls this. */
   ask(request: AskRequest): AskResult {
     this.tick();
+    if (this.stopped) {
+      this.invalidateAll('stopped');
+      this.#tryWrite({
+        action: request.proposal.action,
+        decision: 'refuse',
+        rule: 'stopped',
+        actionId: request.actionId,
+        conversation: request.conversation,
+      });
+      return { ok: false, reason: 'stopped' };
+    }
     const approval = this.#approvals.prepare(request);
     if (approval === 'too_many_open') {
       this.#tryWrite({
@@ -181,6 +314,7 @@ export class Gate {
   async answer(code: string, verdict: 'yes' | 'no'): Promise<AnswerResult> {
     // No `await` from here to the claim and its log entry (R3.7).
     this.tick();
+    if (this.stopped) this.invalidateAll('stopped');
     const found = this.#approvals.find(code);
     const isAnswer = verdict === 'yes' || verdict === 'no';
     if (!found || found.state !== 'open' || !isAnswer) {
@@ -207,11 +341,13 @@ export class Gate {
     }
 
     this.#approvals.claim(code);
+    // Begins here, so that any later "stop" ends it for good (R5.4).
+    const operation = this.#guard.operation();
     try {
       if (!this.#tryWrite(entryFor(approval, 'approved', 'user'))) {
         return { outcome: 'not_run', actionId, reason: 'log_unavailable' };
       }
-      const done = await this.#run(approval);
+      const done = await this.#run(approval, operation);
       if (done === null) return { outcome: 'not_run', actionId, reason: 'approval_ended' };
       const { outcome, response } = done;
       const result = 'reason' in response ? response.reason : response.status;
@@ -263,39 +399,64 @@ export class Gate {
    * Null if the approval ended before `send`, which whatever ended it has logged. A failure still
    * uses the approval up (R3.8).
    */
-  async #run(approval: Approval): Promise<Done | null> {
+  async #run(approval: Approval, operation: Operation): Promise<Done | null> {
     const { actionId, conversation, proposal, shownOverlapIds, code } = approval;
     // Errors are not repeated: they may hold calendar text or credentials.
-    const failure = (reason: Failure, message: string): GateResponse => ({
-      status: 'failed',
-      actionId,
-      reason,
-      message: `${message} Its approval is used up.`,
-    });
+    const usedUp = ' Its approval is used up.';
     let send: () => Promise<GateResponse>;
     try {
-      const next = prepared.parse(
-        await this.#execute({ actionId, conversation, proposal, shownOverlapIds }),
-      );
+      const execute = () => this.#execute({ actionId, conversation, proposal, shownOverlapIds });
+      const next = prepared.parse(await operation.run(execute));
       if (next.kind === 'stop') {
         if (next.response.actionId !== actionId) throw new Error('another action');
         return { outcome: 'not_sent', response: next.response };
       }
       send = next.send;
-      // The last check. No `await` from here to the call of `send` (R3.5, R3.7).
+      // The last check. No `await` from here to the call of `send` (R3.5, R3.7, R5.4).
+      if (!operation.live) this.invalidate(actionId, 'stopped');
       this.tick();
       if (!this.#approvals.markSent(code)) return null;
     } catch {
-      const response = failure('internal_error', 'The action failed and nothing was sent.');
+      const stopped = !operation.live;
+      const response: GateResponse = {
+        status: 'failed',
+        actionId,
+        reason: stopped ? 'stopped' : 'internal_error',
+        message: `${stopped ? STOPPED_UNSENT : 'The action failed and nothing was sent.'}${usedUp}`,
+      };
       return { outcome: 'not_sent', response };
     }
+    return this.#send(actionId, operation, send, usedUp);
+  }
+
+  /** Calls `send` before its first `await`. `after` ends the message of a failure. */
+  async #send(
+    actionId: string,
+    operation: Operation,
+    send: () => Promise<GateResponse>,
+    after: string,
+  ): Promise<Done> {
+    // Its own, to know whether any request of this `send` went out.
+    const sending = operation.run(() => this.#guard.operation());
     try {
-      const response = sentResponse.parse(await send());
+      const response = sentResponse.parse(await sending.run(send));
       if (response.actionId !== actionId) throw new Error('another action');
       return { outcome: 'ran', response };
-    } catch {
-      const message = 'The action was sent but its result is unknown. Check your calendar.';
-      return { outcome: 'ran', response: failure('unknown_result', message) };
+    } catch (error) {
+      // Nothing changed only if the guard refused and had let nothing out before.
+      const unsent = error instanceof StoppedError && sending.requests === 0;
+      const message = unsent
+        ? STOPPED_UNSENT
+        : 'The action was sent but its result is unknown. Check your calendar.';
+      return {
+        outcome: unsent ? 'not_sent' : 'ran',
+        response: {
+          status: 'failed',
+          actionId,
+          reason: unsent ? 'stopped' : 'unknown_result',
+          message: `${message}${after}`,
+        },
+      };
     }
   }
 

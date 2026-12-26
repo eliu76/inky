@@ -1,14 +1,23 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { Proposal } from '../src/gate/approvals.ts';
-import { ChatRoute, DELIVERY_TIMEOUT_MS, type Switches } from '../src/gate/chat.ts';
+import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { ChatRoute, DELIVERY_TIMEOUT_MS } from '../src/gate/chat.ts';
 import { Gate, type AskRequest, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
 import { loadSettings, parseSettings } from '../src/gate/settings.ts';
+import { StopState } from '../src/gate/stop.ts';
 import type { GateResponse } from '../src/types.ts';
 
 const example = readFileSync(
@@ -23,19 +32,9 @@ let chat: FakeChat;
 let log: { write(entry: LogEntry): void };
 let gate: Gate;
 let route: ChatRoute;
-let switched: string[];
 let changes: string[];
 let respond: (actionId: string) => GateResponse;
 let execute: (actionId: string) => Promise<Prepared>;
-
-const switches: Switches = {
-  async stop() {
-    switched.push('stop');
-  },
-  async start() {
-    switched.push('start');
-  },
-};
 
 function held<T = void>() {
   let release!: (value: T) => void;
@@ -47,19 +46,12 @@ function held<T = void>() {
   return { promise, release, fail };
 }
 
-function setUp(options: { switches?: Switches } = { switches }): void {
-  chat = new FakeChat({ clock });
-  gate = new Gate({ clock, log, execute: ({ actionId }) => execute(actionId) });
-  route = new ChatRoute({ gate, port: chat, clock, log, settingsPath, ...options });
-}
-
 beforeEach(() => {
   folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-chat-')));
   settingsPath = join(folder, 'settings.yaml');
   writeFileSync(settingsPath, example);
   clock = new FakeClock();
   log = new ActionLog(join(folder, 'actions.jsonl'), clock);
-  switched = [];
   changes = [];
   respond = (actionId) => ({ status: 'ok', actionId, result: {} });
   execute = async (actionId) => ({
@@ -69,7 +61,12 @@ beforeEach(() => {
       return respond(actionId);
     },
   });
-  setUp();
+  const stopPath = join(folder, 'stop.json');
+  writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
+  const guard = new CalendarGuard(new StopState(stopPath, clock));
+  chat = new FakeChat({ clock });
+  gate = new Gate({ clock, log, guard, execute: ({ actionId }) => execute(actionId) });
+  route = new ChatRoute({ gate, port: chat, clock, log, settingsPath });
 });
 
 afterEach(() => {
@@ -85,6 +82,12 @@ const entries = (): LogEntry[] =>
     .slice(0, -1)
     .map((line) => JSON.parse(line));
 const reasons = () => entries().map((entry) => `${entry.action}:${entry.decision}:${entry.rule}`);
+/** Each "stop" and "start" the gate acted on, also one that changed nothing. */
+const switched = () =>
+  (existsSync(join(folder, 'actions.jsonl')) ? entries() : [])
+    .map((entry) => entry.action)
+    .filter((action) => action === 'stop' || action === 'start');
+const STARTED = 'Started. Inky can act again. Earlier approvals stay cancelled.';
 
 const proposal = (changed: object = {}): Proposal => ({
   action: 'create_event',
@@ -201,7 +204,8 @@ describe('only the user, in the private gate chat (R4.1, R4.3, R4.4)', () => {
       expect(entries().at(-1)).toMatchObject({ action: 'chat_ignored', rule: reason });
     }
     expect(changes).toEqual([]);
-    expect(switched).toEqual([]);
+    expect(switched()).toEqual([]);
+    expect(gate.stopped).toBe(false);
     expect(chat.sent).toHaveLength(1);
     expect(gate.openQuestions()).toHaveLength(1);
     expect(logText()).not.toContain('private words');
@@ -239,7 +243,7 @@ describe('only the user, in the private gate chat (R4.1, R4.3, R4.4)', () => {
       await route.idle();
     }
     expect(changes).toEqual([]);
-    expect(switched).toEqual([]);
+    expect(switched()).toEqual([]);
     expect(gate.openQuestions()).toHaveLength(4);
   });
 });
@@ -287,42 +291,56 @@ describe('an answer that names no one open question (R3.9)', () => {
     await chat.receive({ text: 'start', sentAt: Number.NaN });
     await route.idle();
     expect(changes).toEqual([]);
-    expect(switched).toEqual([]);
+    expect(switched()).toEqual([]);
     expect(chat.sent).toHaveLength(1);
   });
 });
 
-describe('"stop" and "start" are passed on', () => {
+describe('"stop" and "start" reach the gate', () => {
   test.each(['stop', ' STOP!! ', '"Stop."', '/stop'])('"%s" stops', async (text) => {
     await say(text);
-    expect(switched).toEqual(['stop']);
+    expect(gate.stopped).toBe(true);
+    expect(switched()).toEqual(['stop']);
+    expect(chat.sent.at(-1)).toMatch(/^Stopped\. /);
   });
 
   test('an old "stop" is still honoured', async () => {
     await chat.receive({ text: 'stop', sentAt: 0 });
-    expect(switched).toEqual(['stop']);
+    await route.idle();
+    expect(gate.stopped).toBe(true);
+    expect(switched()).toEqual(['stop']);
   });
 
   test.each(['start', ' Start. '])('"%s" starts', async (text) => {
+    await say('stop');
     await say(text);
-    expect(switched).toEqual(['start']);
+    expect(gate.stopped).toBe(false);
+    expect(switched()).toEqual(['stop', 'start']);
+    expect(chat.sent.at(-1)).toBe(STARTED);
   });
 
   test.each(['/start', ' /START', './start', '／start', 'start now', 'please stop', 'st op'])(
     '"%s" does neither',
     async (text) => {
       await say(text);
-      expect(switched).toEqual([]);
+      expect(gate.stopped).toBe(false);
+      expect(switched()).toEqual([]);
+      await say('stop');
+      await say(text);
+      expect(gate.stopped).toBe(true);
+      expect(switched()).toEqual(['stop']);
     },
   );
 
-  test.each(['stop', 'start'])('without a handler, "%s" says it did nothing', async (word) => {
-    setUp({});
+  test('a route always has a working "stop" and "start"', async () => {
     const code = await ask();
-    await say(word);
-    expect(chat.sent.at(-1)).toBe(`"${word}" does not work yet. Nothing was switched on or off.`);
-    expect(reasons().at(-1)).toBe(`${word}:refuse:not_available`);
-    expect(gate.openQuestions().map((a) => a.code)).toEqual([code]);
+    await say('stop');
+    expect(gate.stopped).toBe(true);
+    expect(gate.openApprovals()).toEqual([]);
+    await say('start');
+    expect(gate.stopped).toBe(false);
+    await say(`yes ${code}`);
+    expect(changes).toEqual([]);
   });
 
   test('"stop" is read while an approved action is still running', async () => {
@@ -330,12 +348,16 @@ describe('"stop" and "start" are passed on', () => {
     execute = () => reply.promise;
     await chat.asUser(`yes ${await ask()}`);
     await chat.asUser('stop');
-    expect(switched).toEqual(['stop']);
+    expect(gate.stopped).toBe(true);
     reply.release({
-      kind: 'stop',
-      response: { status: 'failed', actionId: `act-${count}`, reason: 'conflict', message: 'No.' },
+      kind: 'send',
+      send: async () => {
+        changes.push('sent');
+        return respond(`act-${count}`);
+      },
     });
     await route.idle();
+    expect(changes).toEqual([]);
   });
 
   test('"stop" is read while a reply is still being sent', async () => {
@@ -343,16 +365,20 @@ describe('"stop" and "start" are passed on', () => {
     chat.send = () => sending.promise;
     await chat.asUser('hello');
     await chat.asUser('stop');
-    expect(switched).toEqual(['stop']);
+    expect(gate.stopped).toBe(true);
     sending.release();
     await route.idle();
   });
 
-  test('a handler that fails does not end the route', async () => {
-    setUp({ switches: { ...switches, stop: () => Promise.reject(new Error('secret detail')) } });
+  test('a "stop" that fails does not end the route', async () => {
+    vi.spyOn(gate, 'stop').mockImplementationOnce(() => {
+      throw new Error('secret detail');
+    });
     await say('stop');
     expect(reasons()).toEqual(['chat_message:refuse:internal_error']);
     expect(logText()).not.toContain('secret detail');
+    await say('stop');
+    expect(gate.stopped).toBe(true);
   });
 });
 
@@ -530,6 +556,7 @@ describe('settings (plan 3.8)', () => {
     ['a number as a sender', "senderId: '1000001'", 'senderId: 1000001'],
     ['an empty chat', "chatId: '1000001'", "chatId: ''"],
     ['a group chat', "chatId: '1000001'", "chatId: '-3000003'"],
+    ['a chat other than the sender', "chatId: '1000001'", "chatId: '1000002'"],
     ['an unknown provider', 'provider: none', 'provider: other'],
     ['an unknown nested key', 'provider: none', 'provider: none, url: x'],
     ['an end before the start', "end: '17:00'", "end: '08:00'"],
@@ -559,8 +586,14 @@ describe('settings (plan 3.8)', () => {
       expect(entries().at(-1)).toMatchObject({ rule: 'settings_invalid' });
     }
     expect(changes).toEqual([]);
-    expect(switched).toEqual([]);
-    expect(chat.sent).toHaveLength(1);
+    // "stop" alone still works, for the last valid user (lead, T6).
+    expect(switched()).toEqual(['stop', 'stop']);
+    expect(gate.stopped).toBe(true);
+    // The question and the two replies to "stop": nothing else was answered.
+    expect(chat.sent.slice(1)).toEqual([
+      expect.stringMatching(/^Stopped\. /),
+      expect.stringMatching(/^Stopped\. /),
+    ]);
 
     writeFileSync(settingsPath, example.replaceAll('1000001', '5'));
     await say(`yes ${code}`);
@@ -568,6 +601,109 @@ describe('settings (plan 3.8)', () => {
     expect(entries().at(-1)).toMatchObject({ rule: 'other_sender' });
     writeFileSync(settingsPath, example);
     await say(`yes ${code}`);
+    expect(changes).toEqual([]);
+    await say('start');
+    await say(`yes ${await ask()}`);
     expect(changes).toHaveLength(1);
+  });
+
+  test('a question stays open while the settings are invalid', async () => {
+    const code = await ask();
+    writeFileSync(settingsPath, 'x: 1');
+    for (const text of [`yes ${code}`, 'start', 'hello']) await say(text);
+    expect(changes).toEqual([]);
+    expect(switched()).toEqual([]);
+    writeFileSync(settingsPath, example);
+    await say(`yes ${code}`);
+    expect(changes).toHaveLength(1);
+  });
+});
+
+describe('gaps found in the T5 review', () => {
+  test.each([undefined, null, 42, { toString: () => 'stop' }])(
+    'a text that is %o is ignored and logged, never an error',
+    async (text) => {
+      await chat.receive({ text: text as unknown as string });
+      await route.idle();
+      expect(switched()).toEqual([]);
+      expect(reasons()).toEqual(['chat_ignored:refuse:not_text']);
+    },
+  );
+
+  test.each(['forwarded', 'edited'])(
+    'a message with no "%s" flag is not accepted',
+    async (flag) => {
+      const code = await ask();
+      for (const text of [`yes ${code}`, 'start']) await chat.receive({ text, [flag]: undefined });
+      await route.idle();
+      expect(changes).toEqual([]);
+      expect(switched()).toEqual([]);
+      expect(reasons().at(-1)).toBe(`chat_ignored:refuse:${flag}`);
+    },
+  );
+
+  test('strangers get one entry, then at most one count a minute', async () => {
+    const flood = async (times: number) => {
+      for (let n = 0; n < times; n++) await chat.asOtherAccount('stop');
+    };
+    const logged = () => entries().map(({ rule, result }) => [rule, result]);
+    await flood(100);
+    expect(logged()).toEqual([['other_sender', undefined]]);
+    clock.advance(59_999);
+    route.tick();
+    await flood(1);
+    expect(logged()).toHaveLength(1);
+    clock.advance(1);
+    route.tick();
+    route.tick();
+    expect(logged().slice(1)).toEqual([['strangers', '100']]);
+    await flood(50);
+    expect(logged()).toHaveLength(2);
+    clock.advance(60_000);
+    await flood(1);
+    expect(logged().slice(2)).toEqual([['strangers', '51']]);
+    expect(switched()).toEqual([]);
+    expect(gate.stopped).toBe(false);
+    await say('stop');
+    expect(gate.stopped).toBe(true);
+  });
+
+  test('the question and its summary use the time zone of the user', async () => {
+    writeFileSync(settingsPath, example.replace('America/Los_Angeles', 'Europe/Paris'));
+    const event = {
+      title: 'Review',
+      description: '',
+      location: '',
+      start: '2026-03-06T17:00:00Z',
+      end: '2026-03-06T17:30:00Z',
+      guests: [],
+    };
+    const cancel: AskRequest = {
+      actionId: 'act-zone',
+      rule: 'cancel_event.solo',
+      proposal: {
+        action: 'cancel_event',
+        calendarId: 'primary',
+        eventId: 'abc',
+        fingerprint: 'f',
+        sendUpdates: 'none',
+      },
+    };
+    await route.ask(cancel, { overlaps: [], event });
+    expect(chat.sent[0]).toContain('Start: Friday 2026-03-06 18:00 (UTC+01:00)\n');
+    expect(chat.sent[0]).toContain('Time zone: Europe/Paris\n');
+    await say('hello');
+    expect(chat.sent.at(-1)).toContain('Cancel an event, Friday 2026-03-06 18:00 (UTC+01:00)');
+  });
+
+  test('a reply for an approval that ended before the action does not say "Done"', async () => {
+    const reading = held<Prepared>();
+    execute = () => reading.promise;
+    await chat.asUser(`yes ${await ask()}`);
+    gate.invalidateAll('stopped');
+    reading.release({ kind: 'send', send: async () => respond(`act-${count}`) });
+    await route.idle();
+    expect(chat.sent.at(-1)).toMatch(/^Not done: .* Nothing was changed\.$/);
+    expect(chat.sent.at(-1)).not.toContain('Done:');
   });
 });

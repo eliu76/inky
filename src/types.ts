@@ -63,6 +63,7 @@ export type Failure =
   | 'conflict'
   | 'duplicate'
   | 'unknown_result'
+  | 'stopped'
   | 'not_connected'
   | 'internal_error';
 

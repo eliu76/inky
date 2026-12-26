@@ -1,11 +1,13 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeClock } from '../fakes/clock.ts';
 import { MAX_OPEN_APPROVALS, type Proposal } from '../src/gate/approvals.ts';
+import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { Gate, type Approved, type AskRequest, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogDecision, type LogEntry } from '../src/gate/log.ts';
+import { StopState } from '../src/gate/stop.ts';
 import type { GateResponse } from '../src/types.ts';
 
 // Lets a test choose the next codes drawn, and see the range asked for.
@@ -32,6 +34,7 @@ let log: { write(entry: LogEntry): void };
 /** What the stand-in for the calendar was told to change. */
 let changes: Approved['proposal'][];
 let execute: (approved: Approved) => Promise<Prepared>;
+let guard: CalendarGuard;
 let gate: Gate;
 
 const ok = (actionId: string): GateResponse => ({ status: 'ok', actionId, result: {} });
@@ -54,7 +57,7 @@ function held<T = void>() {
   return { promise, release };
 }
 
-const newGate = () => new Gate({ clock, log, execute: (approved) => execute(approved) });
+const newGate = () => new Gate({ clock, log, guard, execute: (approved) => execute(approved) });
 
 beforeEach(() => {
   folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-approvals-')));
@@ -71,6 +74,9 @@ beforeEach(() => {
   execute = write;
   draws.length = 0;
   ranges.length = 0;
+  const stopPath = join(folder, 'stop.json');
+  writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
+  guard = new CalendarGuard(new StopState(stopPath, clock));
   gate = newGate();
 });
 
@@ -338,7 +344,7 @@ describe('clock going back (R3.6)', () => {
   test('the monotonic clock alone going back makes it invalid', async () => {
     let back = 0;
     const mine = { now: () => clock.now(), monotonicMs: () => clock.monotonicMs() - back };
-    gate = new Gate({ clock: mine, log, execute: (approved) => execute(approved) });
+    gate = new Gate({ clock: mine, log, guard, execute: (approved) => execute(approved) });
     const { code } = ask();
     back = 1;
     expect(await gate.answer(code, 'yes')).toEqual({ outcome: 'not_open' });
@@ -751,7 +757,7 @@ describe('the last check and what comes back (T4b review)', () => {
       },
       monotonicMs: () => clock.monotonicMs(),
     };
-    gate = new Gate({ clock: watched, log, execute: (approved) => execute(approved) });
+    gate = new Gate({ clock: watched, log, guard, execute: (approved) => execute(approved) });
     execute = async ({ actionId }) => {
       armed = true;
       return sendWith(async () => {
