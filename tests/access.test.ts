@@ -176,6 +176,18 @@ describe('first setup', () => {
 });
 
 describe('first setup that fails', () => {
+  test('a file that someone else makes meanwhile is not replaced', async () => {
+    const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+    vi.mocked(linkSync).mockImplementationOnce((from, to) => {
+      writeFileSync(to, 'theirs');
+      fs.linkSync(from, to);
+    });
+    const { policy, folders } = layout(home);
+    expect(init(home, clock)).toContain(`Kept the existing ${policy}`);
+    expect(readFileSync(policy, 'utf8')).toBe('theirs');
+    expect(readdirSync(folders.config)).toEqual(['policy.yaml', 'settings.yaml']);
+  });
+
   test('a state that cannot be made leaves no state folder, so a second run repairs it', () => {
     const broken = {
       ...clock,

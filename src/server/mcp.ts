@@ -1,23 +1,38 @@
 // MCP over the Unix socket, the only way the assistant reaches the gate (plan sections 2.2 and 3.4).
 // Everything that arrives here is untrusted. It sees the gate as `GateApi` and nothing more.
 //
-// What protects the gate from a flood: input is limited before it is parsed. Over all connections
-// together, one line is handled per turn of the event loop, so that the user's chat is read in
+// What protects the gate from a flood: input is limited before it is parsed, and the SDK only ever
+// gets messages built here from the few fields Inky uses, so that it never validates, copies or
+// repeats at length what a client wrote. Over all connections together, one line is handled per turn of the event loop, so that the user's chat is read in
 // between, whatever the lines hold. A connection with a line waiting is not read from. Lines have a
 // bounded size, and there is a bounded number of connections, of unfinished requests and of lines
 // that are no message.
+//
+// A client that closes its input still gets what it had sent handled, and the replies.
 
 import { randomUUID } from 'node:crypto';
 import { chmodSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { deserializeMessage, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
+import { serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { ErrorCode, ListToolsRequestSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
+import {
+  ErrorCode,
+  ListToolsRequestSchema,
+  McpError,
+  type JSONRPCMessage,
+} from '@modelcontextprotocol/sdk/types.js';
 import type { GateApi, GateResponse } from '../types.ts';
 
-/** Far more than the largest valid request. */
-export const MAX_MESSAGE_BYTES = 256 * 1024;
+/** Above the largest valid request, also with every character written as an escape. */
+export const MAX_MESSAGE_BYTES = 64 * 1024;
+/** Characters of a request ID, which a reply repeats, and of a method name. */
+export const MAX_WORD_LENGTH = 128;
+/**
+ * Commas and opening brackets of one message, inside strings too. It bounds what parsing can build,
+ * however the message is shaped, and is above what any valid request holds.
+ */
+export const MAX_MARKS = 8192;
 export const MAX_CONNECTIONS = 16;
 /** Of one connection. Beyond it, nothing more is read from it until some have finished. */
 export const MAX_PENDING = 32;
@@ -105,6 +120,67 @@ function toResult(response: GateResponse) {
   };
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isWord = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= MAX_WORD_LENGTH;
+const isId = (value: unknown): value is string | number =>
+  isWord(value) || Number.isSafeInteger(value);
+
+/** Looked at before parsing: many thousand keys or values take long to build and to collect. */
+function hasTooManyValues(line: string): boolean {
+  let marks = 0;
+  for (let at = 0; at < line.length; at++) {
+    const code = line.charCodeAt(at);
+    // `,`, `[` and `{`.
+    if ((code === 44 || code === 91 || code === 123) && ++marks > MAX_MARKS) return true;
+  }
+  return false;
+}
+
+const MESSAGE_KEYS = new Set(['jsonrpc', 'id', 'method', 'params']);
+
+/**
+ * What the SDK is given for one line, or nothing if there is nothing for it to do. Throws if the
+ * line is no message. Only the arguments of a tool call are passed on as written, to the gate.
+ */
+function readMessage(line: string): JSONRPCMessage | undefined {
+  if (hasTooManyValues(line)) throw new Error('not a message');
+  const message: unknown = JSON.parse(line);
+  if (!isObject(message) || !Object.keys(message).every((key) => MESSAGE_KEYS.has(key))) {
+    throw new Error('not a message');
+  }
+  const { jsonrpc, id, method, params = {} } = message;
+  // Nothing is ever asked of the client, so a response from it is not a message here.
+  if (jsonrpc !== '2.0' || !isWord(method) || !isObject(params)) throw new Error('not a message');
+
+  if (id === undefined) {
+    // The only notification that does anything here.
+    if (method !== 'notifications/cancelled') return undefined;
+    const { requestId } = params;
+    return { jsonrpc, method, params: isId(requestId) ? { requestId } : {} };
+  }
+  if (!isId(id)) throw new Error('not a message');
+
+  if (method === 'tools/call') {
+    const { name, arguments: args, task } = params;
+    // The SDK would refuse a request for a task by itself, unlogged. Given to the gate as an
+    // argument no operation has, it is refused and logged like any other unknown field.
+    const passed = task === undefined ? args : { task };
+    return { jsonrpc, id, method, params: { name, arguments: passed } };
+  }
+  if (method === 'initialize') {
+    const { protocolVersion, capabilities, clientInfo } = params;
+    if (!isWord(protocolVersion) || !isObject(capabilities) || !isObject(clientInfo)) {
+      throw new Error('not a message');
+    }
+    // The gate has no use for what a client says about itself.
+    const unused = { capabilities: {}, clientInfo: { name: 'assistant', version: '0' } };
+    return { jsonrpc, id, method, params: { protocolVersion, ...unused } };
+  }
+  return { jsonrpc, id, method };
+}
+
 type Tools = { name: string; description: string; inputSchema: { type: 'object' } }[];
 
 function connection(
@@ -118,11 +194,13 @@ function connection(
   const lines = lineBuffer();
   let pending = 0;
   let invalid = 0;
+  /** The client has closed its input. */
+  let ended = false;
 
   const transport: Transport = {
     start: async () => {},
     send: async (message) => {
-      if (socket.destroyed) return;
+      if (socket.destroyed || socket.writableEnded) return;
       socket.write(serializeMessage(message));
       if (socket.writableLength > MAX_UNREAD_BYTES) socket.destroy();
     },
@@ -161,15 +239,8 @@ function connection(
 
   function handleLine(line: string): void {
     try {
-      const message = deserializeMessage(line);
-      // Nothing is ever asked of the client, so a response from it is not a message here.
-      if (!('method' in message)) throw new Error('not asked for');
-      // The SDK would refuse a request for a task by itself, unlogged. Given to the gate as an
-      // argument no operation has, it is refused and logged like any other unknown field.
-      if (message.method === 'tools/call' && message.params?.['task'] !== undefined) {
-        const { name, task } = message.params;
-        message.params = { name, arguments: { task } };
-      }
+      const message = readMessage(line);
+      if (!message) return;
       server ??= connected();
       transport.onmessage!(message);
     } catch {
@@ -184,12 +255,27 @@ function connection(
     schedule();
   };
 
+  /** Closes our side once everything the client sent has been handled and answered. */
+  function finish(): void {
+    // Nothing was given to the SDK, so no reply is on its way: its place is free at once.
+    if (!server) {
+      socket.destroy();
+      return;
+    }
+    // In a later turn: replies are written, and a call is counted, only after this one.
+    setImmediate(() => {
+      if (pending === 0 && !lines.ready && !socket.writableEnded) socket.end();
+    });
+  }
+
   /** Reads on if no line waits. Else stops reading, and asks for a turn if a line may be handled. */
   function schedule(): void {
     if (socket.destroyed) return;
     if (lines.tooLong) socket.destroy();
-    else if (!lines.ready) socket.resume();
-    else {
+    else if (!lines.ready) {
+      socket.resume();
+      if (ended && pending === 0) finish();
+    } else {
       socket.pause();
       if (pending < MAX_PENDING && !socket.writableNeedDrain) turn(step);
     }
@@ -198,6 +284,10 @@ function connection(
   // Kept for the whole life of the socket: an unhandled error would end the gate.
   socket.on('error', () => socket.destroy());
   socket.on('drain', schedule);
+  socket.on('end', () => {
+    ended = true;
+    schedule();
+  });
   socket.on('data', (chunk) => {
     lines.add(chunk);
     schedule();
@@ -216,7 +306,8 @@ export async function serveAssistant(api: GateApi, socketPath: string): Promise<
       description,
       inputSchema: inputSchema as { type: 'object' },
     })));
-  const server = createServer((socket) => {
+  // Half open: a client that has closed its input still reads the replies to what it sent.
+  const server = createServer({ allowHalfOpen: true }, (socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
     connection(api, tools, socket, turn);

@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { parseRequest, schemas } from '../src/gate/requests.ts';
+import { describe, expect, test, vi } from 'vitest';
+import { parseRequest, schemas, whyInvalid } from '../src/gate/requests.ts';
 
 const start = '2027-01-04T10:00:00-08:00';
 const end = '2027-01-04T10:30:00-08:00';
@@ -240,5 +240,35 @@ describe('identifiers', () => {
   test('accepts a recurring instance ID, and undo without an ID', () => {
     accepts('cancel_event', { eventId: 'abc123_20270104T180000Z' });
     accepts('undo', {});
+  });
+});
+
+describe('arguments beyond any valid size', () => {
+  test('are refused without their elements being read', () => {
+    let reads = 0;
+    const guests = Array.from({ length: 1000 }, () => 0);
+    Object.defineProperty(guests, 0, { enumerable: true, get: () => ++reads });
+    const args = { title: 't', start: 'x', end: 'y', guests };
+    expect(parseRequest('create_event', args)).toEqual({ ok: false, reason: 'invalid_request' });
+    expect(whyInvalid('create_event', args)).toBe('The request is not valid.');
+    expect(reads).toBe(0);
+  });
+
+  test.each([
+    ['many keys', Object.fromEntries(Array.from({ length: 1000 }, (_, n) => [`k${n}`, 1]))],
+    ['a long text', { eventId: 'e', start: 'x'.repeat(100_000), end: 'y' }],
+    ['deep nesting', { range: { from: { a: { b: 1 } } } }],
+  ])('%s: the schema is not asked', (_, args) => {
+    const spies = [schemas.move_event, schemas.create_event].map((schema) =>
+      vi.spyOn(schema, 'safeParse'),
+    );
+    for (const name of ['move_event', 'create_event']) {
+      expect(parseRequest(name, args)).toEqual({ ok: false, reason: 'invalid_request' });
+      expect(whyInvalid(name, args)).toBe('The request is not valid.');
+    }
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    }
   });
 });

@@ -6,6 +6,7 @@ import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { Protocol } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
@@ -16,9 +17,11 @@ import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import {
   MAX_CONNECTIONS,
   MAX_INVALID_LINES,
+  MAX_MARKS,
   MAX_MESSAGE_BYTES,
   MAX_PENDING,
   MAX_UNREAD_BYTES,
+  MAX_WORD_LENGTH,
   serveAssistant,
 } from '../src/server/mcp.ts';
 import type { GateApi, GateResponse } from '../src/types.ts';
@@ -596,4 +599,266 @@ describe('input is limited before it is parsed', () => {
       expect(writes()).toEqual([]);
     },
   );
+});
+
+// What a message may cost does not depend on the machine here: what is parsed, what the SDK is
+// given and what is answered are counted instead.
+describe('one message costs little, whatever it holds', () => {
+  /** What the SDK is given to check, without the arguments that go to the gate. */
+  function givenToSdk(): () => string[] {
+    const given: unknown[] = [];
+    for (const method of ['_onrequest', '_onnotification'] as const) {
+      const real = (Protocol.prototype as any)[method];
+      vi.spyOn(Protocol.prototype as any, method).mockImplementation(function (
+        this: unknown,
+        ...args: unknown[]
+      ) {
+        given.push(args[0]);
+        return real.apply(this, args);
+      });
+    }
+    return () => given.map((message) => JSON.stringify(message));
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  // As large as a message can carry them.
+  const ones = Array.from({ length: 3000 }, () => 1);
+  const keys = Object.fromEntries(ones.map((_, n) => [`k${n}`, 1]));
+  const long = 'x'.repeat(MAX_MESSAGE_BYTES / 2);
+  const hello = { protocolVersion: '2025-06-18', capabilities: {} };
+  const info = { name: 'a', version: '1' };
+  const junk = { _meta: { progressToken: long }, cursor: ones };
+
+  test.each([
+    ['icons', 'initialize', { ...hello, clientInfo: { ...info, icons: ones } }],
+    [
+      'experimental',
+      'initialize',
+      { ...hello, capabilities: { experimental: keys }, clientInfo: info },
+    ],
+    ['_meta keys', 'initialize', { ...hello, clientInfo: info, _meta: keys }],
+    ['junk', 'ping', junk],
+    ['keys', 'ping', keys],
+    ['junk', 'tools/list', junk],
+    ['junk', 'no/such/method', junk],
+    ['keys beside the name', 'tools/call', { name: 'get_policy', ...keys }],
+    ['_meta', 'tools/call', { name: 'get_policy', _meta: keys }],
+    ['a long token', 'tools/call', { name: 'get_policy', ...junk }],
+  ])('%s of %s: none of it reaches the SDK or comes back', async (_, method, params) => {
+    const given = givenToSdk();
+    const by = await raw();
+    by.socket.write(message(method, 1, params));
+    await until(() => expect(by.replies).toHaveLength(1));
+    expect(given()).toHaveLength(1);
+    expect(given()[0]!.length).toBeLessThan(300);
+    // The list of operations is the longest, and does not grow with the request.
+    expect(JSON.stringify(by.replies[0]).length).toBeLessThan(
+      method === 'tools/list' ? 8000 : 1000,
+    );
+  });
+
+  test.each([
+    ['progress', 'notifications/progress', { progressToken: 1, progress: ones }],
+    ['many keys', 'notifications/cancelled', keys],
+    ['a long reason', 'notifications/cancelled', { requestId: 1, reason: long }],
+    ['a list as its request', 'notifications/cancelled', { requestId: ones }],
+    ['a long request', 'notifications/cancelled', { requestId: long }],
+    ['junk', 'notifications/initialized', junk],
+  ])(
+    'a notification with %s (%s) reaches the SDK small or not at all',
+    async (_, method, params) => {
+      const given = givenToSdk();
+      const by = await raw();
+      by.socket.write(message(method, undefined, params));
+      by.socket.write(message('ping', 1));
+      await until(() => expect(by.replies).toHaveLength(1));
+      for (const one of given()) expect(one.length).toBeLessThan(100);
+    },
+  );
+
+  test.each([
+    ['arguments of many keys', { name: 'create_event', arguments: keys }],
+    ['arguments that are a long list', { name: 'move_event', arguments: ones }],
+    ['a long list of guests', { name: 'create_event', arguments: createArgs({ guests: ones }) }],
+    ['a long title', { name: 'create_event', arguments: createArgs({ title: long }) }],
+    ['a long name', { name: long, arguments: {} }],
+    ['a large task', { name: 'create_event', task: keys }],
+  ])('%s: refused and logged in few bytes', async (_, params) => {
+    const by = await raw();
+    by.socket.write(message('tools/call', 1, params));
+    await until(() => expect(by.replies).toHaveLength(1));
+    expect(by.response(by.replies[0])).toMatchObject({ status: 'refused' });
+    expect(JSON.stringify(by.replies[0]).length).toBeLessThan(1000);
+    expect(read(layout(home).log).length).toBeLessThan(500);
+  });
+
+  test.each([
+    ['too many values', message('ping', 1, { a: Array.from({ length: MAX_MARKS }, () => 1) })],
+    ['too many opening brackets', `${'['.repeat(MAX_MARKS + 1)}\n`],
+    ['too many keys', `{${'"a":{'.repeat(MAX_MARKS)}\n`],
+  ])('a message with %s is not even parsed, and counts as invalid', async (_, line) => {
+    const parse = vi.spyOn(JSON, 'parse');
+    const by = await raw();
+    by.socket.write(line.repeat(MAX_INVALID_LINES + 1));
+    await until(() => expect(by.closed()).toBe(true));
+    expect(parse.mock.calls.filter(([text]) => text === line.slice(0, -1))).toEqual([]);
+    expect(by.replies).toEqual([]);
+  });
+
+  const word = 'x'.repeat(MAX_WORD_LENGTH + 1);
+  test.each([
+    ['a long id', `{"jsonrpc":"2.0","id":"${word}","method":"ping"}`],
+    ['a long method', `{"jsonrpc":"2.0","id":1,"method":"${word}"}`],
+    ['a list as id', '{"jsonrpc":"2.0","id":[1],"method":"ping"}'],
+    ['parameters that are a list', '{"jsonrpc":"2.0","id":1,"method":"ping","params":[1]}'],
+    ['an unknown field', '{"jsonrpc":"2.0","id":1,"method":"ping","more":1}'],
+    ['an incomplete initialize', '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'],
+  ])('%s is not answered, and counts as invalid', async (_, line) => {
+    const by = await raw();
+    by.socket.write(`${line}\n`.repeat(MAX_INVALID_LINES + 1));
+    await until(() => expect(by.closed()).toBe(true));
+    expect(by.replies).toEqual([]);
+  });
+
+  test('the largest valid request fits, with every character written as an escape', async () => {
+    const escaped = (value: unknown): string => {
+      if (typeof value === 'string') {
+        const units = value.split('').map((c) => c.charCodeAt(0).toString(16).padStart(4, '0'));
+        return `"${units.map((unit) => `\\u${unit}`).join('')}"`;
+      }
+      if (typeof value !== 'object' || value === null) return JSON.stringify(value);
+      if (Array.isArray(value)) return `[${value.map(escaped)}]`;
+      return `{${Object.entries(value).map(([key, v]) => `${escaped(key)}:${escaped(v)}`)}}`;
+    };
+    const label = 'b'.repeat(63);
+    const guests = Array.from(
+      { length: 20 },
+      (_, n) => `${String(n).padStart(64, 'a')}@${label}.${label}.${'b'.repeat(49)}.example.com`,
+    );
+    expect(guests[0]).toHaveLength(254);
+    const args = createArgs({
+      title: ','.repeat(200),
+      description: '['.repeat(1000),
+      location: '{'.repeat(200),
+      guests,
+    });
+    const params = { name: 'create_event', arguments: args };
+    const line = `${escaped({ jsonrpc: '2.0', id: 1, method: 'tools/call', params })}\n`;
+    expect(MAX_MESSAGE_BYTES).toBe(64 * 1024);
+    expect(line.length).toBeLessThan(MAX_MESSAGE_BYTES);
+    // And with nothing escaped, its commas and brackets are not too many either.
+    expect(message('tools/call', 2, params).match(/[,[{]/g)!.length).toBeLessThan(MAX_MARKS);
+    const by = await raw();
+    by.socket.write(line);
+    by.socket.write(message('tools/call', 2, params));
+    await until(() => expect(by.replies).toHaveLength(2));
+    // Accepted by the schema: what refuses it is that the question could not be asked, or no more.
+    for (const reply of by.replies) {
+      expect(by.response(reply)).not.toMatchObject({ reason: 'invalid_request' });
+    }
+  });
+});
+
+describe('an MCP client of the SDK', () => {
+  test('connects, lists, calls, pings, cancels, notifies and closes', async () => {
+    const by = await client();
+    await by.ping();
+    expect((await by.listTools()).tools).toHaveLength(Object.keys(OPERATIONS).length);
+    const progress = { onprogress: () => {} };
+    await by.callTool({ name: 'get_policy', arguments: {} }, undefined, progress);
+    const hold = calendar.holdReply('listEvents');
+    const cancel = new AbortController();
+    const cancelled = by.callTool({ name: 'list_events', arguments: RANGE }, undefined, {
+      signal: cancel.signal,
+    });
+    await hold.received;
+    cancel.abort();
+    await expect(cancelled).rejects.toThrow();
+    await by.notification({
+      method: 'notifications/progress',
+      params: { progressToken: 1, progress: 1 },
+    });
+    await by.ping();
+    hold.release();
+    await by.ping();
+    await by.close();
+    expect(await call(await client(), 'get_policy')).toMatchObject({ status: 'ok' });
+  });
+});
+
+describe('a client that closes its input', () => {
+  test.each([2, 100])('gets all %i requests handled, logged and answered', async (count) => {
+    const by = await raw();
+    const ids = Array.from({ length: count }, (_, n) => n);
+    by.socket.end(ids.map((n) => by.line(n, 'get_policy')).join(''));
+    await until(() => expect(by.closed()).toBe(true));
+    expect(by.replies.map((reply) => reply.id)).toEqual(ids);
+    expect(entries()).toHaveLength(count);
+  });
+
+  test('gets the reply of a slow calendar, and then the connection is closed', async () => {
+    const hold = calendar.holdReply('insertEvent');
+    const by = await raw();
+    by.socket.end(by.line(1, 'create_event', createArgs()) + message('ping', 2));
+    await hold.received;
+    await until(() => expect(by.replies.map((reply) => reply.id)).toEqual([2]));
+    expect(by.closed()).toBe(false);
+    hold.release();
+    await until(() => expect(by.closed()).toBe(true));
+    expect(by.response(by.replies[1])).toMatchObject({ status: 'ok' });
+  });
+
+  test('having sent nothing, is closed', async () => {
+    const by = await raw();
+    by.socket.end();
+    await until(() => expect(by.closed()).toBe(true));
+  });
+});
+
+describe('what a client sends is left with it until it can be handled', () => {
+  /** A gate of its own, so that replies can be held and made large. */
+  async function serve(handle: GateApi['handle']) {
+    const path = join(home, 'own.sock');
+    const server = await serveAssistant({ handle, listOperations: () => [] }, path);
+    const socket = connect(path);
+    socket.on('error', () => {});
+    await new Promise((resolve) => socket.once('connect', resolve));
+    return { server, socket };
+  }
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 200));
+
+  test('while a line waits, the socket is not read', async () => {
+    const handle = vi.fn(() => new Promise<never>(() => {}));
+    const { server, socket } = await serve(handle);
+    for (let n = 0; n < MAX_PENDING; n++) socket.write(message('tools/call', n, { name: 'x' }));
+    await until(() => expect(handle).toHaveBeenCalledTimes(MAX_PENDING));
+    const size = 8 * 1024 * 1024;
+    const ping = message('ping', 1);
+    socket.write(ping.repeat(Math.ceil(size / ping.length)));
+    await wait();
+    // Only what the buffers between the two hold has left the client.
+    expect(socket.writableLength).toBeGreaterThan(size / 2);
+    socket.destroy();
+    await server.close();
+  });
+
+  test('nothing more is handled while replies are not read', async () => {
+    const big = 'x'.repeat(1024 * 1024);
+    const handle = vi.fn(async (): Promise<GateResponse> => ({
+      status: 'ok',
+      actionId: 'a',
+      result: { big },
+    }));
+    const { server, socket } = await serve(handle);
+    socket.pause();
+    const count = 10;
+    for (let n = 0; n < count; n++) socket.write(message('tools/call', n, { name: 'x' }));
+    await wait();
+    expect(handle.mock.calls.length).toBeGreaterThan(0);
+    expect(handle.mock.calls.length).toBeLessThan(count / 2);
+    socket.resume();
+    await until(() => expect(handle).toHaveBeenCalledTimes(count));
+    socket.destroy();
+    await server.close();
+  });
 });

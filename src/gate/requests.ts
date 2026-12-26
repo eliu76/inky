@@ -68,6 +68,25 @@ export const schemas = {
   undo: z.strictObject({ actionId: id.optional() }),
 };
 
+// Above any valid arguments. What is beyond them is not given to the schemas, which would check
+// every element and name every unknown key of an argument, however many there are.
+const MAX_TEXT_LENGTH = 1024;
+const MAX_ITEMS = 20;
+const MAX_KEYS = 8;
+/** Of objects and lists: the arguments themselves, and `range` or `guests` in them. */
+const MAX_DEPTH = 2;
+
+function isSmall(value: unknown, depth = 0): boolean {
+  if (typeof value === 'string') return value.length <= MAX_TEXT_LENGTH;
+  if (typeof value !== 'object' || value === null) return true;
+  if (depth === MAX_DEPTH) return false;
+  // Before any element of a list is read.
+  if (Array.isArray(value) && value.length > MAX_ITEMS) return false;
+  const inner = Object.values(value);
+  if (!Array.isArray(value) && inner.length > MAX_KEYS) return false;
+  return inner.every((item) => isSmall(item, depth + 1));
+}
+
 export type OperationName = keyof typeof schemas;
 export type OperationRequest = {
   [N in OperationName]: { name: N; args: z.infer<(typeof schemas)[N]> };
@@ -84,6 +103,7 @@ export function parseRequest(name: string, args: unknown): ParseResult {
       return { ok: false, reason: 'unknown_action' };
     }
     const operation = name as OperationName;
+    if (!isSmall(args)) return { ok: false, reason: 'invalid_request' };
     const parsed = schemas[operation].safeParse(args);
     if (!parsed.success) return { ok: false, reason: 'invalid_request' };
     return { ok: true, request: { name: operation, args: parsed.data } as OperationRequest };
@@ -97,7 +117,7 @@ const INVALID = 'The request is not valid.';
 /** A reason in gate words for arguments that `parseRequest` found invalid (R7.7). Never throws. */
 export function whyInvalid(name: string, args: unknown): string {
   try {
-    if (name !== 'create_event' && name !== 'move_event') return INVALID;
+    if ((name !== 'create_event' && name !== 'move_event') || !isSmall(args)) return INVALID;
     const issue = schemas[name].safeParse(args).error?.issues[0];
     if (!issue) return INVALID;
     // With no path and no other kind of fault, it is the comparison of the two times.
