@@ -380,13 +380,14 @@ Files: `src/gate/stop.ts`, `src/gate/calendar-guard.ts`, `src/gate/chat.ts`, `sr
 Test: `pnpm vitest run tests/stop.test.ts`.
 
 ### T7. Read and free time (R4.5, R7.1-R7.5, R7.10, R7.13). Depends: T2, T3, T6
-Files: `src/gate/read.ts`, `src/gate/gate.ts`, `src/gate/requests.ts`, `src/time.ts`, `tests/read.test.ts`, `tests/free-time.test.ts`, `tests/requests.test.ts`.
-Also: `find_free_time` with `dates` accepts at most 31 days, counted inclusively, so a huge range cannot stall the gate. Add it to the schema and test 31 and 32 days. (Lead, 2026-12-26: a gap found in T2.)
+Files: `src/gate/read.ts`, `src/gate/gate.ts`, `src/gate/requests.ts`, `src/time.ts`, `tests/read.test.ts`, `tests/free-time.test.ts`, `tests/requests.test.ts`, `tests/policy.test.ts`.
+Also: `find_free_time` with `dates` accepts at most 31 days, counted inclusively, so a huge range cannot stall the gate. Add it to the schema and test 31 and 32 days. (Lead, 2026-12-26: a gap found in T2.) From the T2 review: cap the length of time strings (a 20-million-digit fraction was accepted); test an unknown value under `solo` as well as `others`; test `\p{Zp}` in guest names and the 63-character domain label limit.
 Tests include next week across a year end and both DST changes, 200 events under 2 s, pagination, R2.4 while running, R1.7.
 Test: `pnpm vitest run tests/read.test.ts tests/free-time.test.ts`.
 
 ### T8. Create, move, cancel, guests (R1.5, R1.6, R2.5, R3.4, R3.11, R7.6-R7.9, R7.11, R7.12). Depends: T5, T6, T7
 Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`.
+From the T2 review: a guest written with a look-alike `＠` or only invisible characters (such as U+3164) reaches the name lookup. It must end in `needs_input`, never in an address.
 Steps: refuse recurring, all-day, non-`default` eventType and unknown events; validate dates strictly (reject 30 February); success only after the calendar's reply.
 Test: `pnpm vitest run tests/write.test.ts tests/guests.test.ts tests/boundary.test.ts`.
 

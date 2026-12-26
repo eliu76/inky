@@ -10,9 +10,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | Spec update after approval | done | pm | 0 | Diff read by the lead; `plan.md` aligned |
 | T1 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
 | T1b | doing | backend-dev | 0 | Sent, with the T3 review's minor findings added |
-| T2 | review | reviewer | 0 | Scope clean. Lead's run of the full suite: 412 pass, 1 skipped (root) |
+| T2 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T7 and T8 |
 | T3 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
-| T4 | todo | backend-dev | 0 | |
+| T4 | doing | backend-dev | 0 | Sent |
 | T5 | todo | backend-dev | 0 | |
 | T6 | todo | backend-dev | 0 | |
 | T7 | todo | backend-dev | 0 | |
@@ -69,3 +69,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: One policy test (T2, a file without read permission) is skipped here because this environment runs as root. The reviewer of T2 must check that case another way.
 - 2026-12-26: Free-time searches had no maximum range. Lead set 31 days, to be built in T7.
 - 2026-12-26: T3 passed review. A failed write is always reported, but the log could later show that entry as if it had succeeded; fixed in T1b. Log readers must skip blank lines.
+- 2026-12-26: T2 passed review. The test skipped for root was run as another user and passes. T4 started beside T1b; their file lists do not overlap.
