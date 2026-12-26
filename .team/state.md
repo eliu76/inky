@@ -7,7 +7,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | Requirements | done | pm | 0 | `spec.md`: 12 requirements, 26 attacks, 15 tasks. Read in full by the lead |
 | Technical plan | done | architect | 0 | `plan.md`. Key NanoClaw claims checked in source by the lead |
 | User approval | done | user | 0 | "yes to all", 2026-12-26 |
-| Spec update after approval | todo | pm | 0 | Needed before T2 |
+| Spec update after approval | done | pm | 0 | Diff read by the lead; `plan.md` aligned |
 | T1 | doing | backend-dev | 0 | Sent |
 | T2 | todo | backend-dev | 0 | |
 | T3 | todo | backend-dev | 0 | |
@@ -28,7 +28,6 @@ T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
 
 ## Open for the user
 
-- Telegram: the user thinks it may have shut down. Being checked. Affects T15 only.
 - Q2: may Inky undo a cancelled solo event by recreating it? Not covered by the approval, so it stays refused.
 
 ## Later (not in Phase 1, not approved for building)
@@ -51,3 +50,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: Lead corrected `plan.md`: `stop.sock` was in a folder mounted into the assistant's container, which broke R4.1. It moved to `control/`, which is never mounted, with a check in T10.
 - 2026-12-26: User said they want a fully fledged personal agent and are fine with small steps. Recorded as direction. It does not answer D1, D2, Q1 or the `/start` and undo exceptions, so plan approval is still open.
 - 2026-12-26: User replied "yes to all": the 15-task plan, technology, NanoClaw patch, separate gate chat (D1), Telegram on Linux or WSL2 (D2), solo cancel becomes "ask" (Q1), `/start` does not reverse "stop", no undo for cancelling someone else's event.
+- 2026-12-26: Telegram check: no shutdown or US block found, from search summaries only. A partial outage was reported on 2026-12-25; blocks exist in some countries. Plan unchanged. Fallback for T15: Discord, then Slack (unverified).
+- 2026-12-26: Spec updated to match the approvals. Lead decided that refusing to undo the cancel of someone else's event is a fixed limit in code (like R7.8), not a policy line, so it cannot be loosened by editing `policy.yaml`.

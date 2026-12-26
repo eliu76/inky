@@ -92,7 +92,7 @@ Setup also: `--cli-scope disabled`; a fresh agent group; no extra MCP servers, p
 - The gate accepts chat events only from its own bot's updates. It requires `from.id` and `chat.id` to equal the values in settings, a private chat, not forwarded, not edited. Telegram sets these, not the sender (assumed: Bot API docs were blocked here).
 - The assistant holds no bot token and has no operation that sends a chat event. Its socket carries only the operations in 3.4.
 - Question codes go only to the gate chat.
-- Optional stop relay: a NanoClaw host interceptor writes to `stop.sock` when the user sends "stop" in the assistant chat, so both chats stop. It passes nothing else.
+- Stop relay (required by R4.1 and R5.1): a NanoClaw host interceptor writes to `control/stop.sock` when the user sends "stop" in the assistant chat, so both chats stop. It passes nothing else.
 
 ## 3. Interfaces
 
@@ -153,7 +153,7 @@ type GateResponse =
   | { status: 'failed'; actionId: string; reason: Failure; message: string };
 type Refusal = 'unknown_action'|'invalid_request'|'policy'|'policy_invalid'|'stopped'
   |'log_unavailable'|'recurring'|'all_day'|'wrong_calendar'|'unsupported_event'|'nothing_to_undo'
-  |'already_undone'|'event_changed'|'chat_unavailable'|'internal_error';
+  |'already_undone'|'event_changed'|'chat_unavailable'|'cannot_restore'|'internal_error';
 type Failure = 'unreachable'|'auth_expired'|'not_found'|'conflict'|'duplicate'|'unknown_result'|'not_connected'|'internal_error';
 ```
 
@@ -231,6 +231,8 @@ type Proposal =
 - Memory only, so a restart drops every approval and a used code can never match again (R3.10). No approval file exists.
 - `gate.tick()` (interval in `main.ts`, called directly by tests) expires and logs.
 
+Delivery (R3.12): create the approval, then send the question. If the send fails or cannot be confirmed, set the approval to `invalid`, log it and return refused `chat_unavailable`. An answer cannot use it.
+
 On "yes": reload policy (now `refuse` or invalid: do not run, R2.5); re-read the target and compare the fingerprint; list the proposed time and see whether any busy event not in `shownOverlapIds` overlaps it. If changed or newly busy: run nothing, send a new question with a new code (R3.4). Otherwise run at once (R3.11), using the just-read etag as `If-Match`.
 
 `fingerprint` = hash of title, description, location, start, end, sorted guest addresses, status, organizer. It ignores guests' responses (see spec problem 4).
@@ -301,7 +303,7 @@ Strict schema. Invalid settings refuse everything. `provider: none` (default) gi
 
 `stop.json`: `{stopped: boolean, since}`, written atomically. Missing, unreadable or malformed means **stopped** (R5.6). Only `init` and "start" create it with `false`.
 
-`undo.json`: `{actionId, kind, eventId, at, before: snapshot|null, afterFingerprint, involvedOthers, used}`, atomic writes.
+`undo.json`: `{actionId, kind, eventId, at, before: snapshot|null, afterFingerprint, involvedOthers, organizerIsUser, used}`, atomic writes. **Every** cancel gets a record, including ones whose undo is refused, so an unnamed undo refuses instead of skipping back to an older action.
 
 ## 4. How the hard criteria are met
 
@@ -365,11 +367,12 @@ Test: `pnpm vitest run tests/log.test.ts tests/gitignore.test.ts`.
 
 ### T4. Approvals (R3.1, R3.3, R3.5-R3.10). Depends: T2, T3
 Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
-Steps: record, digest, expiry, claim, tick; `gate.ts` facade with an injected executor so it is testable before T8.
+Steps: record, digest, expiry, claim, tick, and an `invalidate` used by T5 when delivery fails; `gate.ts` facade with an injected executor so it is testable before T8.
 Test: `pnpm vitest run tests/approvals.test.ts`.
 
 ### T5. Chat route and messages (R3.2, R4.1, R4.3, R4.4, R4.6). Depends: T4
 Files: `src/gate/chat.ts`, `src/gate/message.ts`, `src/gate/settings.ts`, `src/gate/gate.ts`, `config.example/settings.example.yaml`, `tests/chat.test.ts`, `tests/message.test.ts`.
+Also covers R3.12: a failed send refuses the action, and a later "yes" with that code changes nothing.
 Test: `pnpm vitest run tests/chat.test.ts tests/message.test.ts`.
 
 ### T6. Stop and start (R5.1-R5.7). Depends: T4, T5
@@ -388,7 +391,7 @@ Test: `pnpm vitest run tests/write.test.ts tests/guests.test.ts tests/boundary.t
 
 ### T9. Undo (R8.1-R8.6). Depends: T8
 Files: `src/gate/undo.ts`, `src/gate/write.ts`, `src/gate/gate.ts`, `tests/undo.test.ts`.
-Steps: default = newest record under 24 h not yet used; claim it synchronously at execution; undo creates no record. Involves others if the record or the current event does. Undo of cancel inserts a new ID from the snapshot.
+Steps: default = newest record under 24 h not yet used; claim it synchronously at execution; undo creates no record. Involves others if the record or the current event does. Undo of cancel inserts a new ID from the snapshot; the approval message and result say that guest responses, reminders and similar extras are not restored (R8.2). If `organizerIsUser` is not true, refuse `cannot_restore` before the policy is consulted: a fixed limit in code, like R7.8, which `policy.yaml` cannot loosen (R8.3). Test that a refused undo does not fall through to an older action.
 Test: `pnpm vitest run tests/undo.test.ts`.
 
 ### T10. Assistant operations and access limits (R2.2, R2.3, R2.6, R4.2, R6.4, R12.1). Depends: T8, T9
@@ -469,3 +472,5 @@ There are no tests, so none passed or failed before this change. Tools seen: nod
 | D4 | New technology and dependencies (3.0) | Accept; no database, no migration |
 | D5 | Q1 solo cancel | "ask". `undo_cancel.solo` was not part of the approval and stays "refuse" |
 | D6 | Spec problems 2 and 3 | Accept the stated handling |
+
+**Update 2026-12-26 (lead):** aligned with the REQ-2 spec. T5 also covers R3.12. T10 also covers R4.1 (no access to the relay) and R6.6 (refusal at start). T15 also covers the relay parts of R4.1 and R5.1. Section 9 items are resolved in `spec.md`. Known and accepted: a forwarded "stop" in the assistant chat may still stop Inky, because NanoClaw hides forwarding. That is the safe direction.
