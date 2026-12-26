@@ -21,8 +21,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
 | T9b | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T10 and T15 |
-| T10 | review | reviewer | 1 | Flood limits built, scope clean. Second review |
-| T9c | todo | backend-dev | 0 | `undo_cancel: solo: allow` in policy.yaml, approved in writing. After T10 is committed, before T11 |
+| T10 | blocked | user | 2 | Review 2 FAIL: one crafted 256 KB message takes about 0.4 s, so "stop" can wait up to 0.74 s. Waiting for the user's choice |
+| T9c | doing | backend-dev | 0 | `undo_cancel: solo: allow` in policy.yaml, approved in writing. Started while T10 waits; does not depend on it |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
 | T13 | todo | backend-dev | 0 | |
@@ -57,7 +57,7 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- Nothing. Q2 and Q5 were answered on 2026-12-26 (see the log).
+- T10 failed review twice: finish it with a cost limit per message (recommended), or accept the delay? Q2 and Q5 were answered on 2026-12-26 (see the log).
 
 ## D1: logo and visual style
 
@@ -133,3 +133,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T10 review 1 FAIL. Floods of `tools/list` or junk lines are parsed a whole chunk at a time and delayed "stop" by 1.2 to 9.9 s; two creates went out meanwhile. Fix: limit every line before parsing. Everything else passed, including 20 rounds of kill and restart.
 - 2026-12-26: User, in writing, on Q5 (act right away or always confirm, for adding, moving or undoing something only they attend) and Q2 (may Inky restore a cancelled event that only they attended): "1. it should act right away 2. yes". So Q5 = A: policy.yaml keeps `allow` for solo creates, moves and their undo. Q2 = yes: `undo_cancel.solo` changes from `refuse` to `allow`. This is the written approval CLAUDE.md asks for, for that one line only.
 - 2026-12-26: `architect` planned T9c and T16; diff read by the lead, and the claims on how NanoClaw loads instructions checked in its source at the pinned commit. T9c adds one safeguard: undoing a cancel whose record lists any guest always asks. T16 loads the instructions from the read-only `config` mount, because the group folder is writable by the assistant.
+- 2026-12-26: T10 review 2 FAIL. "Stop" usually takes 3 to 26 ms, but 15 connections sending a crafted 256 KB `initialize` delayed it by 655 to 740 ms (target 250). No change went out after "stop" took effect. Also minor: a client that closes its input early loses requests; some mutations survive; many large calendar replies at once can block for 3 s (T14). Work on T10 stopped for the user's choice, saved as WIP. T9c starts now: the order in the plan was only to keep files apart, and T10 is not being edited.
