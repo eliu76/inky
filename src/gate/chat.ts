@@ -40,6 +40,12 @@ export class ChatRoute {
   #afterStop = Number.NEGATIVE_INFINITY;
   /** When the last "start" was sent whose order against the last "stop" was in doubt. */
   #doubtedStart?: number;
+  /**
+   * Set when the gate comes up stopped, until a "start" gets through. The order of older messages
+   * is then unknown, so no date is enough by itself: only one later than a "start" already
+   * answered counts (R5.7).
+   */
+  #restarted: boolean;
   #strangersLoggedAt?: number;
   #strangersUnlogged = 0;
   /** By code: what each question is about, in gate words only. */
@@ -69,6 +75,7 @@ export class ChatRoute {
     // So that the user is remembered even if the file breaks before the first message.
     loadSettings(parts.settingsPath);
     this.#startedAt = parts.clock.now().getTime();
+    this.#restarted = parts.gate.stopped;
     parts.port.onMessage(async (message) => this.#receive(message));
   }
 
@@ -193,7 +200,9 @@ export class ChatRoute {
     // Telegram sends "/start" by itself when a bot is opened (R5.7).
     const command = /^[\s\p{P}]*[/／]/u.test(message.text);
     if (word === 'start' && !command) {
-      if (!current) return this.#note('chat_ignored', 'refuse', 'old');
+      // After such a restart the first is answered whatever its date. It starts nothing.
+      const first = this.#restarted && this.#doubtedStart === undefined;
+      if (!current && !first) return this.#note('chat_ignored', 'refuse', 'old');
       return this.#startIfNewer(message.sentAt);
     }
     if (!current) return this.#note('chat_ignored', 'refuse', 'old');
@@ -225,7 +234,7 @@ export class ChatRoute {
     this.#doubtedStart = undefined;
   }
 
-  /** Starts only if the "start" was sent after the last "stop" (R5.7). */
+  /** Starts only if the "start" is known to have been sent after the last "stop" (R5.7). */
   #startIfNewer(sentAt: number): void {
     if (sentAt < this.#beforeStop) {
       this.#note('chat_ignored', 'refuse', 'before_stop');
@@ -234,18 +243,19 @@ export class ChatRoute {
     }
     // One sent later than a doubtful one answers the request to send it again.
     const again = this.#doubtedStart !== undefined && sentAt > this.#doubtedStart;
-    if (sentAt >= this.#afterStop || again) return this.#start(this.#turnOn());
+    const newer = !this.#restarted && sentAt >= this.#afterStop;
+    if (newer || again) return this.#start(this.#turnOn());
     // The latest of them counts, so that none sent before it can pass by coming again. A date
     // the gate's clock cannot believe is not held against what follows.
     const latest = this.#clock.now().getTime() + CLOCK_DOUBT_MS;
     const known = Math.max(sentAt, this.#doubtedStart ?? sentAt);
-    this.#doubtedStart = known > latest ? sentAt : known;
-    this.#note('chat_ignored', 'refuse', 'maybe_before_stop');
-    this.#start(
-      this.say(
-        'Not started: that "start" may have been sent before the last "stop". Send "start" again.',
-      ),
-    );
+    // Nothing is later than NaN, so it is not kept: it would lock the user out.
+    if (!Number.isNaN(sentAt)) this.#doubtedStart = known > latest ? sentAt : known;
+    this.#note('chat_ignored', 'refuse', this.#restarted ? 'after_restart' : 'maybe_before_stop');
+    const why = this.#restarted
+      ? 'Inky was restarted while stopped, so it cannot tell whether that "start" is an old message.'
+      : 'that "start" may have been sent before the last "stop".';
+    this.#start(this.say(`Not started: ${why} Send "start" again.`));
   }
 
   /** The first gets an entry, later ones are counted, so that they cannot flood the log. */
@@ -283,6 +293,7 @@ export class ChatRoute {
 
   async #turnOn(): Promise<void> {
     const result = this.#gate.start();
+    if (result.outcome === 'started' || result.outcome === 'already_on') this.#restarted = false;
     let text: string;
     switch (result.outcome) {
       case 'started':
@@ -299,6 +310,11 @@ export class ChatRoute {
       case 'restart_needed':
         text =
           'Still stopped: the folder that holds the stop state is missing or was replaced. Restart Inky, then send "start".' +
+          (result.staysStopped ? '' : ' Warning: if Inky restarts, it might come back on.');
+        break;
+      case 'unreadable':
+        text =
+          'Still stopped: the stop state could not be read just now. Send "start" again in a moment. If this goes on, restart Inky.' +
           (result.staysStopped ? '' : ' Warning: if Inky restarts, it might come back on.');
         break;
       case 'not_saved':

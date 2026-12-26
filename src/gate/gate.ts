@@ -71,10 +71,10 @@ export type StopOutcome = {
 export type StartOutcome =
   | { outcome: 'started' | 'already_on' | 'log_unavailable' }
   /**
-   * `restart_needed`: the state folder has been missing or another one. `staysStopped` is false if
-   * a restart might not come up stopped.
+   * `restart_needed`: the state folder has been missing or another one. `unreadable`: it cannot be
+   * read just now. `staysStopped` is false if a restart might not come up stopped.
    */
-  | { outcome: 'not_saved' | 'restart_needed'; staysStopped: boolean };
+  | { outcome: 'not_saved' | 'restart_needed' | 'unreadable'; staysStopped: boolean };
 
 /** `what` is in gate words only: it is shown to the user. */
 export type DirectWrite = { actionId: string; what: string };
@@ -212,9 +212,12 @@ export class Gate {
     const actionId = randomUUID();
     const entry = { action: 'start', actionId } as const;
     // Before the log, which may be on the same disk: it is a restart that helps.
-    if (state.folderLost) {
-      this.#tryWrite({ ...entry, decision: 'refuse', rule: 'state_folder' });
-      return { outcome: 'restart_needed', staysStopped: !state.unsaved };
+    const folder = state.folder;
+    if (folder !== 'same') {
+      const lost = folder === 'lost';
+      const rule = lost ? 'state_folder' : 'state_unreadable';
+      this.#tryWrite({ ...entry, decision: 'refuse', rule });
+      return { outcome: lost ? 'restart_needed' : 'unreadable', staysStopped: !state.unsaved };
     }
     if (!this.#tryWrite({ ...entry, decision: 'start', rule: 'user' })) {
       return { outcome: 'log_unavailable' };

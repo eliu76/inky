@@ -2,7 +2,8 @@
 // either one is enough to be stopped, and only a saved and readable "not stopped" counts as
 // running (R5.6). Every method is synchronous, so a "stop" is in force before anything else runs.
 // The folder of stop.json is known by the random identifier in its file `id`. Once that is missing
-// or another, the gate is stopped until it is restarted.
+// or another, the gate is stopped until it is restarted. While it merely cannot be read, the gate
+// is stopped, and runs again if the same identifier is read and no "stop" arrived.
 
 import { randomUUID } from 'node:crypto';
 import {
@@ -48,7 +49,15 @@ function withFile<T>(path: string, flags: number, use: (fd: number) => T): T {
 /** Makes a rename or a removal in this folder last through a crash. */
 const syncFolder = (file: string) => withFile(dirname(file), O_RDONLY, fsyncSync);
 
-/** The text of a small ordinary file, or nothing. A link is not followed. */
+/** Errors that say the file is not there, or is not a file. Any other says nothing about it. */
+const NOT_THERE = new Set(['ENOENT', 'ENOTDIR', 'ELOOP', 'ENXIO']);
+
+const notThere = (error: unknown) => NOT_THERE.has((error as NodeJS.ErrnoException).code ?? '');
+
+/**
+ * The text of a small ordinary file, or nothing if there is none. A link is not followed. Throws if
+ * that cannot be found out.
+ */
 function readSmall(file: string): string | undefined {
   try {
     return withFile(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
@@ -56,8 +65,9 @@ function readSmall(file: string): string | undefined {
       if (!stats.isFile() || stats.size > MAX_BYTES) return undefined;
       return readFileSync(fd, 'utf8');
     });
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (notThere(error)) return undefined;
+    throw error;
   }
 }
 
@@ -72,11 +82,10 @@ function located(path: string): string {
 
 const idFile = (file: string) => join(dirname(file), 'id');
 
-/** The identifier of the folder of `file`. Throws unless there is a valid one. */
-function readId(file: string): string {
+/** The identifier of the folder of `file`, or nothing if it has no valid one. */
+function readId(file: string): string | undefined {
   const id = readSmall(idFile(file));
-  if (id === undefined || !ID.test(id)) throw new Error('no valid ID');
-  return id;
+  return id !== undefined && ID.test(id) ? id : undefined;
 }
 
 const record = (stopped: boolean, clock: Clock) =>
@@ -126,31 +135,36 @@ export class StopState {
   #unsaved = false;
   /** The identifier of the folder the state was read from. */
   #id: string;
-  /** Set for good once that folder was not found. */
+  /** Set for good once that folder was found to be missing or another. */
   #lost = false;
 
   /** Throws unless the folder of `path` has a valid `id`: the gate then does not start. */
   constructor(path: string, clock: Clock) {
     this.#path = path;
     this.#clock = clock;
+    let id: string | undefined;
     try {
-      this.#id = readId(located(path));
+      id = readId(located(path));
     } catch (error) {
       if (error instanceof RuntimeLocationError) throw error;
+    }
+    if (id === undefined) {
       throw new Error(
         `Inky cannot start: the folder for its stop state, or the ID file in it, is missing or cannot be read: ${dirname(path)}`,
       );
     }
+    this.#id = id;
     this.#stopped = !this.#savedAsRunning();
   }
 
   /**
-   * True once the folder has been missing or another one, also if it came back. Only a restart
-   * can accept a folder again.
+   * `lost` once the folder has been missing or another one, also if it came back: only a restart
+   * can accept a folder again. `unreadable` while it cannot be found out which it is.
    */
-  get folderLost(): boolean {
-    this.#atHome();
-    return this.#lost;
+  get folder(): 'same' | 'unreadable' | 'lost' {
+    const same = this.#atHome();
+    if (this.#lost) return 'lost';
+    return same ? 'same' : 'unreadable';
   }
 
   /** True while a "stop" is in force that a restart might not know of. */
@@ -160,7 +174,7 @@ export class StopState {
 
   get stopped(): boolean {
     // The folder first, so that its loss is noticed also while stopped.
-    return this.folderLost || this.#stopped || !this.#savedAsRunning();
+    return this.folder !== 'same' || this.#stopped || !this.#savedAsRunning();
   }
 
   /** Grows with every "stop", so that what began before one can tell, also after a "start". */
@@ -196,7 +210,7 @@ export class StopState {
    */
   start(): { started: true } | { started: false; staysStopped: boolean } {
     // Nothing is written into a folder that is not the one.
-    if (this.folderLost) return { started: false, staysStopped: !this.#unsaved };
+    if (this.folder !== 'same') return { started: false, staysStopped: !this.#unsaved };
     try {
       this.#replace(false);
     } catch {
@@ -210,14 +224,15 @@ export class StopState {
     return { started: true };
   }
 
-  /** Whether the folder has the right `id` now. */
+  /** Whether the folder is known to have the right `id` now. Notes if it is known not to. */
   #atHome(): boolean {
     try {
       if (readId(this.#file()) === this.#id) return true;
-    } catch {
-      // Missing or unreadable.
+      this.#lost = true;
+    } catch (error) {
+      // Any other failure says nothing about the folder, so it is not held against it.
+      if (error instanceof RuntimeLocationError || notThere(error)) this.#lost = true;
     }
-    this.#lost = true;
     return false;
   }
 
