@@ -19,7 +19,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | Personality (R13, proposed T16) | blocked | user | 0 | Drafted by `pm`, only additions to `spec.md`. Waiting for approval and for Q3 and Q4 |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
-| T9 | doing | backend-dev | 0 | Sent |
+| T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
+| T9b | doing | backend-dev | 0 | Undo after a failed save. Sent |
 | T10 | todo | backend-dev | 0 | |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
@@ -122,3 +123,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T8 built. Developer's choices, sent to review: the user's own address as a guest counts as others; `list_guests` works without a policy check and while stopped; after a re-ask the assistant learns of it with its next response in the same conversation, and a restart loses that notice. Known gap: a huge stored title, location or guest list can block the question for a move or cancel.
 - 2026-12-26: T8 review 1 FAIL. If the calendar in the settings changes while the gate runs, the question names the new one but the change goes to the old one. Fix: the connection states its calendar and a difference is refused. The reviewer accepted all four choices; the user will also be told when a question is too long to ask. Boundary gaps moved to T10, `If-Match` on real requests to T14.
 - 2026-12-26: T8 passed its second review. Accepted: if Telegram delivers the "question too long" notice but its confirmation is lost, the notice can repeat within 15 minutes. T9 started; undoing a cancellation of the user's own solo event stays refused until the user answers Q2.
+- 2026-12-26: T9 built. Known limit, sent to review: if a change's undo record cannot be saved (the user is told that it cannot be undone) and Inky then restarts, an undo without a name can take an older action for the latest.
+- 2026-12-26: T9 passed review. The reviewer reproduced the known limit with a full disk and a restart: an undo without a name removed an older solo event. Lead's decision: a change whose undo record cannot be saved is refused before it is sent (T9b, before T10).
