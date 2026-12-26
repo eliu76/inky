@@ -139,7 +139,10 @@ export function workingWindows(
   hours: WorkHours,
 ): { start: Date; end: Date }[] {
   const windows: { start: Date; end: Date }[] = [];
-  for (let date = from; date <= to; date = addDays(date, 1)) {
+  // Counted, not compared as text: the day after 9999-12-31 would sort before it.
+  const days = (dateMs(to) - dateMs(from)) / DAY_MS;
+  for (let day = 0; day <= days; day++) {
+    const date = day === 0 ? from : addDays(from, day);
     if (!hours.days.includes(weekdayOf(date))) continue;
     windows.push({
       start: atTime(date, hours.start, timeZone),

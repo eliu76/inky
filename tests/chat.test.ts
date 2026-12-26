@@ -89,6 +89,10 @@ const switched = () =>
     .map((entry) => entry.action)
     .filter((action) => action === 'stop' || action === 'start');
 const STARTED = 'Started. Inky can act again. Earlier approvals stay cancelled.';
+const OLD_START =
+  'That "start" was not taken: it looks older than Inky\'s last restart. If you have just sent it, the clock of the computer Inky runs on may be wrong.';
+const BAD_SETTINGS =
+  'That "start" was not taken: the settings file is invalid. Fix it, then send "start" again.';
 
 const proposal = (changed: object = {}): Proposal => ({
   action: 'create_event',
@@ -293,7 +297,33 @@ describe('an answer that names no one open question (R3.9)', () => {
     await route.idle();
     expect(changes).toEqual([]);
     expect(switched()).toEqual([]);
-    expect(chat.sent).toHaveLength(1);
+    // Only the two that say "start" are answered, after the question itself.
+    expect(chat.sent.slice(1)).toEqual([OLD_START, OLD_START]);
+  });
+});
+
+describe('a "start" that is not accepted gets a reply (T6 review)', () => {
+  test('one older than the gate names the clock, also while stopped', async () => {
+    await say('stop');
+    await chat.receive({ text: 'start', sentAt: clock.now().getTime() - 1 });
+    await route.idle();
+    expect(gate.stopped).toBe(true);
+    expect(chat.sent.at(-1)).toBe(`${OLD_START} Inky is still stopped.`);
+    expect(reasons().at(-1)).toBe('chat_ignored:refuse:old');
+  });
+
+  test.each(['/start', 'yes 123456', 'hello'])('an old "%s" stays unanswered', async (text) => {
+    await chat.receive({ text, sentAt: clock.now().getTime() - 1 });
+    await route.idle();
+    expect(chat.sent).toEqual([]);
+  });
+
+  test('one while the settings are invalid says so', async () => {
+    loadSettings(settingsPath);
+    writeFileSync(settingsPath, 'x: 1');
+    await say('start');
+    expect(chat.sent).toEqual([BAD_SETTINGS]);
+    expect(switched()).toEqual([]);
   });
 });
 
@@ -590,10 +620,13 @@ describe('settings (plan 3.8)', () => {
     // "stop" alone still works, for the last valid user (lead, T6).
     expect(switched()).toEqual(['stop', 'stop']);
     expect(gate.stopped).toBe(true);
-    // The question and the two replies to "stop": nothing else was answered.
+    // After the question, only "stop" and "start" were answered, "start" with why it was not taken.
+    const notTaken = `${BAD_SETTINGS} Inky is still stopped.`;
     expect(chat.sent.slice(1)).toEqual([
       expect.stringMatching(/^Stopped\. /),
+      notTaken,
       expect.stringMatching(/^Stopped\. /),
+      notTaken,
     ]);
 
     writeFileSync(settingsPath, example.replaceAll('1000001', '5'));

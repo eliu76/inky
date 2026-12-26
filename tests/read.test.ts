@@ -1,0 +1,419 @@
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { FakeCalendar } from '../fakes/calendar.ts';
+import { FakeClock } from '../fakes/clock.ts';
+import { CalendarError, type CalEvent } from '../src/calendar/types.ts';
+import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { Gate } from '../src/gate/gate.ts';
+import { ActionLog, type LogEntry } from '../src/gate/log.ts';
+import { MAX_PAGES } from '../src/gate/read.ts';
+import { StopState } from '../src/gate/stop.ts';
+import type { EventView, GateResponse } from '../src/types.ts';
+
+const example = readFileSync(
+  new URL('../config.example/settings.example.yaml', import.meta.url),
+  'utf8',
+).replace('provider: none', 'provider: google');
+const shipped = readFileSync(new URL('../policy.yaml', import.meta.url), 'utf8');
+const ctx = { conversation: 'conversation-1' };
+const DAY = { from: '2026-03-09T00:00:00-07:00', to: '2026-03-10T00:00:00-07:00' };
+const FIND = { durationMinutes: 30, range: { type: 'next_week' } };
+const OPERATIONS: [string, object, string][] = [
+  ['list_events', DAY, 'read_calendar'],
+  ['find_free_time', FIND, 'find_free_time'],
+];
+const SECRET = 'SECRET-outside-text';
+
+let folder: string;
+let policyPath: string;
+let settingsPath: string;
+let clock: FakeClock;
+let calendar: FakeCalendar;
+let guard: CalendarGuard;
+let gate: Gate;
+let logFails: (entry: LogEntry) => boolean;
+let log: { write(entry: LogEntry): void };
+
+beforeEach(() => {
+  folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-read-')));
+  policyPath = join(folder, 'policy.yaml');
+  settingsPath = join(folder, 'settings.yaml');
+  writeFileSync(policyPath, shipped);
+  writeFileSync(settingsPath, example);
+  writeFileSync(join(folder, 'id'), '11111111-1111-4111-8111-111111111111\n');
+  const stopPath = join(folder, 'stop.json');
+  writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
+  clock = new FakeClock();
+  const real = new ActionLog(join(folder, 'actions.jsonl'), clock);
+  logFails = () => false;
+  log = {
+    write(entry) {
+      if (logFails(entry)) throw new Error('disk full');
+      real.write(entry);
+    },
+  };
+  guard = new CalendarGuard(new StopState(stopPath, clock));
+  calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest });
+  gate = build();
+});
+
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+function build(parts: Partial<ConstructorParameters<typeof Gate>[0]> = {}): Gate {
+  return new Gate({
+    clock,
+    log,
+    guard,
+    calendar,
+    config: { policyPath, settingsPath },
+    execute: () => Promise.reject(new Error('a read runs no approved action')),
+    ...parts,
+  });
+}
+
+const entries = (): (LogEntry & { time: string })[] =>
+  readFileSync(join(folder, 'actions.jsonl'), 'utf8')
+    .split('\n')
+    .slice(0, -1)
+    .map((line) => JSON.parse(line));
+const logged = () => entries().map((e) => `${e.action}:${e.decision}:${e.rule}:${e.result ?? ''}`);
+const list = (args: object = DAY) => gate.handle('list_events', args, ctx);
+
+function events(response: GateResponse): EventView[] {
+  if (response.status !== 'ok') throw new Error(JSON.stringify(response));
+  return response.result.events as EventView[];
+}
+
+const seed = (id: string, hour: number, extra: Partial<CalEvent> = {}) =>
+  calendar.seed({
+    id,
+    start: { dateTime: `2026-03-09T${String(hour).padStart(2, '0')}:00:00-07:00` },
+    end: { dateTime: `2026-03-09T${String(hour).padStart(2, '0')}:30:00-07:00` },
+    ...extra,
+  });
+
+describe('a permitted read (R1.1, R6.1, R6.2)', () => {
+  test.each(OPERATIONS)('%s is allowed, logged and linked', async (name, args, action) => {
+    const response = await gate.handle(name, args, ctx);
+    expect(response.status).toBe('ok');
+    expect(calendar.requests.map((r) => r.method)).toEqual(['listEvents']);
+    expect(logged()).toEqual([`${action}:allow:${action}:`, `${action}:result:ok:ok`]);
+    for (const entry of entries()) {
+      expect(entry).toMatchObject({
+        actionId: response.actionId,
+        conversation: 'conversation-1',
+        time: '2026-03-02T18:00:00.000Z',
+      });
+    }
+  });
+
+  test('the decision is on disk before anything is read', async () => {
+    let before: string[] = [];
+    calendar.beforeRequest = () => {
+      before = logged();
+      guard.beforeRequest();
+    };
+    await list();
+    expect(before).toEqual(['read_calendar:allow:read_calendar:']);
+  });
+});
+
+describe('listing events', () => {
+  test('gives each event as a view, by time', async () => {
+    seed('later', 14);
+    seed('gone', 12, { status: 'cancelled' });
+    seed('sync', 10, {
+      summary: 'Sync',
+      description: 'Agenda',
+      location: 'Room 1',
+      recurringEventId: 'series',
+      organizer: { email: 'lee@example.com' },
+      attendees: [
+        { email: 'owner@example.com', self: true, responseStatus: 'accepted' },
+        { email: 'lee@example.com', displayName: 'Lee' },
+      ],
+    });
+    calendar.seed({ id: 'offsite', start: { date: '2026-03-09' }, end: { date: '2026-03-10' } });
+    const found = events(await list());
+    expect(found.map((e) => e.eventId)).toEqual(['offsite', 'sync', 'later']);
+    expect(found[0]).toMatchObject({ allDay: true, start: '2026-03-09', end: '2026-03-10' });
+    expect(found[1]).toEqual({
+      eventId: 'sync',
+      start: '2026-03-09T10:00:00-07:00',
+      end: '2026-03-09T10:30:00-07:00',
+      allDay: false,
+      busy: true,
+      solo: false,
+      recurring: true,
+      guestAddresses: ['lee@example.com'],
+      untrusted: { title: 'Sync', description: 'Agenda', location: 'Room 1', guestNames: ['Lee'] },
+    });
+    expect(found[2]).toMatchObject({ solo: true, recurring: false, guestAddresses: [] });
+  });
+
+  test.each<[string, Partial<CalEvent>]>([
+    ['another organizer', { organizer: { email: 'lee@example.com' } }],
+    ['no organizer', { organizer: undefined }],
+    ['guests left out', { attendeesOmitted: true }],
+    ['a room', { attendees: [{ email: 'room@example.com', resource: true }] }],
+  ])('%s is not solo (R1.5)', async (_, extra) => {
+    seed('a', 10, extra);
+    expect(events(await list())[0].solo).toBe(false);
+  });
+
+  test('calendar text is only under "untrusted" (R4.5)', async () => {
+    calendar.seed({
+      id: `bad id ${SECRET}`,
+      start: { dateTime: SECRET },
+      end: { dateTime: SECRET },
+      summary: `${SECRET}-title`,
+      description: SECRET,
+      location: SECRET,
+      eventType: SECRET,
+      recurringEventId: SECRET,
+      attendees: [{ email: `${SECRET} not an address`, displayName: SECRET }],
+    });
+    // The fake compares times to choose events, so this one is handed over as it is.
+    const listEvents = async () => ({ events: calendar.events() });
+    gate = build({ calendar: Object.assign(Object.create(calendar), { listEvents }) });
+    const response = await list();
+    const outside = events(response).map(({ untrusted, ...own }) => own);
+    expect(JSON.stringify([{ ...response, result: outside }])).not.toContain(SECRET);
+    expect(events(response)[0]).toMatchObject({ eventId: '', start: '', end: '', busy: true });
+    expect(events(response)[0].untrusted.guestNames).toEqual([SECRET, `${SECRET} not an address`]);
+    expect(readFileSync(join(folder, 'actions.jsonl'), 'utf8')).not.toContain(SECRET);
+  });
+
+  test('reads every page', async () => {
+    calendar.pageSize = 2;
+    for (let hour = 9; hour < 16; hour++) seed(`e${hour}`, hour);
+    expect(events(await list())).toHaveLength(7);
+    expect(calendar.requests).toHaveLength(4);
+  });
+
+  test.each(OPERATIONS)('%s fails rather than show part of a calendar', async (name, args) => {
+    calendar.pageSize = 1;
+    for (let n = 0; n <= MAX_PAGES; n++) {
+      calendar.seed({
+        id: `e${n}`,
+        start: { dateTime: '2026-03-09T10:00:00-07:00' },
+        end: { dateTime: '2026-03-09T10:30:00-07:00' },
+      });
+    }
+    const response = await gate.handle(name, args, ctx);
+    expect(response).toMatchObject({ status: 'failed', reason: 'internal_error' });
+    expect(response).not.toHaveProperty('result');
+    expect(calendar.requests).toHaveLength(MAX_PAGES);
+    expect(entries().at(-1)).toMatchObject({ decision: 'result', result: 'too_many_events' });
+  });
+});
+
+describe('what refuses (R1.2, R1.4, R2.4, R1.7)', () => {
+  const refused = async (
+    reason: string,
+    rule: string,
+    name = 'list_events',
+    args: unknown = DAY,
+  ) => {
+    const response = await gate.handle(name, args, ctx);
+    expect(response).toMatchObject({ status: 'refused', reason });
+    expect(calendar.requests).toEqual([]);
+    expect(entries().at(-1)).toMatchObject({ decision: 'refuse', rule });
+    return response;
+  };
+
+  test.each(['List_Events', 'list_event', 'read_calendar', 'approve', 'constructor'])(
+    'the unknown operation "%s"',
+    async (name) => {
+      await refused('unknown_action', 'unknown_action', name);
+      expect(entries().at(-1)!.action).toBe(name);
+    },
+  );
+
+  test('a name that is not a plain word is not repeated in the log', async () => {
+    await refused('unknown_action', 'unknown_action', `list events ${SECRET}`);
+    expect(entries().at(-1)!.action).toBe('unknown');
+  });
+
+  test('an extra field', async () => {
+    await refused('invalid_request', 'invalid_request', 'list_events', { ...DAY, approved: true });
+  });
+
+  test.each([
+    ['get_policy', {}],
+    ['list_guests', {}],
+    ['cancel_event', { eventId: 'abc' }],
+    ['undo', {}],
+  ])('%s, which is not built yet', async (name, args) => {
+    const response = await refused('unknown_action', 'not_built', name, args);
+    expect(response).toMatchObject({ message: expect.stringContaining('cannot do this yet') });
+  });
+
+  test.each([
+    ['missing', () => rmSync(policyPath), 'unreadable'],
+    ['broken', () => writeFileSync(policyPath, 'actions: ['), 'yaml_error'],
+    ['duplicated', () => writeFileSync(policyPath, `${shipped}  buy: allow\n`), 'yaml_error'],
+  ])('a policy that is %s while running', async (_, breaks, why) => {
+    expect((await list()).status).toBe('ok');
+    calendar.requests.length = 0;
+    breaks();
+    for (const [name, args] of OPERATIONS) {
+      await refused('policy_invalid', `policy_invalid:${why}`, name, args);
+    }
+    writeFileSync(policyPath, shipped);
+    expect((await list()).status).toBe('ok');
+  });
+
+  test.each(['refuse', 'ask'])('a policy that says "%s" for a read', async (value) => {
+    writeFileSync(policyPath, `version: 1\nactions:\n  read_calendar: ${value}\n`);
+    await refused('policy', 'read_calendar');
+  });
+
+  test('a policy that does not list the action', async () => {
+    writeFileSync(policyPath, 'version: 1\nactions: {}\n');
+    await refused('policy', 'not_listed');
+  });
+
+  test('settings that became invalid', async () => {
+    writeFileSync(settingsPath, 'x: 1');
+    await refused('internal_error', 'settings_invalid:bad_structure');
+  });
+
+  test('a gate given no policy', async () => {
+    gate = build({ config: undefined });
+    await refused('internal_error', 'not_set_up');
+  });
+
+  test('"stop", and "start" again', async () => {
+    gate.stop('user');
+    for (const [name, args] of OPERATIONS) await refused('stopped', 'stopped', name, args);
+    gate.start();
+    expect((await list()).status).toBe('ok');
+  });
+
+  test.each(OPERATIONS)('an internal error before %s reads', async (name, args) => {
+    clock.now = () => {
+      throw new Error(SECRET);
+    };
+    // The log needs the clock too, so it is given its own.
+    log = { write: () => {} };
+    gate = build({ config: { policyPath: 1 as never, settingsPath: 1 as never } });
+    const response = await gate.handle(name, args, ctx);
+    expect(response.status).toBe('refused');
+    expect(JSON.stringify(response)).not.toContain(SECRET);
+    expect(calendar.requests).toEqual([]);
+  });
+
+  test('a context that throws', async () => {
+    const context = {
+      get conversation(): string {
+        throw new Error(SECRET);
+      },
+    };
+    const response = await gate.handle('list_events', DAY, context);
+    expect(response).toMatchObject({ status: 'refused', reason: 'internal_error' });
+    expect(logged()).toEqual(['list_events:refuse:internal_error:']);
+  });
+
+  test('an internal error while reading is refused and logged, without its text', async () => {
+    calendar.beforeRequest = () => {
+      throw new Error(SECRET);
+    };
+    const response = await list();
+    expect(response).toMatchObject({ status: 'refused', reason: 'internal_error' });
+    expect(JSON.stringify(response)).not.toContain(SECRET);
+    expect(logged().at(-1)).toBe('read_calendar:result:refused:internal_error');
+    expect(readFileSync(join(folder, 'actions.jsonl'), 'utf8')).not.toContain(SECRET);
+  });
+
+  test.each(OPERATIONS)(
+    '%s reads nothing without its decision entry (R6.3)',
+    async (name, args) => {
+      logFails = (entry) => entry.decision === 'allow';
+      expect(await gate.handle(name, args, ctx)).toMatchObject({
+        status: 'refused',
+        reason: 'log_unavailable',
+      });
+      expect(calendar.requests).toEqual([]);
+    },
+  );
+
+  test('a result that cannot be logged is still given, and says so', async () => {
+    logFails = (entry) => entry.decision === 'result';
+    expect(await list()).toMatchObject({
+      status: 'ok',
+      note: 'The result could not be written to the log.',
+    });
+  });
+});
+
+describe('the calendar fails (R7.10)', () => {
+  test.each<[string, () => void, string, string]>([
+    ['offline', () => (calendar.offline = true), 'unreachable', 'could not be reached'],
+    ['expired', () => (calendar.authExpired = true), 'auth_expired', 'has expired'],
+  ])('%s gives a plain message', async (_, breaks, reason, words) => {
+    breaks();
+    for (const [name, args] of OPERATIONS) {
+      const response = await gate.handle(name, args, ctx);
+      expect(response).toMatchObject({ status: 'failed', reason });
+      expect((response as { message: string }).message).toContain(words);
+      expect(response).not.toHaveProperty('result');
+      expect(entries().at(-1)).toMatchObject({ decision: 'result', result: reason });
+    }
+  });
+
+  test.each([
+    ['unknown_result', 'unreachable'],
+    ['not_found', 'not_found'],
+  ] as const)('%s is reported as %s, without its text', async (kind, reason) => {
+    calendar.beforeRequest = () => {
+      throw new CalendarError(kind, SECRET);
+    };
+    const response = await list();
+    expect(response).toMatchObject({ status: 'failed', reason });
+    expect(JSON.stringify(response)).not.toContain(SECRET);
+  });
+
+  test.each([
+    ['no provider', () => writeFileSync(settingsPath, example.replace('google', 'none')), {}],
+    ['no connection', () => {}, { calendar: undefined }],
+  ])('with %s nothing is connected', async (_, breaks, parts) => {
+    breaks();
+    gate = build(parts);
+    expect(await list()).toMatchObject({ status: 'failed', reason: 'not_connected' });
+    expect(calendar.requests).toEqual([]);
+  });
+});
+
+describe('"stop" while reading (R5.4)', () => {
+  test.each(['', 'and "start" '])('between two pages %sends the read', async (restart) => {
+    calendar.pageSize = 1;
+    seed('a', 10);
+    seed('b', 11);
+    seed('c', 12);
+    const hold = calendar.holdReply('listEvents');
+    const reading = list();
+    await hold.received;
+    gate.stop('user');
+    if (restart) gate.start();
+    hold.release();
+    const response = await reading;
+    expect(response).toMatchObject({ status: 'failed', reason: 'stopped' });
+    expect(response).not.toHaveProperty('result');
+    expect(calendar.requests).toHaveLength(1);
+    expect(entries().at(-1)).toMatchObject({ decision: 'result', result: 'stopped' });
+  });
+
+  test.each(OPERATIONS)('during the last page, %s gives nothing', async (name, args) => {
+    const hold = calendar.holdReply('listEvents');
+    const reading = gate.handle(name, args, ctx);
+    await hold.received;
+    gate.stop('user');
+    hold.release();
+    const response = await reading;
+    expect(response).toMatchObject({ status: 'failed', reason: 'stopped' });
+    expect(response).not.toHaveProperty('result');
+  });
+});

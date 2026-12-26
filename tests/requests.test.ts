@@ -122,6 +122,22 @@ describe('times and dates', () => {
     rejects('list_events', { from, to: '2027-02-01T00:00:01Z' });
   });
 
+  test('caps the length of a time', () => {
+    const long = (digits: number) => `2027-01-04T11:00:00.${'0'.repeat(digits)}-08:00`;
+    accepts('move_event', { eventId: 'a', start, end: long(14) });
+    for (const bad of [long(15), long(1_000_000)]) {
+      rejects('move_event', { eventId: 'a', start, end: bad });
+      rejects('create_event', { ...create, end: bad });
+      rejects('list_events', { from: start, to: bad });
+    }
+  });
+
+  test('searches at most 31 days, both ends counted', () => {
+    accepts('find_free_time', dates('2027-01-01', '2027-01-31'));
+    rejects('find_free_time', dates('2027-01-01', '2027-02-01'));
+    rejects('find_free_time', dates('0001-01-01', '9999-12-31'));
+  });
+
   test('checks a range of dates', () => {
     accepts('find_free_time', dates('2027-01-04', '2027-01-04'));
     rejects('find_free_time', dates('2027-01-05', '2027-01-04'));
@@ -202,7 +218,13 @@ describe('guest strings', () => {
     'Sam\u202E',
     'Sam\u2028',
     'x'.repeat(255),
+    'Sam\u2029Rivera', // a paragraph separator, \p{Zp}
+    `sam@${'a'.repeat(64)}.example.com`,
   ])('refuses %j', (guest) => rejects('create_event', { ...create, guests: [guest] }));
+
+  test('accepts a domain label of 63 characters', () => {
+    accepts('create_event', { ...create, guests: [`sam@${'a'.repeat(63)}.example.com`] });
+  });
 });
 
 describe('identifiers', () => {

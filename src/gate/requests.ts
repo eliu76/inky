@@ -5,6 +5,10 @@ import { z } from 'zod';
 import { isDate, parseRfc3339 } from '../time.ts';
 
 const MAX_LIST_MS = 31 * 86_400_000;
+/** Longer than any real RFC 3339 time, so that a huge fraction is never parsed. */
+const MAX_TIME_LENGTH = 40;
+/** Of a range of dates, both ends counted, so that a huge one cannot stall the gate. */
+const MAX_DATES = 31;
 
 // Control, format (direction-changing) and line or paragraph separator characters.
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
@@ -14,7 +18,10 @@ const ADDRESS = new RegExp(`^(?=[^@]{1,64}@)${ATOM}(?:\\.${ATOM})*@${LABEL}(?:\\
 
 // Event and action identifiers. No dots or slashes, so one can never change a request's path.
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/);
-const time = z.string().refine((value) => parseRfc3339(value) !== null);
+const time = z
+  .string()
+  .max(MAX_TIME_LENGTH)
+  .refine((value) => parseRfc3339(value) !== null);
 const date = z.string().refine(isDate);
 
 /** With an `@`, a plain ASCII address; otherwise a name to look up in the owner's list. */
@@ -40,9 +47,10 @@ export const schemas = {
     durationMinutes: z.int().min(5).max(480),
     range: z.discriminatedUnion('type', [
       z.strictObject({ type: z.literal('next_week') }),
-      z
-        .strictObject({ type: z.literal('dates'), from: date, to: date })
-        .refine(({ from, to }) => from <= to),
+      z.strictObject({ type: z.literal('dates'), from: date, to: date }).refine(({ from, to }) => {
+        const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+        return days >= 1 && days <= MAX_DATES;
+      }),
     ]),
   }),
   create_event: z

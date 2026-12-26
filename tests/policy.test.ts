@@ -106,6 +106,7 @@ describe('an invalid policy gives no rules (R2.4)', () => {
     ['map with an extra key', withActions('  buy: {solo: ask, others: ask, x: ask}'), 'bad_rule'],
     ['map with a wrong key', withActions('  buy: {solo: ask, other: ask}'), 'bad_rule'],
     ['map with an unknown value', withActions('  buy: {solo: ask, others: yes}'), 'bad_rule'],
+    ['unknown value under solo', withActions('  buy: {solo: yes, others: ask}'), 'bad_rule'],
     ['one bad line among good ones', `${shipped}  extra: sometimes\n`, 'bad_rule'],
   ])('%s', (_, text, reason) => {
     const path = join(dir, 'invalid.yaml');

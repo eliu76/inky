@@ -1,12 +1,19 @@
-// The gate. So far: asking for approval, delivering the question and running an approved action
-// (R3), "stop" and "start" (R5), with their log entries (R6). The action itself is injected.
+// The gate. So far: the operations that read (R7), asking for approval, delivering the question and
+// running an approved action (R3), "stop" and "start" (R5), with their log entries (R6). The
+// approved action itself is injected.
 
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { CalendarError, type CalendarConnection } from '../calendar/types.ts';
 import type { Clock, Failure, GateResponse, Refusal } from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
 import { CalendarGuard, StoppedError, type Operation } from './calendar-guard.ts';
+import { decide } from './decide.ts';
 import type { ActionLog, LogEntry } from './log.ts';
+import { loadPolicy } from './policy.ts';
+import { read, TooManyEvents, type ReadRequest, type Reading } from './read.ts';
+import { parseRequest } from './requests.ts';
+import { loadSettings, type Settings } from './settings.ts';
 
 export type Approved = Readonly<{
   actionId: string;
@@ -143,6 +150,29 @@ const prepared = z.discriminatedUnion('kind', [
 
 type Done = { outcome: 'ran' | 'not_sent'; response: GateResponse };
 
+/** The owner's two files. They are read again for every request. */
+export type ConfigPaths = { policyPath: string; settingsPath: string };
+
+// What the gate says. No text of an error or of the calendar is ever part of these.
+const NOT_DONE = 'Nothing was read or changed.';
+const REFUSALS = {
+  unknown_action: `Inky has no such operation. ${NOT_DONE}`,
+  invalid_request: `The request is not valid. ${NOT_DONE}`,
+  not_built: `Inky cannot do this yet. ${NOT_DONE}`,
+  policy: `The policy does not allow this. ${NOT_DONE}`,
+  policy_invalid: `The policy file is missing or invalid, so everything is refused. ${NOT_DONE}`,
+  settings_invalid: `The settings file is missing or invalid, so everything is refused. ${NOT_DONE}`,
+  stopped: `Inky is stopped. ${NOT_DONE}`,
+  log_unavailable: `The action log cannot be written, so this is refused. ${NOT_DONE}`,
+  internal_error: 'Something went wrong inside Inky, so this is refused. Nothing was changed.',
+};
+const NOT_READ: Partial<Record<Failure, string>> = {
+  unreachable: 'Your calendar could not be reached. Try again later.',
+  auth_expired: 'Access to your calendar has expired. It has to be connected again.',
+  not_found: 'The calendar was not found. Check the settings.',
+  not_connected: 'No calendar is connected.',
+};
+
 export class Gate {
   #approvals: Approvals;
   #log: Pick<ActionLog, 'write'>;
@@ -153,12 +183,19 @@ export class Gate {
   /** Writes without approval that are being sent now. */
   #direct = new Set<DirectWrite>();
   #lateResult?: (what: string, response: GateResponse) => void;
+  #clock: Clock;
+  #config?: ConfigPaths;
+  #calendar?: CalendarConnection;
 
   constructor(parts: {
     clock: Clock;
     log: Pick<ActionLog, 'write'>;
     execute: Executor;
     guard: CalendarGuard;
+    /** Without these, `handle` refuses everything. */
+    config?: ConfigPaths;
+    /** Its `beforeRequest` must be the guard's. */
+    calendar?: CalendarConnection;
   }) {
     // The guard carries "stop": there is no gate without it.
     if (!(parts.guard instanceof CalendarGuard)) throw new Error('a gate needs a calendar guard');
@@ -166,10 +203,131 @@ export class Gate {
     this.#log = parts.log;
     this.#execute = parts.execute;
     this.#guard = parts.guard;
+    this.#clock = parts.clock;
+    this.#config = parts.config;
+    this.#calendar = parts.calendar;
+  }
+
+  /**
+   * The one way in for the assistant (plan section 3.2): name, schema, policy and settings, "stop",
+   * stored event, decision, log, action. It never throws.
+   */
+  async handle(name: string, args: unknown, ctx: { conversation: string }): Promise<GateResponse> {
+    const actionId = randomUUID();
+    const entry = { action: 'unknown', actionId, conversation: undefined as string | undefined };
+    const refuse = (
+      reason: Refusal,
+      rule: string = reason,
+      message: string = REFUSALS[reason as keyof typeof REFUSALS],
+    ): GateResponse => {
+      // Refused either way, so a log that cannot be written changes nothing here.
+      this.#tryWrite({ ...entry, decision: 'refuse', rule });
+      return { status: 'refused', actionId, reason, message };
+    };
+    try {
+      // A name that is not a plain word is not repeated in the log.
+      if (typeof name === 'string' && /^\w{1,64}$/.test(name)) entry.action = name;
+
+      entry.conversation = ctx.conversation;
+      const parsed = parseRequest(name, args);
+      if (!parsed.ok) return refuse(parsed.reason);
+      const { request } = parsed;
+      if (request.name === 'list_events') entry.action = 'read_calendar';
+
+      if (!this.#config) return refuse('internal_error', 'not_set_up');
+      const policy = loadPolicy(this.#config.policyPath);
+      if (!policy.ok) return refuse('policy_invalid', `policy_invalid:${policy.reason}`);
+      const loaded = loadSettings(this.#config.settingsPath);
+      if (!loaded.ok) {
+        const rule = `settings_invalid:${loaded.reason}`;
+        return refuse('internal_error', rule, REFUSALS.settings_invalid);
+      }
+
+      if (this.stopped) {
+        this.invalidateAll('stopped');
+        return refuse('stopped');
+      }
+
+      // Writes, undo and the two local reads come with later tasks.
+      if (request.name !== 'list_events' && request.name !== 'find_free_time') {
+        return refuse('unknown_action', 'not_built', REFUSALS.not_built);
+      }
+
+      const action = request.name === 'list_events' ? 'read_calendar' : 'find_free_time';
+      const decision = decide(policy.policy, action, 'none');
+      // A read has nothing to show the user, so "ask" cannot be met and refuses too.
+      if (decision.verdict !== 'allow') return refuse('policy', decision.rule);
+      if (!this.#tryWrite({ ...entry, decision: 'allow', rule: decision.rule })) {
+        return {
+          status: 'refused',
+          actionId,
+          reason: 'log_unavailable',
+          message: REFUSALS.log_unavailable,
+        };
+      }
+
+      const { response, why } = await this.#read(request, loaded.settings, actionId);
+      const result = why ?? ('reason' in response ? response.reason : response.status);
+      const logged = this.#tryWrite({
+        ...entry,
+        decision: 'result',
+        rule: response.status,
+        result,
+      });
+      if (logged || response.status !== 'ok') return response;
+      const warning = 'The result could not be written to the log.';
+      return { ...response, note: response.note ? `${response.note} ${warning}` : warning };
+    } catch {
+      return refuse('internal_error');
+    }
   }
 
   get stopped(): boolean {
     return this.#guard.state.stopped;
+  }
+
+  /** `why` is a more exact word for the log than the response has. */
+  async #read(
+    request: ReadRequest,
+    settings: Settings,
+    actionId: string,
+  ): Promise<{ response: GateResponse; why?: string }> {
+    const failed = (reason: Failure, message: string, why?: string) => ({
+      response: { status: 'failed' as const, actionId, reason, message },
+      why,
+    });
+    const calendar = this.#calendar;
+    if (settings.calendar.provider === 'none' || !calendar) {
+      return failed('not_connected', NOT_READ.not_connected!);
+    }
+    // Begun before the first `await`, so that any later "stop" ends it (R5.4).
+    const operation = this.#guard.operation();
+    let reading: Reading;
+    try {
+      reading = await read(request, { calendar, operation }, settings, this.#clock.now());
+      operation.assertLive();
+    } catch (error) {
+      // Errors are not repeated: they may hold calendar text or credentials.
+      if (!operation.live || error instanceof StoppedError) {
+        return failed('stopped', '"stop" ended this read. Nothing was changed.');
+      }
+      if (error instanceof TooManyEvents) {
+        const message =
+          'There are too many events in that range to read them all, so none are shown. Ask for a shorter range.';
+        return failed('internal_error', message, 'too_many_events');
+      }
+      if (error instanceof CalendarError) {
+        // A read with no reply changed nothing: to the user the calendar was not reached.
+        const kind = error.kind === 'unknown_result' ? 'unreachable' : error.kind;
+        const message = NOT_READ[kind];
+        if (message) return failed(kind, message);
+      }
+      const reason = 'internal_error';
+      return {
+        response: { status: 'refused', actionId, reason, message: REFUSALS.internal_error },
+      };
+    }
+    return { response: { status: 'ok', actionId, ...reading } };
   }
 
   /**

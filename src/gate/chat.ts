@@ -27,6 +27,11 @@ const STOP_EDGES = /^[\s\p{P}\p{S}\uFE0F]+|[\s\p{P}\p{S}\uFE0F]+$/gu;
  */
 export const CLOCK_DOUBT_MS = 5 * 60_000;
 
+// Why a "start" was not taken.
+const OLD_START =
+  "it looks older than Inky's last restart. If you have just sent it, the clock of the computer Inky runs on may be wrong.";
+const BAD_SETTINGS = 'the settings file is invalid. Fix it, then send "start" again.';
+
 export class ChatRoute {
   #gate: Gate;
   #port: ChatPort;
@@ -185,6 +190,7 @@ export class ChatRoute {
     if (ignored) {
       const stranger = !user || ignored === 'other_sender' || ignored === 'other_chat';
       if (stranger) return this.#ignoreStranger(ignored);
+      // Not typed by the user in this chat (R4.4), so it is no "start" and gets no reply.
       return this.#note('chat_ignored', 'refuse', ignored);
     }
 
@@ -193,16 +199,21 @@ export class ChatRoute {
       return this.#start(this.#turnOff('user'));
     }
     // Without valid settings "stop" is all that is taken.
-    if (!loaded.ok) return this.#note('chat_ignored', 'refuse', 'settings_invalid');
+    if (!loaded.ok) {
+      this.#note('chat_ignored', 'refuse', 'settings_invalid');
+      if (isStart(message.text)) this.#refuseStart(BAD_SETTINGS);
+      return;
+    }
     const word = message.text.replace(EDGES, '').toLowerCase();
     // Answers and "start" from before this process began are stale. NaN is stale too.
     const current = message.sentAt >= this.#startedAt;
-    // Telegram sends "/start" by itself when a bot is opened (R5.7).
-    const command = /^[\s\p{P}]*[/／]/u.test(message.text);
-    if (word === 'start' && !command) {
+    if (isStart(message.text)) {
       // After such a restart the first is answered whatever its date. It starts nothing.
       const first = this.#restarted && this.#doubtedStart === undefined;
-      if (!current && !first) return this.#note('chat_ignored', 'refuse', 'old');
+      if (!current && !first) {
+        this.#note('chat_ignored', 'refuse', 'old');
+        return this.#refuseStart(OLD_START);
+      }
       return this.#startIfNewer(message.sentAt);
     }
     if (!current) return this.#note('chat_ignored', 'refuse', 'old');
@@ -232,6 +243,12 @@ export class ChatRoute {
     }
     this.#afterStop = Math.max(this.#afterStop, after);
     this.#doubtedStart = undefined;
+  }
+
+  /** A "start" the user typed is answered also when it is not accepted. */
+  #refuseStart(why: string): void {
+    const still = this.#gate.stopped ? ' Inky is still stopped.' : '';
+    this.#start(this.say(`That "start" was not taken: ${why}${still}`));
   }
 
   /** Starts only if the "start" is known to have been sent after the last "stop" (R5.7). */
@@ -388,6 +405,12 @@ export class ChatRoute {
       // Nothing runs on this entry: it records something that was refused.
     }
   }
+}
+
+/** Telegram sends "/start" by itself when a bot is opened, so that is not one (R5.7). */
+function isStart(text: unknown): boolean {
+  if (typeof text !== 'string' || /^[\s\p{P}]*[/／]/u.test(text)) return false;
+  return text.replace(EDGES, '').toLowerCase() === 'start';
 }
 
 function reasonToIgnore(message: ChatMessage, user: Readonly<Settings['user']>): string | null {
