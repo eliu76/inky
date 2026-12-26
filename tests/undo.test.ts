@@ -855,11 +855,8 @@ describe('the records', () => {
     expect(() => new UndoStore(inside, clock)).toThrow(RuntimeLocationError);
   });
 
-  test('without a path for them there is no undo', async () => {
-    boot({});
-    await create();
-    await refuses(undo(), 'internal_error', 'Nothing was changed.');
-    expect(logged().at(-1)).toBe('undo:refuse:not_set_up:');
+  test('without a path for them a gate with a calendar is not built', () => {
+    expect(() => boot({})).toThrow('a gate with a calendar needs a place for its undo records');
   });
 
   test('saved before the send but not after: said, and not undone', async () => {
@@ -1088,5 +1085,80 @@ describe('what the review found untested', () => {
       'sam@example.com',
       'stranger@example.net',
     ]);
+  });
+});
+
+/** A calendar on which, after a write, a second request follows that "stop" then refuses. */
+function writesThenAsks(): void {
+  const after = async <T>(write: Promise<T>): Promise<T> => {
+    const value = await write;
+    gate.stop('user');
+    guard.beforeRequest();
+    return value;
+  };
+  gate = new Gate({
+    clock,
+    log,
+    guard,
+    undoPath,
+    config: { policyPath, settingsPath },
+    calendar: {
+      calendarId: calendar.calendarId,
+      getEvent: (id) => calendar.getEvent(id),
+      listEvents: (query) => calendar.listEvents(query),
+      insertEvent: (event, options) => after(calendar.insertEvent(event, options)),
+      patchEventTime: (id, time, options) => after(calendar.patchEventTime(id, time, options)),
+      deleteEvent: (id, options) => after(calendar.deleteEvent(id, options)),
+    },
+  });
+  route = new ChatRoute({ gate, port: chat, clock, log, settingsPath });
+}
+
+describe('"stop" after the write of an undo has gone out keeps the claim (R8.5)', () => {
+  test('a direct undo', async () => {
+    await create();
+    writesThenAsks();
+    expect(await undo()).toMatchObject({ status: 'failed', reason: 'unknown_result' });
+    expect(changed()).toHaveLength(2);
+    expect(records().map((r) => r.state)).toEqual(['undoing']);
+  });
+
+  test('an approved undo', async () => {
+    await done(create({ guests: ['Sam'] }));
+    writesThenAsks();
+    await undo();
+    await yes();
+    expect(changed()).toHaveLength(2);
+    expect(records().map((r) => r.state)).toEqual(['undoing']);
+  });
+});
+
+describe('more gaps of the T9b review', () => {
+  test('an older record dated ahead blocks an unnamed undo behind a normal latest one', async () => {
+    const now = clock.now().getTime();
+    clock.advance(12 * HOUR);
+    await create({ start: at('15:00', '20'), end: at('15:30', '20') });
+    clock.setWallClock(new Date(now + HOUR).toISOString());
+    const latest = await create({ start: at('11:00'), end: at('11:30') });
+    await refuses(undo(), 'internal_error', 'dated later than');
+    expect(await undo(latest.actionId)).toMatchObject({ status: 'ok' });
+  });
+
+  test('a record kept in memory is there once after a later save', async () => {
+    writeFileSync(undoPath, 'damaged');
+    const store = new UndoStore(undoPath, clock);
+    const proposal = {
+      action: 'cancel_event' as const,
+      calendarId: 'primary',
+      eventId: 'mine',
+      fingerprint: 'print',
+      sendUpdates: 'none' as const,
+    };
+    store.begin('unsaved', proposal, undefined, 'UTC')!({ sent: 'unknown' });
+    rmSync(undoPath);
+    store.begin('saved', proposal, undefined, 'UTC');
+    const ids = (all: { actionId: string }[]) => all.map((one) => one.actionId);
+    expect(ids(store.read())).toEqual(['unsaved', 'saved']);
+    expect(ids(records())).toEqual(['unsaved', 'saved']);
   });
 });

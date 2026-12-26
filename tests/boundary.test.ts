@@ -15,6 +15,49 @@ const MODULES = /^(node:)?(http|https|http2|tls|child_process|module|vm|worker_t
 
 const isCalendar = (path: string) => path.split(sep).join('/').startsWith('calendar/');
 
+const CONNECT = 'gate/connect.ts';
+const GATE = 'gate/gate.ts';
+
+/** True if `name` is what `new` makes, and the result goes into `new Gate` or nowhere. */
+function intoTheGate(name: ts.Identifier): boolean {
+  let node: ts.Node = name;
+  while (ts.isPropertyAccessExpression(node.parent)) node = node.parent;
+  if (!ts.isNewExpression(node.parent) || node.parent.expression !== node) return false;
+  node = node.parent;
+  if (ts.isExpressionStatement(node.parent)) return true;
+  // Up through what only chooses between values, to a property of the argument of `new Gate`. An
+  // assignment is a binary expression too, and would keep the connection.
+  const choosing = [
+    ts.SyntaxKind.QuestionQuestionToken,
+    ts.SyntaxKind.BarBarToken,
+    ts.SyntaxKind.AmpersandAmpersandToken,
+  ];
+  while (
+    ts.isConditionalExpression(node.parent) ||
+    ts.isParenthesizedExpression(node.parent) ||
+    (ts.isBinaryExpression(node.parent) && choosing.includes(node.parent.operatorToken.kind))
+  ) {
+    node = node.parent;
+  }
+  const property = node.parent;
+  if (!ts.isPropertyAssignment(property) || property.name.getText() !== 'calendar') return false;
+  const made = property.parent.parent;
+  return ts.isNewExpression(made) && made.expression.getText() === 'Gate';
+}
+
+/**
+ * True where `serveAssistant` is declared, imported under its own name, or called with the narrow
+ * object. Anywhere else it could get another name, under which the call would not be checked.
+ */
+function servesNarrowly(name: ts.Identifier, file: string): boolean {
+  const { parent } = name;
+  if (ts.isImportSpecifier(parent)) return !parent.propertyName;
+  if (ts.isFunctionDeclaration(parent)) return file === 'server/mcp.ts';
+  if (!ts.isCallExpression(parent) || parent.expression !== name) return false;
+  const [api] = parent.arguments;
+  return !!api && ts.isCallExpression(api) && api.expression.getText() === 'assistantApi';
+}
+
 /** Each breach in the TypeScript and JavaScript files under `root`, as "file: what". */
 function violations(root: string): string[] {
   const found: string[] = [];
@@ -56,6 +99,9 @@ function violations(root: string): string[] {
       return calendar;
     };
 
+    /** Values from the calendar that make or are a connection: all but those of `types.ts`. */
+    const connections = new Set<string>();
+
     const visit = (node: ts.Node): void => {
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause;
@@ -66,6 +112,15 @@ function violations(root: string): string[] {
           if (bindings && ts.isNamedImports(bindings)) {
             for (const one of bindings.elements) if (!one.isTypeOnly) values.add(one.name.text);
           }
+          const from = (node.moduleSpecifier as ts.StringLiteral).text;
+          if (!from.endsWith('calendar/types.ts')) {
+            if (file !== CONNECT) report('gets a calendar connection outside connect.ts');
+            for (const one of values) connections.add(one);
+          }
+        }
+        const to = target((node.moduleSpecifier as ts.StringLiteral).text);
+        if (file.startsWith('server/') && to !== undefined && /^(gate|calendar|main)/.test(to)) {
+          report('the server sees more than the gate interface');
         }
       } else if (ts.isExportDeclaration(node)) {
         if (imports(node.moduleSpecifier) && gate && !node.isTypeOnly) {
@@ -76,14 +131,38 @@ function violations(root: string): string[] {
       } else if (ts.isImportTypeNode(node)) {
         imports(ts.isLiteralTypeNode(node.argument) ? node.argument.literal : node.argument);
       } else if (ts.isCallExpression(node)) {
-        if (node.expression.kind === ts.SyntaxKind.ImportKeyword) imports(node.arguments[0]);
+        if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+          if (imports(node.arguments[0])) report('loads the calendar while running');
+        }
+      } else if (ts.isStringLiteralLike(node) && node.text === 'sendDirect') {
+        if (file !== GATE) report('uses sendDirect');
+      } else if (ts.isStringLiteralLike(node) && node.text === 'serveAssistant') {
+        report('serves more than the assistant interface');
       } else if (ts.isIdentifier(node)) {
+        if (node.text === 'sendDirect' && file !== GATE) report('uses sendDirect');
+        // What the server gets is the narrow object, never the gate itself.
+        if (node.text === 'serveAssistant' && !servesNarrowly(node, file)) {
+          report('serves more than the assistant interface');
+        }
         if (node.text === 'require' || node.text === 'eval') report(`uses ${node.text}`);
         if (node.text === 'fetch' && !NETWORK.includes(file)) report('uses fetch');
       }
       ts.forEachChild(node, visit);
     };
     visit(tree);
+
+    // A connection is made only as it is given to the gate, or thrown away: never kept, returned,
+    // exported or extended, so there is no factory.
+    const check = (node: ts.Node): void => {
+      if (ts.isImportDeclaration(node) || ts.isTypeNode(node)) {
+        if (!ts.isExpressionWithTypeArguments(node)) return;
+      }
+      if (ts.isIdentifier(node) && connections.has(node.text) && !intoTheGate(node)) {
+        report('gives a calendar connection to something other than the gate');
+      }
+      ts.forEachChild(node, check);
+    };
+    check(tree);
 
     // An imported value named in an export.
     for (const statement of tree.statements) {
@@ -141,6 +220,62 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['gate/connect.ts', "import { Google } from '../calendar/google.ts'; export { Google as G };"],
     ['gate/connect.ts', "import * as g from '../calendar/google.ts'; export default g;"],
     ['gate/connect.js', "export * from '../calendar/google.ts';"],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; export const make = () => new Google();",
+    ],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; export function make() { return new Google(); }",
+    ],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; export const calendar = new Google();",
+    ],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; const c = new Google(); export function get() { return c; }",
+    ],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; export const Factory = Google;",
+    ],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; export class Mine extends Google {}",
+    ],
+    ['gate/connect.ts', "import { Google } from '../calendar/google.ts'; hand(new Google());"],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; new Server({ calendar: new Google() });",
+    ],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; new Gate({ other: new Google() });",
+    ],
+    ['gate/gate.ts', "import { Google } from '../calendar/google.ts'; new Google();"],
+    ['gate/connect.ts', "export const load = () => import('../calendar/google.ts');"],
+    ['server/mcp.ts', "import type { Gate } from '../gate/gate.ts';"],
+    ['server/mcp.ts', "import { connectGate } from '../gate/connect.ts';"],
+    ['main.ts', 'serveAssistant(gate, path);'],
+    ['main.ts', 'serveAssistant(connectGate(parts), path);'],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; export let kept; new Gate({ calendar: (kept = new Google()) });",
+    ],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; let kept; new Gate({ calendar: (kept ??= new Google()) });",
+    ],
+    ['main.ts', "import { serveAssistant as serve } from './server/mcp.ts'; serve(gate, path);"],
+    ['main.ts', 'const serve = serveAssistant; serve(gate, path);'],
+    ['main.ts', "import * as mcp from './server/mcp.ts'; mcp.serveAssistant(gate, path);"],
+    ['main.ts', "mcp['serveAssistant'](gate, path);"],
+    ['main.ts', "const { serveAssistant: serve } = await import('./server/mcp.ts');"],
+    ['main.ts', "export { serveAssistant as serve } from './server/mcp.ts';"],
+    ['main.ts', 'gate.sendDirect(operation, write, send);'],
+    ['server/mcp.ts', "api['sendDirect']();"],
+    ['gate/connect.ts', 'export const send = (gate) => gate.sendDirect.bind(gate);'],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
@@ -148,6 +283,19 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
   test.each<[string, string]>([
     ['gate/connect.ts', "import { Google } from '../calendar/google.ts'; new Google();"],
     ['main.ts', "import { x } from './gate/connect.ts'; // fetch"],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; new Gate({ clock, calendar: on ? new Google() : undefined });",
+    ],
+    [
+      'gate/connect.ts',
+      "import { Google } from '../calendar/google.ts'; new Gate({ calendar: given ?? (on ? new Google() : undefined) });",
+    ],
+    [
+      'gate/write.ts',
+      "import { CalendarError } from '../calendar/types.ts'; throw new CalendarError();",
+    ],
+    ['main.ts', 'serveAssistant(assistantApi(gate), path);'],
   ])('what is allowed in %s passes: %s', (file, text) => {
     expect(planted(file, text)).toEqual([]);
   });

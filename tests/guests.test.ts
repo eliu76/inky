@@ -46,7 +46,8 @@ beforeEach(() => {
   const guard = new CalendarGuard(new StopState(stopPath, clock));
   calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest });
   chat = new FakeChat({ clock });
-  gate = new Gate({ clock, log, guard, calendar, config: { policyPath, settingsPath } });
+  const undoPath = join(folder, 'undo.json');
+  gate = new Gate({ clock, log, guard, calendar, undoPath, config: { policyPath, settingsPath } });
   route = new ChatRoute({ gate, port: chat, clock, log, settingsPath });
 });
 

@@ -1,0 +1,15 @@
+{
+  "allowedRoots": [
+    {
+      "path": "~/.inky/run",
+      "allowReadWrite": false,
+      "description": "Inky: the gate's socket and relay (read-only)"
+    },
+    {
+      "path": "~/.inky/config",
+      "allowReadWrite": false,
+      "description": "Inky: policy and settings (read-only)"
+    }
+  ],
+  "blockedPatterns": []
+}

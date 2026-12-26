@@ -36,6 +36,7 @@ function boot(now = '2026-03-02T10:00:00-08:00', timeZone?: string): void {
     clock,
     guard,
     calendar,
+    undoPath: join(folder, 'undo.json'),
     log: new ActionLog(join(folder, 'actions.jsonl'), clock),
     config: { policyPath: join(folder, 'policy.yaml'), settingsPath },
     execute: () => Promise.reject(new Error('a read runs no approved action')),

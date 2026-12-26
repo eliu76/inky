@@ -46,6 +46,7 @@ function boot(execute?: Executor): void {
     guard,
     calendar,
     config: { policyPath, settingsPath },
+    undoPath: join(folder, 'undo.json'),
     ...(execute ? { execute } : {}),
   });
   route = new ChatRoute({ gate, port: chat, clock, log, settingsPath });
@@ -321,7 +322,15 @@ describe('what the policy asks about (R3.1, R3.11)', () => {
   });
 
   test('with no chat at all it is refused', async () => {
-    gate = new Gate({ clock, log, guard, calendar, config: { policyPath, settingsPath } });
+    const undoPath = join(folder, 'undo.json');
+    gate = new Gate({
+      clock,
+      log,
+      guard,
+      calendar,
+      config: { policyPath, settingsPath },
+      undoPath,
+    });
     expect(await invite()).toMatchObject({ status: 'refused', reason: 'chat_unavailable' });
     expect(logged().at(-1)).toBe('create_event:refuse:no_chat:');
   });
@@ -1154,5 +1163,52 @@ describe('gaps found in the second T8 review', () => {
     await yes();
     expect(reply()).toContain('its result is unknown');
     expect(reply()).not.toContain('Done');
+  });
+});
+
+describe('"stop" after a write has gone out (R5.4, R8.1)', () => {
+  /** After its write it sends a second request, which the guard then refuses. */
+  function writesThenAsks(): void {
+    const after = async <T>(write: Promise<T>): Promise<T> => {
+      const value = await write;
+      gate.stop('user');
+      guard.beforeRequest();
+      return value;
+    };
+    gate = new Gate({
+      clock,
+      log,
+      guard,
+      config: { policyPath, settingsPath },
+      undoPath: join(folder, 'undo.json'),
+      calendar: {
+        calendarId: calendar.calendarId,
+        getEvent: (id) => calendar.getEvent(id),
+        listEvents: (query) => calendar.listEvents(query),
+        insertEvent: (event, options) => after(calendar.insertEvent(event, options)),
+        patchEventTime: (id, time, options) => after(calendar.patchEventTime(id, time, options)),
+        deleteEvent: (id, options) => after(calendar.deleteEvent(id, options)),
+      },
+    });
+    route = new ChatRoute({ gate, port: chat, clock, log, settingsPath });
+  }
+  const states = (): string[] =>
+    JSON.parse(readFileSync(join(folder, 'undo.json'), 'utf8')).records.map(
+      (record: { state: string }) => record.state,
+    );
+
+  test('a direct write is not said to be unsent, and its record stays', async () => {
+    writesThenAsks();
+    expect(await create()).toMatchObject({ status: 'failed', reason: 'unknown_result' });
+    expect(changed()).toHaveLength(1);
+    expect(states()).toEqual(['unknown']);
+  });
+
+  test('the same for an approved write', async () => {
+    writesThenAsks();
+    await invite();
+    await yes();
+    expect(changed()).toHaveLength(1);
+    expect(states()).toEqual(['unknown']);
   });
 });

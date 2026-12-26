@@ -68,6 +68,7 @@ function build(parts: Partial<ConstructorParameters<typeof Gate>[0]> = {}): Gate
     guard,
     calendar,
     config: { policyPath, settingsPath },
+    undoPath: join(folder, 'undo.json'),
     execute: () => Promise.reject(new Error('a read runs no approved action')),
     ...parts,
   });
@@ -239,11 +240,6 @@ describe('what refuses (R1.2, R1.4, R2.4, R1.7)', () => {
 
   test('an extra field', async () => {
     await refused('invalid_request', 'invalid_request', 'list_events', { ...DAY, approved: true });
-  });
-
-  test.each([['get_policy', {}]])('%s, which is not built yet', async (name, args) => {
-    const response = await refused('unknown_action', 'not_built', name, args);
-    expect(response).toMatchObject({ message: expect.stringContaining('cannot do this yet') });
   });
 
   test.each([

@@ -25,7 +25,6 @@ import type { CalEvent } from '../calendar/types.ts';
 import { formatRfc3339, parseRfc3339 } from '../time.ts';
 import type { Clock, GateResponse, Subject } from '../types.ts';
 import type { FrozenProposal, Proposal } from './approvals.ts';
-import { StoppedError } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import { assertRuntimeLocation } from './log.ts';
 import { NOT_RESTORED, type QuestionContext } from './message.ts';
@@ -48,6 +47,7 @@ import {
   runDirect,
   storedEvent,
   UNCHANGED,
+  unsentSince,
   withNote,
   type OneWrite,
   type Problem,
@@ -558,13 +558,15 @@ async function performUndo(
   etag: string | undefined,
   writer: OneWrite,
   actionId: string,
+  requests: () => number,
 ): Promise<GateResponse> {
   let response: GateResponse;
+  const unsent = unsentSince(requests);
   try {
     response = await perform(proposal, etag, writer, actionId);
   } catch (error) {
     // The guard refused the write itself, so it never went out. Anything else is in doubt.
-    if (error instanceof StoppedError) store.release(original);
+    if (unsent(error)) store.release(original);
     throw error;
   }
   if (response.status !== 'ok') {
@@ -579,7 +581,11 @@ async function performUndo(
 }
 
 /** For the check after "yes". `targets` says which action each asked undo means. */
-export function undoCheck(store: UndoStore, targets: ReadonlyMap<string, string>): UndoCheck {
+export function undoCheck(
+  store: UndoStore,
+  targets: ReadonlyMap<string, string>,
+  requests: () => number,
+): UndoCheck {
   return async (actionId, source, settings) => {
     const original = targets.get(actionId);
     if (original === undefined) throw new Error('an undo that was not asked for');
@@ -591,7 +597,7 @@ export function undoCheck(store: UndoStore, targets: ReadonlyMap<string, string>
       ...found,
       claim: () => store.claim(original),
       send: (proposal, etag, writer) =>
-        performUndo(store, original, proposal, etag, writer, actionId),
+        performUndo(store, original, proposal, etag, writer, actionId, requests),
     };
   };
 }
@@ -678,7 +684,7 @@ export async function runUndo(
     question,
     send: (writer) => {
       sent = true;
-      return performUndo(store, entry.actionId, proposal, etag, writer, actionId);
+      return performUndo(store, entry.actionId, proposal, etag, writer, actionId, context.requests);
     },
     // The gate refused before the send: nothing changed.
     after: () => {

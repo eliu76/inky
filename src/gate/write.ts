@@ -54,6 +54,8 @@ export type WriteContext = {
   /** `Gate.sendDirect`. `what` is in gate words only. */
   send(what: string, send: (writer: OneWrite) => Promise<GateResponse>): Promise<GateResponse>;
   stopped(): boolean;
+  /** `CalendarGuard.requests`. */
+  requests(): number;
 };
 
 const MAX_LISTED = 5;
@@ -371,6 +373,16 @@ export const withNote = (response: GateResponse, note: string): GateResponse => 
 };
 
 /**
+ * Call right before a write. What it returns says whether an error of that write means that nothing
+ * went out: only a `StoppedError`, and only if the guard has let no request out since, counted as
+ * the gate counts it.
+ */
+export function unsentSince(requests: () => number): (error: unknown) => boolean {
+  const before = requests();
+  return (error) => error instanceof StoppedError && requests() === before;
+}
+
+/**
  * `perform` with the record for undo around it. `before` is the event as just read, for a move or a
  * cancel. If the record cannot be saved, nothing is sent (R8.1).
  */
@@ -381,19 +393,21 @@ async function performRecorded(
   timeZone: string,
   writer: OneWrite,
   actionId: string,
+  requests: () => number,
 ): Promise<GateResponse> {
   const record = recorder?.begin(actionId, proposal, before, timeZone);
   // "failed": after `send`, the gate takes no answer that says "refused".
   if (recorder && !record) return { actionId, ...failed('internal_error', NOT_SAVED) };
   let written: CalEvent | undefined;
   let response: GateResponse;
+  const unsent = unsentSince(requests);
   try {
     response = await perform(proposal, before?.etag, writer, actionId, (event) => {
       written = event;
     });
   } catch (error) {
     // The guard refused the write itself, so it never went out. Anything else is in doubt.
-    record?.({ sent: error instanceof StoppedError ? 'nothing' : 'unknown' });
+    record?.({ sent: unsent(error) ? 'nothing' : 'unknown' });
     throw error;
   }
   if (!record) return response;
@@ -566,7 +580,15 @@ export async function runWrite(
     proposal,
     question,
     send: (writer) =>
-      performRecorded(context.recorder, proposal, before, settings.timezone, writer, actionId),
+      performRecorded(
+        context.recorder,
+        proposal,
+        before,
+        settings.timezone,
+        writer,
+        actionId,
+        context.requests,
+      ),
   });
 }
 
@@ -800,7 +822,15 @@ export function writeExecutor(parts: ExecutorParts): Executor {
         send: async (writer) => {
           const response = undo
             ? await undo.send(proposal, etag, writer)
-            : await performRecorded(parts.recorder, proposal, before, timezone, writer, actionId);
+            : await performRecorded(
+                parts.recorder,
+                proposal,
+                before,
+                timezone,
+                writer,
+                actionId,
+                () => parts.guard.requests,
+              );
           if (response.status === 'ok') {
             return withNote(response, overlapping);
           }
