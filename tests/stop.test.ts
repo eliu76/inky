@@ -1,10 +1,12 @@
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -21,15 +23,17 @@ import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { Proposal } from '../src/gate/approvals.ts';
 import { CalendarGuard, StoppedError } from '../src/gate/calendar-guard.ts';
-import { ChatRoute } from '../src/gate/chat.ts';
+import { ChatRoute, CLOCK_DOUBT_MS } from '../src/gate/chat.ts';
 import { Gate, type AskRequest, type Executor, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, RuntimeLocationError, type LogEntry } from '../src/gate/log.ts';
 import { loadSettings } from '../src/gate/settings.ts';
-import { StopState } from '../src/gate/stop.ts';
+import { createState, StopState } from '../src/gate/stop.ts';
 import type { GateResponse } from '../src/types.ts';
 
 // Lets a test make single file operations fail. Running as root, permissions cannot.
 const broken = vi.hoisted(() => new Set<string>());
+// Lets a test change the folder while a file is being put in place.
+const during = vi.hoisted(() => ({ rename: undefined as (() => void) | undefined }));
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   const failing = <F extends (...args: never[]) => unknown>(name: string, real: F) =>
@@ -39,7 +43,18 @@ vi.mock('node:fs', async (importOriginal) => {
     }) as F;
   return {
     ...fs,
-    renameSync: failing('rename', fs.renameSync),
+    renameSync: failing('rename', (from: string, to: string) => {
+      fs.renameSync(from, to);
+      // Only for the file that holds the state, so that a test can move folders in the hook.
+      if (to.endsWith('stop.json')) during.rename?.();
+    }),
+    writeFileSync: (...args: Parameters<typeof fs.writeFileSync>) => {
+      const isId = /^[0-9a-f-]{36}\n$/.test(String(args[1]));
+      if (isId && broken.has('write id')) throw new Error('injected: write id');
+      const isState = String(args[1]).startsWith('{"stopped"');
+      if (isState && broken.has('write state')) throw new Error('injected: write state');
+      return fs.writeFileSync(...args);
+    },
     unlinkSync: failing('unlink', fs.unlinkSync),
     ftruncateSync: failing('truncate', fs.ftruncateSync),
   };
@@ -50,12 +65,17 @@ const example = readFileSync(
   'utf8',
 );
 const RUNNING = '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n';
+const ID = '11111111-1111-4111-8111-111111111111\n';
+const OTHER_ID = '22222222-2222-4222-8222-222222222222\n';
 const RANGE = { timeMin: '2026-03-09T00:00:00Z', timeMax: '2026-03-10T00:00:00Z' };
 const STARTED = 'Started. Inky can act again. Earlier approvals stay cancelled.';
 const STOPPED =
   'Stopped. Inky will not read or change anything until you send "start" here. Open approvals are cancelled.';
 const NONE_SENT = 'No change to your calendar was being sent.';
 const UNSENT = '"stop" ended this before it was sent. Nothing was changed.';
+const BEFORE = 'That "start" was sent before the last "stop". Send it again.';
+const DOUBT =
+  'Not started: that "start" may have been sent before the last "stop". Send "start" again.';
 
 let folder: string;
 let stopPath: string;
@@ -110,6 +130,7 @@ beforeEach(() => {
   settingsPath = join(folder, 'settings.yaml');
   writeFileSync(settingsPath, example);
   writeFileSync(stopPath, RUNNING);
+  writeFileSync(join(folder, 'id'), ID);
   clock = new FakeClock();
   const real = new ActionLog(join(folder, 'actions.jsonl'), clock);
   logFails = () => false;
@@ -125,6 +146,7 @@ beforeEach(() => {
     return { kind: 'send', send: insert(actionId) };
   };
   broken.clear();
+  during.rename = undefined;
   boot();
 });
 
@@ -286,7 +308,7 @@ describe('the relay from the assistant chat (R4.1, R5.1)', () => {
     await chat.receive({ text: 'start', sentAt });
     await route.idle();
     expect(state.stopped).toBe(true);
-    expect(chat.sent.at(-1)).toBe('That "start" was sent before the last "stop". Send it again.');
+    expect(chat.sent.at(-1)).toBe(DOUBT);
     await say('start');
     expect(state.stopped).toBe(false);
   });
@@ -766,6 +788,7 @@ describe('a "stop" that could not be saved (R5.6)', () => {
     stopPath = join(home, 'stop.json');
     mkdirSync(home);
     writeFileSync(stopPath, RUNNING);
+    writeFileSync(join(home, 'id'), ID);
     boot();
   });
 
@@ -778,6 +801,12 @@ describe('a "stop" that could not be saved (R5.6)', () => {
     'replaced by another folder': () => {
       renameSync(home, away);
       mkdirSync(home);
+    },
+    'replaced by one with its own ID': () => {
+      renameSync(home, away);
+      mkdirSync(home);
+      writeFileSync(join(home, 'id'), OTHER_ID);
+      writeFileSync(stopPath, RUNNING);
     },
   };
   const restore = () => {
@@ -799,6 +828,9 @@ describe('a "stop" that could not be saved (R5.6)', () => {
       await tick();
       expect(chat.sent.slice(1)).toEqual([SAVED]);
       expect(entries().at(-1)).toMatchObject({ rule: 'retry', result: 'saved' });
+      // Saved, and still stopped until a restart.
+      await say('start');
+      expect(chat.sent.at(-1)).toBe(RESTART);
       boot();
       expect(state.stopped).toBe(true);
     },
@@ -811,9 +843,10 @@ describe('a "stop" that could not be saved (R5.6)', () => {
   });
 
   test('a retry never undoes a later "start"', async () => {
-    unreachable['moved away']();
+    // Not by moving the folder: after that, only a restart allows a "start".
+    for (const name of ['rename', 'unlink', 'truncate']) broken.add(name);
     await say('stop');
-    restore();
+    broken.clear();
     await say('start');
     await tick();
     expect(state.stopped).toBe(false);
@@ -852,6 +885,70 @@ describe('a "stop" that could not be saved (R5.6)', () => {
     expect(state.stopped).toBe(false);
     expect(lstatSync(stopPath).isSymbolicLink()).toBe(false);
     expect(readFileSync(target, 'utf8')).toBe(RUNNING);
+  });
+
+  const RESTART =
+    'Still stopped: the folder that holds the stop state is missing or was replaced. Restart Inky, then send "start".';
+
+  test.each<[string, () => void]>([
+    ['missing', () => rmSync(home, { recursive: true })],
+    [
+      'not a folder',
+      () => {
+        rmSync(home, { recursive: true });
+        writeFileSync(home, '');
+      },
+    ],
+  ])('with the folder %s at startup, the gate does not start', (_, breaks) => {
+    breaks();
+    expect(() => new StopState(stopPath, clock)).toThrow(
+      `Inky cannot start: the folder for its stop state, or the ID file in it, is missing or cannot be read: ${home}`,
+    );
+  });
+
+  const others = {
+    ...unreachable,
+    'removed and made again': () => {
+      rmSync(home, { recursive: true });
+      mkdirSync(home);
+    },
+  };
+
+  test.each(Object.entries(others))(
+    'with the folder %s, nothing runs and "start" asks for a restart',
+    async (_, breaks) => {
+      breaks();
+      // Whatever another folder says, it is not the one.
+      mkdirSync(home, { recursive: true });
+      writeFileSync(stopPath, RUNNING);
+      expect(state.stopped).toBe(true);
+      await expect(read()).rejects.toThrow(StoppedError);
+      await say('start');
+      expect(chat.sent).toEqual([RESTART]);
+      expect(logged()).toEqual(['start:refuse:state_folder']);
+      expect(state.stopped).toBe(true);
+    },
+  );
+
+  test('"start" writes nothing into another folder', () => {
+    unreachable['replaced by another folder']();
+    expect(state.start()).toEqual({ started: false, staysStopped: true });
+    expect(readdirSync(home)).toEqual([]);
+  });
+
+  test('the restart is asked for also when the log cannot be written', async () => {
+    unreachable['moved away']();
+    logFails = () => true;
+    await say('start');
+    expect(chat.sent).toEqual([RESTART]);
+  });
+
+  test('a "start" after an unsaved "stop" warns that a restart may differ', async () => {
+    unreachable['replaced by another folder']();
+    for (const name of ['rename', 'unlink', 'truncate']) broken.add(name);
+    await say('stop');
+    await say('start');
+    expect(chat.sent.at(-1)).toBe(`${RESTART} Warning: if Inky restarts, it might come back on.`);
   });
 
   test('"start" with a log that fails while running says so', async () => {
@@ -930,6 +1027,39 @@ describe('a request that went out before "stop" (R5.5)', () => {
       gate.stop('user');
       await calendar.listEvents(RANGE);
       throw new Error('not reached');
+    };
+    expect(await gate.sendDirect(guard.operation(), write, send)).toMatchObject({
+      reason: 'unknown_result',
+    });
+  });
+
+  test('nor when send makes its requests through an outer operation', async () => {
+    const outer = guard.operation();
+    const write = { actionId: 'act-out', what: 'Create a solo event' };
+    const send = () => outer.run(writeThenRead('act-out'));
+    expect(await gate.sendDirect(outer, write, send)).toMatchObject({ reason: 'unknown_result' });
+    expect(sentMethods()).toEqual(['insertEvent']);
+  });
+
+  test('nor an approved action that does so', async () => {
+    const code = await ask();
+    execute = async ({ actionId }) => {
+      const outer = guard.operation();
+      return { kind: 'send', send: () => outer.run(writeThenRead(actionId)) };
+    };
+    expect(await gate.answer(code, 'yes')).toMatchObject({
+      outcome: 'ran',
+      response: { reason: 'unknown_result' },
+    });
+  });
+
+  test('in doubt, a request of other work during send makes the result unknown', async () => {
+    const other = guard.operation();
+    const write = { actionId: 'act-two', what: 'Create a solo event' };
+    const send = async () => {
+      await other.run(() => calendar.listEvents(RANGE));
+      gate.stop('user');
+      return insert('act-two')();
     };
     expect(await gate.sendDirect(guard.operation(), write, send)).toMatchObject({
       reason: 'unknown_result',
@@ -1021,6 +1151,93 @@ describe('the time of a "stop" and a "start" (R5.7)', () => {
   );
 });
 
+describe('a "start" whose order against the "stop" is in doubt (R5.7)', () => {
+  const send = async (text: string, sentAt: number) => {
+    await chat.receive({ text, sentAt });
+    await route.idle();
+  };
+  const now = () => clock.now().getTime();
+  const relay = async () => {
+    route.stopFromRelay();
+    await route.idle();
+  };
+
+  beforeEach(() => clock.advance(100_000));
+
+  test.each([
+    [30_000, 40_000],
+    [120_000, 90_000],
+    [120_000, 600_000],
+  ])('chat clock %d ahead: one sent before, delivered %d later', async (ahead, delay) => {
+    const old = now() + ahead;
+    clock.advance(delay);
+    await send('stop', now() + ahead);
+    await send('start', old);
+    expect(state.stopped).toBe(true);
+    expect(chat.sent.at(-1)).toBe(BEFORE);
+  });
+
+  test('after the relay, a close "start" starts only when sent again, later', async () => {
+    await relay();
+    const sentAt = now() + 3_000;
+    await send('start', sentAt);
+    expect(chat.sent.at(-1)).toBe(DOUBT);
+    expect(logged().at(-1)).toBe('chat_ignored:refuse:maybe_before_stop');
+    // The same message once more, and an earlier one, are no answer to that.
+    await send('start', sentAt);
+    await send('start', sentAt - 1_000);
+    await send('start', sentAt);
+    expect(state.stopped).toBe(true);
+    await send('start', sentAt + 1_000);
+    expect(state.stopped).toBe(false);
+  });
+
+  test('after the relay, one sent clearly later starts at once', async () => {
+    await relay();
+    await send('start', now() + CLOCK_DOUBT_MS);
+    expect(state.stopped).toBe(true);
+    await relay();
+    await send('start', now() + CLOCK_DOUBT_MS + 1);
+    expect(state.stopped).toBe(false);
+  });
+
+  test('a new "stop" forgets the doubtful "start"', async () => {
+    await relay();
+    await send('start', now() - 2_000);
+    await relay();
+    await send('start', now() - 1_000);
+    expect(state.stopped).toBe(true);
+  });
+
+  test('a relayed "stop" after one in the chat also counts', async () => {
+    await send('stop', now());
+    clock.advance(10_000);
+    await relay();
+    await send('start', now() - 5_000);
+    expect(state.stopped).toBe(true);
+    expect(chat.sent.at(-1)).toBe(DOUBT);
+  });
+
+  test.each([Number.MAX_SAFE_INTEGER, Number.POSITIVE_INFINITY, Number.NaN])(
+    'after a "stop" dated %d, the second "start" works',
+    async (date) => {
+      await send('stop', date);
+      await send('start', now());
+      expect(chat.sent.at(-1)).toBe(DOUBT);
+      await send('start', now() + 1_000);
+      expect(state.stopped).toBe(false);
+    },
+  );
+
+  test('a doubtful "start" with a wild date does not lock the user out', async () => {
+    await send('stop', Number.POSITIVE_INFINITY);
+    await send('start', Number.MAX_SAFE_INTEGER);
+    await send('start', now());
+    await send('start', now() + 1_000);
+    expect(state.stopped).toBe(false);
+  });
+});
+
 describe('"stop" among symbols', () => {
   test.each(['stop~', '`stop`', '```\nstop\n```', '<stop>', 'stop \u{1F6D1}', '\u26A0\uFE0F STOP'])(
     '%j stops',
@@ -1036,6 +1253,144 @@ describe('"stop" among symbols', () => {
       await say('stop');
       await say(text);
       expect(state.stopped).toBe(true);
+    },
+  );
+});
+
+describe('the state folder is known by its ID file', () => {
+  const RESTART =
+    'Still stopped: the folder that holds the stop state is missing or was replaced. Restart Inky, then send "start".';
+  let id: string;
+  beforeEach(() => (id = join(folder, 'id')));
+
+  const fresh = () => {
+    const home = join(folder, 'new');
+    mkdirSync(home);
+    return { home, path: join(home, 'stop.json') };
+  };
+
+  test('a new state folder gets an ID and runs', () => {
+    const { home, path } = fresh();
+    createState(path, clock);
+    expect(readdirSync(home).sort()).toEqual(['id', 'stop.json']);
+    for (const name of readdirSync(home)) {
+      expect(statSync(join(home, name)).mode & 0o777).toBe(0o600);
+    }
+    expect(JSON.parse(readFileSync(path, 'utf8')).stopped).toBe(false);
+    expect(new StopState(path, clock).stopped).toBe(false);
+    const other = join(folder, 'other');
+    mkdirSync(other);
+    createState(join(other, 'stop.json'), clock);
+    expect(readFileSync(join(other, 'id'), 'utf8')).not.toBe(
+      readFileSync(join(home, 'id'), 'utf8'),
+    );
+  });
+
+  test.each(['id', 'stop.json'])('nothing is changed where "%s" is already', (name) => {
+    const { home, path } = fresh();
+    writeFileSync(join(home, name), 'x');
+    expect(() => createState(path, clock)).toThrow('nothing was changed');
+    expect(readdirSync(home)).toEqual([name]);
+    expect(readFileSync(join(home, name), 'utf8')).toBe('x');
+  });
+
+  test.each([
+    [['write id']],
+    [['write id', 'unlink']],
+    [['write state']],
+    [['write state', 'unlink']],
+  ])('with %o failing, what is left is not accepted', (failing) => {
+    const { home, path } = fresh();
+    for (const name of failing) broken.add(name);
+    expect(() => createState(path, clock)).toThrow(`injected: ${failing[0]}`);
+    broken.clear();
+    if (!failing.includes('unlink')) expect(readdirSync(home)).toEqual([]);
+    expect(() => new StopState(path, clock)).toThrow('Inky cannot start');
+  });
+
+  test('a location inside the repository gets no state', () => {
+    const inside = fileURLToPath(new URL('../stop.json', import.meta.url));
+    expect(() => createState(inside, clock)).toThrow(RuntimeLocationError);
+  });
+
+  const damage: [string, () => void][] = [
+    ['missing', () => rmSync(id)],
+    ['empty', () => writeFileSync(id, '')],
+    ['cut short', () => writeFileSync(id, ID.slice(0, 20))],
+    ['without its end', () => writeFileSync(id, ID.trimEnd())],
+    ['followed by more', () => writeFileSync(id, `${ID}x`)],
+    ['huge', () => writeFileSync(id, ID.repeat(1000))],
+    [
+      'a folder',
+      () => {
+        rmSync(id);
+        mkdirSync(id);
+      },
+    ],
+    [
+      'a link',
+      () => {
+        renameSync(id, join(folder, 'real-id'));
+        symlinkSync(join(folder, 'real-id'), id);
+      },
+    ],
+  ];
+
+  test.each(damage)('with the ID %s at startup, the gate does not start', (_, breaks) => {
+    breaks();
+    expect(() => new StopState(stopPath, clock)).toThrow(
+      `Inky cannot start: the folder for its stop state, or the ID file in it, is missing or cannot be read: ${folder}`,
+    );
+  });
+
+  test.each([...damage, ['another', () => writeFileSync(id, OTHER_ID)] as const])(
+    'with the ID %s while running, the gate is stopped until a restart',
+    async (_, breaks) => {
+      breaks();
+      await expect(read()).rejects.toThrow(StoppedError);
+      rmSync(id, { recursive: true, force: true });
+      writeFileSync(id, ID);
+      await expect(read()).rejects.toThrow(StoppedError);
+      await say('start');
+      expect(chat.sent).toEqual([RESTART]);
+      boot();
+      await read();
+    },
+  );
+
+  test('a loss while stopped is noticed too', () => {
+    state.stop();
+    writeFileSync(id, OTHER_ID);
+    expect(state.stopped).toBe(true);
+    writeFileSync(id, ID);
+    expect(state.start()).toEqual({ started: false, staysStopped: true });
+  });
+
+  test('a "stop" is not saved if the folder changes while it is written', () => {
+    during.rename = () => writeFileSync(id, OTHER_ID);
+    expect(state.stop()).toEqual({ saved: false });
+  });
+
+  test('nor if it was another folder when the writing began', () => {
+    writeFileSync(id, OTHER_ID);
+    during.rename = () => writeFileSync(id, ID);
+    expect(state.stop()).toEqual({ saved: false });
+  });
+
+  test.skipIf(!existsSync('/proc/self/fd'))(
+    'nothing is held open, so the volume can be unmounted',
+    async () => {
+      await say('stop');
+      await say('start');
+      await read();
+      const open = readdirSync('/proc/self/fd').map((fd) => {
+        try {
+          return readlinkSync(`/proc/self/fd/${fd}`);
+        } catch {
+          return '';
+        }
+      });
+      expect(open.filter((target) => target.startsWith(folder))).toEqual([]);
     },
   );
 });

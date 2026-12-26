@@ -70,8 +70,11 @@ export type StopOutcome = {
 
 export type StartOutcome =
   | { outcome: 'started' | 'already_on' | 'log_unavailable' }
-  /** `staysStopped` is false if a restart might not come up stopped. */
-  | { outcome: 'not_saved'; staysStopped: boolean };
+  /**
+   * `restart_needed`: the state folder has been missing or another one. `staysStopped` is false if
+   * a restart might not come up stopped.
+   */
+  | { outcome: 'not_saved' | 'restart_needed'; staysStopped: boolean };
 
 /** `what` is in gate words only: it is shown to the user. */
 export type DirectWrite = { actionId: string; what: string };
@@ -208,6 +211,11 @@ export class Gate {
     if (wasStopped) this.invalidateAll('stopped');
     const actionId = randomUUID();
     const entry = { action: 'start', actionId } as const;
+    // Before the log, which may be on the same disk: it is a restart that helps.
+    if (state.folderLost) {
+      this.#tryWrite({ ...entry, decision: 'refuse', rule: 'state_folder' });
+      return { outcome: 'restart_needed', staysStopped: !state.unsaved };
+    }
     if (!this.#tryWrite({ ...entry, decision: 'start', rule: 'user' })) {
       return { outcome: 'log_unavailable' };
     }
@@ -436,15 +444,15 @@ export class Gate {
     send: () => Promise<GateResponse>,
     after: string,
   ): Promise<Done> {
-    // Its own, to know whether any request of this `send` went out.
-    const sending = operation.run(() => this.#guard.operation());
+    const before = this.#guard.requests;
     try {
-      const response = sentResponse.parse(await sending.run(send));
+      const response = sentResponse.parse(await operation.run(send));
       if (response.actionId !== actionId) throw new Error('another action');
       return { outcome: 'ran', response };
     } catch (error) {
-      // Nothing changed only if the guard refused and had let nothing out before.
-      const unsent = error instanceof StoppedError && sending.requests === 0;
+      // Nothing changed only if the guard refused and has let nothing at all out meanwhile. A
+      // request of other work counts too: in doubt, the result is unknown.
+      const unsent = error instanceof StoppedError && this.#guard.requests === before;
       const message = unsent
         ? STOPPED_UNSENT
         : 'The action was sent but its result is unknown. Check your calendar.';

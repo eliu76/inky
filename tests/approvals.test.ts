@@ -75,6 +75,7 @@ beforeEach(() => {
   draws.length = 0;
   ranges.length = 0;
   const stopPath = join(folder, 'stop.json');
+  writeFileSync(join(folder, 'id'), '11111111-1111-4111-8111-111111111111\n');
   writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
   guard = new CalendarGuard(new StopState(stopPath, clock));
   gate = newGate();

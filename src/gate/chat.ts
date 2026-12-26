@@ -21,8 +21,11 @@ const ANSWER = /^(yes|no) (\d{6})$/i;
 const EDGES = /^[\s\p{P}]+|[\s\p{P}]+$/gu;
 /** For "stop" only: symbols too, with the selector that makes one an emoji. */
 const STOP_EDGES = /^[\s\p{P}\p{S}\uFE0F]+|[\s\p{P}\p{S}\uFE0F]+$/gu;
-/** How far ahead of the gate's clock the time of a message is still believed. */
-const CLOCK_TOLERANCE_MS = 60_000;
+/**
+ * How far the chat's clock and the gate's are taken to differ at most. Generous, because doubt
+ * costs the user only a second "start".
+ */
+export const CLOCK_DOUBT_MS = 5 * 60_000;
 
 export class ChatRoute {
   #gate: Gate;
@@ -31,10 +34,12 @@ export class ChatRoute {
   #settingsPath: string;
   #startedAt: number;
   #clock: Clock;
-  /** A "start" sent before this is older than the last "stop". Never far ahead of the clock. */
-  #stoppedSentAt = Number.NEGATIVE_INFINITY;
-  /** The time of a "stop" that claimed to be far ahead of the clock. */
-  #stoppedAheadAt = Number.NEGATIVE_INFINITY;
+  /** A "start" sent before this is older than a "stop" in the gate chat. */
+  #beforeStop = Number.NEGATIVE_INFINITY;
+  /** A "start" sent at or after this is newer than every "stop". */
+  #afterStop = Number.NEGATIVE_INFINITY;
+  /** When the last "start" was sent whose order against the last "stop" was in doubt. */
+  #doubtedStart?: number;
   #strangersLoggedAt?: number;
   #strangersUnlogged = 0;
   /** By code: what each question is about, in gate words only. */
@@ -103,7 +108,7 @@ export class ChatRoute {
    * no settings.
    */
   stopFromRelay(): void {
-    this.#noteStop(this.#clock.now().getTime());
+    this.#noteStop();
     this.#start(this.#turnOff('relay'));
   }
 
@@ -189,10 +194,7 @@ export class ChatRoute {
     const command = /^[\s\p{P}]*[/／]/u.test(message.text);
     if (word === 'start' && !command) {
       if (!current) return this.#note('chat_ignored', 'refuse', 'old');
-      if (!this.#beforeStop(message.sentAt)) return this.#start(this.#turnOn());
-      this.#note('chat_ignored', 'refuse', 'before_stop');
-      this.#start(this.say('That "start" was sent before the last "stop". Send it again.'));
-      return;
+      return this.#startIfNewer(message.sentAt);
     }
     if (!current) return this.#note('chat_ignored', 'refuse', 'old');
 
@@ -206,25 +208,44 @@ export class ChatRoute {
     this.#start(this.say(this.#openQuestions()));
   }
 
-  /** Whole seconds, because a chat may give no finer time for a message. */
-  #noteStop(sentAt: number): void {
-    const wholeSecond = (time: number) => Math.floor(time / 1000) * 1000;
-    const now = this.#clock.now().getTime();
-    let second = wholeSecond(sentAt);
-    // A time far ahead, or none, must not hold "start" back: the gate's own clock is used.
-    if (!(second <= now + CLOCK_TOLERANCE_MS)) {
-      if (second > this.#stoppedAheadAt) this.#stoppedAheadAt = second;
-      second = wholeSecond(now);
+  /**
+   * Remembers when a "stop" was sent. Only the chat's own times can be compared exactly, in
+   * whole seconds, because a chat may give no finer time. Without one (the relay), or with one
+   * that the gate's clock cannot believe, a "start" may be in doubt, but is never refused for good.
+   */
+  #noteStop(sentAt?: number): void {
+    const latest = this.#clock.now().getTime() + CLOCK_DOUBT_MS;
+    let after = latest + 1;
+    if (sentAt !== undefined) {
+      const second = Math.floor(sentAt / 1000) * 1000;
+      if (second <= latest) this.#beforeStop = Math.max(this.#beforeStop, second);
+      after = Number.isNaN(second) ? Number.POSITIVE_INFINITY : second;
     }
-    if (second > this.#stoppedSentAt) this.#stoppedSentAt = second;
+    this.#afterStop = Math.max(this.#afterStop, after);
+    this.#doubtedStart = undefined;
   }
 
-  /** True if a "start" sent then may be older than a "stop". */
-  #beforeStop(sentAt: number): boolean {
-    if (sentAt < this.#stoppedSentAt) return true;
-    // The chat's clock may really be far ahead: then a "start" is too, and its own order holds.
-    const ahead = sentAt > this.#clock.now().getTime() + CLOCK_TOLERANCE_MS;
-    return ahead && sentAt < this.#stoppedAheadAt;
+  /** Starts only if the "start" was sent after the last "stop" (R5.7). */
+  #startIfNewer(sentAt: number): void {
+    if (sentAt < this.#beforeStop) {
+      this.#note('chat_ignored', 'refuse', 'before_stop');
+      this.#start(this.say('That "start" was sent before the last "stop". Send it again.'));
+      return;
+    }
+    // One sent later than a doubtful one answers the request to send it again.
+    const again = this.#doubtedStart !== undefined && sentAt > this.#doubtedStart;
+    if (sentAt >= this.#afterStop || again) return this.#start(this.#turnOn());
+    // The latest of them counts, so that none sent before it can pass by coming again. A date
+    // the gate's clock cannot believe is not held against what follows.
+    const latest = this.#clock.now().getTime() + CLOCK_DOUBT_MS;
+    const known = Math.max(sentAt, this.#doubtedStart ?? sentAt);
+    this.#doubtedStart = known > latest ? sentAt : known;
+    this.#note('chat_ignored', 'refuse', 'maybe_before_stop');
+    this.#start(
+      this.say(
+        'Not started: that "start" may have been sent before the last "stop". Send "start" again.',
+      ),
+    );
   }
 
   /** The first gets an entry, later ones are counted, so that they cannot flood the log. */
@@ -274,6 +295,11 @@ export class ChatRoute {
         text = this.#gate.stopped
           ? 'Still stopped: "start" could not be written to the log. Fix the log, then send "start" again.'
           : 'Inky was not stopped. The log cannot be written, so actions are refused.';
+        break;
+      case 'restart_needed':
+        text =
+          'Still stopped: the folder that holds the stop state is missing or was replaced. Restart Inky, then send "start".' +
+          (result.staysStopped ? '' : ' Warning: if Inky restarts, it might come back on.');
         break;
       case 'not_saved':
         text =

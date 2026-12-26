@@ -26,7 +26,6 @@ export class Operation {
   #generation: number;
   #ended: boolean;
   #parent?: Operation;
-  #requests = 0;
 
   constructor(state: StopState, current: AsyncLocalStorage<Operation>, parent?: Operation) {
     this.#state = state;
@@ -34,16 +33,6 @@ export class Operation {
     this.#parent = parent;
     this.#generation = state.generation;
     this.#ended = state.stopped || parent?.live === false;
-  }
-
-  /** How many requests that could read or change the calendar were allowed to go out. */
-  get requests(): number {
-    return this.#requests;
-  }
-
-  countRequest(): void {
-    this.#requests++;
-    this.#parent?.countRequest();
   }
 
   /** Once false, false for good: a later "start" does not revive it. */
@@ -68,9 +57,18 @@ export class Operation {
 export class CalendarGuard {
   readonly state: StopState;
   #current = new AsyncLocalStorage<Operation>();
+  #requests = 0;
 
   constructor(state: StopState) {
     this.state = state;
+  }
+
+  /**
+   * How many requests that could read or change the calendar were allowed to go out, by any
+   * operation. So that none can be missed, whoever wants to know what went out compares this.
+   */
+  get requests(): number {
+    return this.#requests;
   }
 
   operation(): Operation {
@@ -85,6 +83,6 @@ export class CalendarGuard {
     const operation = this.#current.getStore();
     if (!operation) throw new Error('a calendar request outside an operation');
     operation.assertLive();
-    if (kind !== 'token_refresh') operation.countRequest();
+    if (kind !== 'token_refresh') this.#requests++;
   };
 }

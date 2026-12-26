@@ -1,6 +1,8 @@
 // Whether "stop" is in force (plan section 3.9, R5). A flag in memory and stop.json on disk:
 // either one is enough to be stopped, and only a saved and readable "not stopped" counts as
 // running (R5.6). Every method is synchronous, so a "stop" is in force before anything else runs.
+// The folder of stop.json is known by the random identifier in its file `id`. Once that is missing
+// or another, the gate is stopped until it is restarted.
 
 import { randomUUID } from 'node:crypto';
 import {
@@ -10,21 +12,23 @@ import {
   fstatSync,
   fsyncSync,
   ftruncateSync,
+  lstatSync,
   openSync,
   readFileSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Clock } from '../types.ts';
-import { assertRuntimeLocation } from './log.ts';
+import { assertRuntimeLocation, RuntimeLocationError } from './log.ts';
 
 const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = constants;
 
 // The whole file, exactly. Anything else, including a second "stopped" key, means stopped.
 const RUNNING = /^\{"stopped":false,"since":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"\}\n$/;
+// The file `id`, exactly: a part of one is not accepted.
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\n$/;
 /** Longer than any valid file, so that a huge one is never read. */
 const MAX_BYTES = 100;
 
@@ -44,30 +48,119 @@ function withFile<T>(path: string, flags: number, use: (fd: number) => T): T {
 /** Makes a rename or a removal in this folder last through a crash. */
 const syncFolder = (file: string) => withFile(dirname(file), O_RDONLY, fsyncSync);
 
+/** The text of a small ordinary file, or nothing. A link is not followed. */
+function readSmall(file: string): string | undefined {
+  try {
+    return withFile(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
+      const stats = fstatSync(fd);
+      if (!stats.isFile() || stats.size > MAX_BYTES) return undefined;
+      return readFileSync(fd, 'utf8');
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Checked again at each use, because a folder can be replaced by a link. The file's own name is
+ * not followed: a link there is refused when read and replaced when written.
+ */
+function located(path: string): string {
+  assertRuntimeLocation(path);
+  return join(assertRuntimeLocation(dirname(path)), basename(path));
+}
+
+const idFile = (file: string) => join(dirname(file), 'id');
+
+/** The identifier of the folder of `file`. Throws unless there is a valid one. */
+function readId(file: string): string {
+  const id = readSmall(idFile(file));
+  if (id === undefined || !ID.test(id)) throw new Error('no valid ID');
+  return id;
+}
+
+const record = (stopped: boolean, clock: Clock) =>
+  `${JSON.stringify({ stopped, since: clock.now().toISOString() })}\n`;
+
+/**
+ * For first setup only, in a folder that exists: its `id`, and a stop.json at `path` that says not
+ * stopped. Throws, changing nothing, if either is there already. A folder left half made has no
+ * valid `id` or no readable stop.json, so it cannot run.
+ */
+export function createState(path: string, clock: Clock): void {
+  const file = located(path);
+  const id = idFile(file);
+  if ([file, id].some((name) => lstatSync(name, { throwIfNoEntry: false }))) {
+    throw new Error(`Inky has state here already, so nothing was changed: ${dirname(path)}`);
+  }
+  const made: string[] = [];
+  const create = (name: string, text: string) =>
+    withFile(name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, (fd) => {
+      made.unshift(name);
+      fchmodSync(fd, 0o600);
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    });
+  try {
+    create(file, record(false, clock));
+    // Last: without it the folder is not accepted.
+    create(id, `${randomUUID()}\n`);
+    syncFolder(file);
+  } catch (error) {
+    for (const name of made) {
+      try {
+        unlinkSync(name);
+      } catch {
+        // Cannot be removed. The error that led here is the one to report.
+      }
+    }
+    throw error;
+  }
+}
+
 export class StopState {
   #path: string;
   #clock: Clock;
   #stopped: boolean;
   #generation = 0;
-  /** True while a "stop" is in force that a restart might not know of. */
   #unsaved = false;
-  /** The folder the state was read from, by identity: another may answer to its name. */
-  #folder?: string;
+  /** The identifier of the folder the state was read from. */
+  #id: string;
+  /** Set for good once that folder was not found. */
+  #lost = false;
 
+  /** Throws unless the folder of `path` has a valid `id`: the gate then does not start. */
   constructor(path: string, clock: Clock) {
     this.#path = path;
     this.#clock = clock;
-    const file = this.#file();
     try {
-      this.#folder = identity(dirname(file));
-    } catch {
-      // There is no folder yet, so there is nothing to compare with.
+      this.#id = readId(located(path));
+    } catch (error) {
+      if (error instanceof RuntimeLocationError) throw error;
+      throw new Error(
+        `Inky cannot start: the folder for its stop state, or the ID file in it, is missing or cannot be read: ${dirname(path)}`,
+      );
     }
     this.#stopped = !this.#savedAsRunning();
   }
 
+  /**
+   * True once the folder has been missing or another one, also if it came back. Only a restart
+   * can accept a folder again.
+   */
+  get folderLost(): boolean {
+    this.#atHome();
+    return this.#lost;
+  }
+
+  /** True while a "stop" is in force that a restart might not know of. */
+  get unsaved(): boolean {
+    return this.#unsaved;
+  }
+
   get stopped(): boolean {
-    return this.#stopped || !this.#savedAsRunning();
+    // The folder first, so that its loss is noticed also while stopped.
+    return this.folderLost || this.#stopped || !this.#savedAsRunning();
   }
 
   /** Grows with every "stop", so that what began before one can tell, also after a "start". */
@@ -102,6 +195,8 @@ export class StopState {
    * false if a restart might not.
    */
   start(): { started: true } | { started: false; staysStopped: boolean } {
+    // Nothing is written into a folder that is not the one.
+    if (this.folderLost) return { started: false, staysStopped: !this.#unsaved };
     try {
       this.#replace(false);
     } catch {
@@ -115,22 +210,24 @@ export class StopState {
     return { started: true };
   }
 
-  /**
-   * Checked again at each use, because a folder can be replaced by a link. The file's own name is
-   * not followed: a link there is refused when read and replaced when written.
-   */
+  /** Whether the folder has the right `id` now. */
+  #atHome(): boolean {
+    try {
+      if (readId(this.#file()) === this.#id) return true;
+    } catch {
+      // Missing or unreadable.
+    }
+    this.#lost = true;
+    return false;
+  }
+
   #file(): string {
-    assertRuntimeLocation(this.#path);
-    return join(assertRuntimeLocation(dirname(this.#path)), basename(this.#path));
+    return located(this.#path);
   }
 
   #savedAsRunning(): boolean {
     try {
-      return withFile(this.#file(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
-        const stats = fstatSync(fd);
-        if (!stats.isFile() || stats.size > MAX_BYTES) return false;
-        return RUNNING.test(readFileSync(fd, 'utf8'));
-      });
+      return RUNNING.test(readSmall(this.#file()) ?? '');
     } catch {
       return false;
     }
@@ -140,11 +237,11 @@ export class StopState {
   #replace(stopped: boolean): void {
     const file = this.#file();
     const temporary = `${file}.${randomUUID()}.tmp`;
-    const since = this.#clock.now().toISOString();
+    const text = record(stopped, this.#clock);
     try {
       withFile(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, (fd) => {
         fchmodSync(fd, 0o600);
-        writeFileSync(fd, `${JSON.stringify({ stopped, since })}\n`);
+        writeFileSync(fd, text);
         fsyncSync(fd);
       });
       renameSync(temporary, file);
@@ -161,10 +258,12 @@ export class StopState {
 
   /**
    * Three ways to make a restart come up stopped: save it, remove the file (missing means
-   * stopped), or empty the file where it is. True only if one of them was done and synced, in the
-   * folder the state was read from. What cannot be reached is not saved.
+   * stopped), or empty the file where it is. True only if one of them was done and synced, with
+   * the right `id` in the folder before and after. They are tried in any folder, since they can
+   * only make a restart come up stopped.
    */
   #saveStopped(): boolean {
+    const before = this.#atHome();
     const ways = [
       () => this.#replace(true),
       () => {
@@ -181,16 +280,11 @@ export class StopState {
     for (const way of ways) {
       try {
         way();
-        return this.#folder === undefined || identity(dirname(this.#file())) === this.#folder;
+        return this.#atHome() && before;
       } catch {
         // Try the next.
       }
     }
     return false;
   }
-}
-
-function identity(folder: string): string {
-  const { dev, ino } = statSync(folder, { bigint: true });
-  return `${dev}:${ino}`;
 }
