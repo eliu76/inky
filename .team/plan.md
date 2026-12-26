@@ -235,6 +235,17 @@ Delivery (R3.12): create the approval, then send the question. If the send fails
 
 On "yes": reload policy (now `refuse` or invalid: do not run, R2.5); re-read the target and compare the fingerprint; list the proposed time and see whether any busy event not in `shownOverlapIds` overlaps it. If changed or newly busy: run nothing, send a new question with a new code (R3.4). Otherwise run at once (R3.11), using the just-read etag as `If-Match`.
 
+**Who checks before the write (lead, 2026-12-26, from the T4 review; built in T4b).** The executor does not call a check itself. It works in two steps:
+
+```ts
+type Prepared =
+  | { kind: 'send'; send: () => Promise<GateResponse> }   // exactly one write
+  | { kind: 'stop'; response: GateResponse };             // for example changed or now busy: nothing was sent
+type Executor = (approved: Approved) => Promise<Prepared>; // may only read
+```
+
+The gate awaits the executor, then in one synchronous block checks that the approval still holds and calls `send` once. An executor cannot skip, repeat or swallow that check. "The action starts" (R3.5) means the call to `send`. `beforeRequest` still checks "stop" before every request, including a token refresh inside `send` (R5.4). T8 gives the executor a read-only view of the calendar until `send`.
+
 `fingerprint` = hash of title, description, location, start, end, sorted guest addresses, status, organizer. It ignores guests' responses (see spec problem 4).
 
 ### 3.6 Chat route
@@ -370,6 +381,11 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 Steps: record, digest, expiry, claim, tick, and an `invalidate` used by T5 when delivery fails; `gate.ts` facade with an injected executor so it is testable before T8.
 Test: `pnpm vitest run tests/approvals.test.ts`.
 
+### T4b. The gate makes the last check itself (R3.1, R3.5-R3.8, R6.1, R6.3). Depends: T4
+Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
+Steps: the two-step executor in 3.5, and the T4 review findings listed in `state.md`.
+Test: `pnpm vitest run tests/approvals.test.ts`.
+
 ### T5. Chat route and messages (R3.2, R4.1, R4.3, R4.4, R4.6). Depends: T4
 Files: `src/gate/chat.ts`, `src/gate/message.ts`, `src/gate/settings.ts`, `src/gate/gate.ts`, `config.example/settings.example.yaml`, `tests/chat.test.ts`, `tests/message.test.ts`.
 Also covers R3.12: a failed send refuses the action, and a later "yes" with that code changes nothing.
@@ -386,7 +402,7 @@ Tests include next week across a year end and both DST changes, 200 events under
 Test: `pnpm vitest run tests/read.test.ts tests/free-time.test.ts`.
 
 ### T8. Create, move, cancel, guests (R1.5, R1.6, R2.5, R3.4, R3.11, R7.6-R7.9, R7.11, R7.12). Depends: T5, T6, T7
-Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`.
+Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `src/types.ts` (add the refusal `too_many_open`), `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`.
 From the T2 review: a guest written with a look-alike `＠` or only invisible characters (such as U+3164) reaches the name lookup. It must end in `needs_input`, never in an address.
 Steps: refuse recurring, all-day, non-`default` eventType and unknown events; validate dates strictly (reject 30 February); success only after the calendar's reply.
 Test: `pnpm vitest run tests/write.test.ts tests/guests.test.ts tests/boundary.test.ts`.

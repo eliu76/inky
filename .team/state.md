@@ -9,10 +9,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | User approval | done | user | 0 | "yes to all", 2026-12-26 |
 | Spec update after approval | done | pm | 0 | Diff read by the lead; `plan.md` aligned |
 | T1 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
-| T1b | doing | backend-dev | 0 | Sent, with the T3 review's minor findings added |
+| T1b | review | reviewer | 0 | Scope clean. Lead's run of the full suite: 507 pass, 1 skipped (root). Known defect: a log test uses `/dev/null` |
 | T2 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T7 and T8 |
 | T3 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
-| T4 | doing | backend-dev | 0 | Sent |
+| T4 | done | backend-dev | 0 | Reviewer PASS, findings moved to T4b |
+| T4b | doing | backend-dev | 0 | Sent. Must be done before T5 |
 | T5 | todo | backend-dev | 0 | |
 | T6 | todo | backend-dev | 0 | |
 | T7 | todo | backend-dev | 0 | |
@@ -37,6 +38,17 @@ Files: `tests/setup/no-network.ts`, `fakes/calendar.ts`, `src/types.ts`, `tests/
 - Tests fail when each behaviour in the T1 review's finding 5 is broken: `sendUpdates: 'none'` on move and cancel, the user left out of invites, etag change on delete, `not_found` for deleted events, the `timeMax` filter, copies from `requests` and `events()`, no `await` after `beforeRequest`, time normalisation, and the guard's `afterAll`.
 
 - The log (T3 review): an entry whose write failed never appears later as a complete entry; overlong identifiers are rejected, not cut; an empty `action` is rejected; tests cover `O_NOFOLLOW`, `O_NONBLOCK`, the regular-file check and comparing folders by identity.
+
+### T4b: the gate makes the last check itself
+
+Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
+
+- The two-step executor in `plan.md` 3.5: the executor may only read, then the gate checks and calls `send` once.
+- After `send` is called, the answer never says "not run". An executor or `send` that returns nothing, or something malformed, is a failure with a result entry.
+- A clock rollback before the write is logged as such. An approval that ends while its executor is still preparing is logged once, even if the executor never finishes. An action already sent is not logged as refused.
+- `invalidateAll` reports which actions were already sent and are still unfinished (T6 must name them, R5.5).
+- Sparse arrays and arrays with extra properties are rejected in a proposal.
+- Tests fail if the code range shrinks, the limit of 5 changes, the monotonic rollback check goes, or a code or raw error text reaches a response.
 
 ## Open for the user
 
@@ -70,3 +82,6 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: Free-time searches had no maximum range. Lead set 31 days, to be built in T7.
 - 2026-12-26: T3 passed review. A failed write is always reported, but the log could later show that entry as if it had succeeded; fixed in T1b. Log readers must skip blank lines.
 - 2026-12-26: T2 passed review. The test skipped for root was run as another user and passes. T4 started beside T1b; their file lists do not overlap.
+- 2026-12-26: At most 5 approvals can be open; a sixth is refused and logged. T8 adds the refusal reason `too_many_open`.
+- 2026-12-26: `/dev/null` in this container went to mode 600 at 04:00:53, during the T3 review's broken-copy tests. With the regular-file check removed, `tests/log.test.ts` changes the mode of the real device when run as root. The lead restored mode 666. The test must use a harmless target instead (T1b).
+- 2026-12-26: T4 passed review with no way found to misuse an approval in the current code. Because a mistake in T8 could have skipped the final check, the gate now has to make it (T4b).
