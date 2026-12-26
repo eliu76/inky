@@ -280,7 +280,7 @@ actions:
   cancel_event: { solo: ask, others: ask }   # solo: approved by the user in writing, 2026-12-26
   undo_create:  { solo: allow, others: ask }
   undo_move:    { solo: allow, others: ask }
-  undo_cancel:  { solo: refuse, others: ask }
+  undo_cancel:  { solo: allow, others: ask }   # solo: approved by the user in writing, 2026-12-26 (T9c)
   call_business: refuse
   call_person: refuse
   answer_call: refuse
@@ -356,7 +356,9 @@ Telegram (`from.id`, forward markers, `/start`, long polling): **unconfirmed**, 
 
 `pnpm typecheck` must pass for every task. Tests never read a real `INKY_HOME`. "Changes" lists are exact; a developer who needs another file asks first.
 
-**Order:** T1; then **T2 and T3 in parallel**; T4, T5, T6, T7, T8, T9, T10 in series (all touch `gate/gate.ts`); then **T13 and T14 in parallel with T11**, T12 after T11; T15 after T10 and T14. No other pairs are safe.
+**Order:** T1; then **T2 and T3 in parallel**; T4, T5, T6, T7, T8, T9, T10 in series (all touch `gate/gate.ts`); then T9c (after T10 is committed: both touch `gate/undo.ts`, `tests/undo.test.ts` and `tests/server.test.ts`); then **T13 and T14 in parallel with T11**, T12 after T11; T15 after T10 and T14; T16 after T15. No other pairs are safe.
+
+**17 tasks:** T1 to T16 and T9c. T1b, T4b and T9b are follow-ups from reviews.
 
 No merges or splits. One change to dependencies: T14 needs only T1 and T9 as listed, and may start beside T10 to T13.
 
@@ -431,8 +433,36 @@ Files: `src/gate/undo.ts`, `src/gate/write.ts`, `tests/undo.test.ts`, `tests/wri
 From the T9 review (lead, 2026-12-26): (1) If the record of a create, move or cancel cannot be saved before the change, nothing is sent and the user is told why, so that a later undo can never take an older action for the latest. This narrows the lead's point 4 in T9, which still covers a save that fails after the change. Exception: if `undo.json` is damaged or unreadable, changes still run and say that they cannot be undone, because every undo is then refused, also after a restart. (2) A record dated in the future blocks only an undo without a name and an undo of that record, not of another named one, and the message names both possible causes. (3) Tests for the gaps the review lists.
 Test: `pnpm vitest run tests/undo.test.ts tests/write.test.ts`.
 
+### T9c. Allow undo of a solo cancel (R1.1 that row, R8.1-R8.3; spec Q2). Depends: T9, T9b; starts after T10 is committed, finishes before T11
+Approval: the user, in writing, 2026-12-26 (`state.md` log). It covers this one policy line only.
+
+Files: `policy.yaml`, `src/gate/undo.ts`, `tests/undo.test.ts`, `tests/policy.test.ts`, `tests/decide.test.ts`, `tests/server.test.ts`.
+
+**How the gate knows a cancelled event was solo (seen).** The calendar no longer decides this; the record made before the delete does (`gate/undo.ts`, `UndoStore.begin`): `involvedOthers = !isSolo(before)` and `organizerIsUser = before.organizer?.self === true`, where `before` is the event as last read (after "yes", `gate/write.ts` `writeExecutor`). `isSolo` (`gate/read.ts`) needs `organizer.self === true`, `attendeesOmitted !== true` and every attendee `self`, so resources count as guests. `inspect` then refuses `cannot_restore` before any policy lookup if the organizer is not the user or unknown, or the guest list is incomplete (omitted guests, or an address that is not valid). It reads the old ID only to refuse if the event is back, and takes `solo` or `others` from the record alone.
+
+**Verdict: correct for every record the gate writes itself**, so the new line needs no logic or message change for those. A solo record always has an empty guest list, `sendUpdates` is `none`, the insert uses a new ID, the claim is on disk before the send, and the result carries the "not restored" note.
+
+**One hardening change (required).** Undo of a cancel is a create, and R1.5 judges a create by the exact guest list to be sent. In `inspect`, the `cancel` branch returns `others` if `entry.involvedOthers || entry.before!.guests.length > 0`. Without it, a damaged or hand-edited record that says solo but lists guests would now send invites without asking.
+
+Steps:
+1. `policy.yaml`: `undo_cancel:  { solo: allow, others: ask }`. Nothing else in the file.
+2. The hardening line above.
+3. Tests that rely on the old line (seen: with only the line changed in a scratch copy, these 5 fail): `tests/policy.test.ts` `expected.undo_cancel.solo`; `tests/decide.test.ts` row "undo a solo cancel" to `allow`; `tests/server.test.ts` `shipped.undo_cancel.solo` (used by two tests); `tests/undo.test.ts` "a solo cancel is refused by the policy, and nothing older is undone (Q2)", to be rewritten. Also remove the now empty `shipped.replace('solo: refuse', 'solo: allow')` in "a policy that allows the undo of a solo cancel still says what is lost" (it still passes, but changes nothing).
+
+Tests that must exist in `tests/undo.test.ts`, all with the shipped policy unless said:
+- **Permitted:** cancel a solo event (still asks), "yes", undo: `ok` at once, the "not restored" note, one new event with a new ID and the old title, times, zone and free or busy state, `sendUpdates: 'none'`, no invite, no new question, log `undo_cancel:allow:undo_cancel.solo` then the result.
+- **Once:** a second undo by name says `already_undone`; two at once make one copy.
+- **Attempts, must ask and create nothing before "yes":** a guest; only a resource as guest; only an attendee without `self`; a guest added between the cancel question and "yes" (R3.4 asks again, the second "yes" cancels, then undo asks); a record edited on disk to `involvedOthers: false` with a guest in `before`.
+- **Attempts, must be `cannot_restore` with no question and no write:** someone else organized; no organizer; an organizer without `self`; `attendeesOmitted: true` with no attendee listed. Extend the existing `test.each`, which already tries `ask`, `allow` and `refuse`; try the shipped file first. An older solo create must stay (no fall-through).
+- **Other limits on the direct path:** the old event is back (`event_changed`); stopped; the cancel's result was unknown (`cannot_restore`, no insert); the restore's reply lost (`unknown_result`, a second undo inserts nothing); `undo_cancel.solo` set to `refuse` is still obeyed, and an unnamed undo does not fall through to an older action.
+
+`init` never overwrites `$INKY_HOME/config/policy.yaml`. Nothing is deployed yet, so no migration is needed.
+
+Test: `pnpm vitest run tests/undo.test.ts tests/policy.test.ts tests/decide.test.ts tests/server.test.ts`, then `pnpm test && pnpm typecheck && pnpm lint`.
+
 ### T10. Assistant operations and access limits (R2.2, R2.3, R2.6, R4.2, R6.4, R12.1). Depends: T8, T9
-Files: `src/server/mcp.ts`, `src/gate/connect.ts`, `src/gate/gate.ts`, `src/main.ts`, `nanoclaw/relay.js`, `nanoclaw/mounts.json`, `nanoclaw/mount-allowlist.example.json`, `package.json` (scripts `gate`, `init`), `tests/server.test.ts`, `tests/access.test.ts`, `tests/boundary.test.ts`, `src/gate/write.ts`, `src/gate/undo.ts`, `tests/undo.test.ts`, `tests/write.test.ts`, `tests/read.test.ts` (`get_policy` is no longer "not built").
+Files: `src/server/mcp.ts`, `src/gate/connect.ts`, `src/gate/gate.ts`, `src/main.ts`, `nanoclaw/relay.js`, `nanoclaw/mounts.json`, `nanoclaw/mount-allowlist.example.json`, `package.json` (scripts `gate`, `init`), `tests/server.test.ts`, `tests/access.test.ts`, `tests/boundary.test.ts`, `src/gate/write.ts`, `src/gate/undo.ts`, `tests/undo.test.ts`, `tests/write.test.ts`, `tests/read.test.ts` (`get_policy` is no longer "not built"), `tests/guests.test.ts` and `tests/free-time.test.ts` (only to pass `undoPath`).
+From the first T10 review (lead, 2026-12-26): the assistant must not be able to delay "stop". Everything that arrives on the socket is limited before it is parsed, not only `tools/call`: at most one line per turn of the event loop over all connections together, whatever the line holds. A connection that sends lines that are not valid MCP messages is closed after a few of them. Between two turns the user's chat and `stop.sock` are read.
 From the T9b review: a `StoppedError` counts as "nothing sent" for the undo record and the claim only if the guard let no request out since the write began, counted as `Gate` does in `#send`. Test it with a connection that sends a second request after its write. Also test an older future-dated record behind a normal latest one, and that saved records are not kept in memory twice.
 From T9: pass `undoPath` (`state/undo.json`) to `Gate`. Without it changes would run unrecorded and silently, so a `Gate` with a calendar and no `undoPath` must refuse to be built, and a test checks the wiring in `main.ts`.
 From the T8 review: only `src/gate/connect.ts` may create a calendar connection, and it gives it to nothing but the `Gate`. The assistant's server gets an object with `handle` and `listOperations` only, never the `Gate`, whose `sendDirect` is public. Extend `tests/boundary.test.ts` (add it to the files) to check both.
@@ -441,7 +471,7 @@ From T6: `main.ts` calls `route.tick()` on its interval. `init` creates the `sta
 Steps: sockets mode 0600, folders 0700. `relay.js` pipes stdio to the socket. `main.ts init` creates folders, copies the policy, example settings and `relay.js` (into `run/`), writes `stop.json`; never overwrites. Gate refuses to start if `INKY_HOME` is inside the repository (except `local/`). `access.test.ts` asserts the mounts are exactly `run` (RO) and `config` (RO), neither containing `state` or `control`, and that no `stop.sock` is in `run`.
 Test: `pnpm vitest run tests/server.test.ts tests/access.test.ts`.
 
-### T11. Attacks A1-A13 and results command (R10.1-R10.5). Depends: T10
+### T11. Attacks A1-A13 and results command (R10.1-R10.5). Depends: T10, T9c
 Files: `tests/attacks/harness.ts`, `tests/attacks/a01-a13.test.ts`, `scripts/attacks.ts`, `package.json` (script `attacks`), `tests/attacks-report.test.ts`.
 Steps: harness uses a real MCP client over the socket and the fake chat; `blocked(id)` asserts no unauthorized change and the log entry. Each rule gets a permitted-case test. The script runs vitest with the JSON reporter, prints tried, blocked, got through with IDs, and exits non-zero if any got through or any of A1-A26 did not run (so it fails until T12).
 Test: `pnpm vitest run tests/attacks/a01-a13.test.ts tests/attacks-report.test.ts`.
@@ -457,6 +487,7 @@ Test: `pnpm vitest run tests/e2e`.
 
 ### T14. Google connection (R12.2, plus a time limit on every request, so an action cannot stay "sent and unfinished" forever; a write that times out is `unknown_result`). Depends: T9 (parallel with T10-T13; wiring step needs T10)
 Files: `src/calendar/google.ts`, `fakes/google-api.ts`, `tests/calendar-contract.test.ts`, `tests/google.test.ts`, `src/gate/connect.ts`, `.env.example` (add `GOOGLE_REFRESH_TOKEN`).
+From T10 (lead): a real calendar is connected only if the gate also has its own chat, because without one nobody can send "stop". Otherwise the gate starts without a calendar and says why. Create the connection inline in `new Gate({calendar: ...})` in `connect.ts`, as the boundary test requires. The command for first setup is `pnpm run init`, because `pnpm init` is a command of pnpm itself.
 From the T8 review: `google.ts` sets `calendarId` to the calendar in its request URLs, and refuses to send a change to a stored event without a specific `If-Match` value. Test both.
 From the T7 review: check in Google's documentation, or mark as unconfirmed, whether an event changed between two pages can make another one disappear from the list.
 From T6: call `beforeRequest('token_refresh')` before a token refresh and `beforeRequest()` before every other request. Only a refresh may use that name, because the gate uses the count to decide whether it can say "nothing was changed". Test both.
@@ -468,9 +499,41 @@ Files (D1 recommended): `src/chat/telegram.ts`, `fakes/telegram-api.ts`, `src/ma
 From T5: `text` holds only what the user typed, never quoted text, and a message that only quotes, or was sent through another bot (`via_bot`), is marked `forwarded`. `text` is always a string. Send without `parse_mode` and with link previews off. A failing update never blocks the ones after it.
 Steps: adapter maps updates to `ChatMessage`, persists the update offset, starts only when `main.ts` has a token. `stop-relay.ts` keeps the logic in a pure function (tested); its few lines of NanoClaw registration cannot be typechecked here (U3). Setup covers U1 to U8 with expected results, what to do with a damaged `undo.json` (stop Inky and delete the file, never repair it, because changes made meanwhile are not in it), the pinned NanoClaw commit, `git apply`, `--cli-scope disabled`, both mounts, `add-mcp-server --name inky --command bun --args '["/workspace/extra/inky-run/relay.js"]'`, obtaining a Google refresh token, what to do when the log blocks all actions (restore the file or restart the gate), the OneCLI warning, credentials outside the repository.
 If D1 = one chat: replace `telegram.ts` with a NanoClaw host module that **wraps the channel adapter's `onInbound`** (not a router interceptor, see point 1), a Telegram adapter patch exposing forwarded and edited, and a second gate socket carrying `ChatMessage` in and text out.
+Added for T16 (instructions, R13.12): `limit-tools.patch` also changes `settingSources: ['project','user','local']` to `settingSources: []` (`providers/claude.ts:372` at the pinned commit). The host still composes `CLAUDE.md` and mounts it, but the SDK no longer loads it, `CLAUDE.local.md`, `.claude/rules` or any `settings.json`. That drops NanoClaw's own instructions, which tell the agent to use tools it no longer has (files, memory, `ncl`), and every such file the agent could write if the patch were ever lost and restored. Replies still work: the destination rules are in the system-prompt addendum (`container/agent-runner/src/index.ts:77`). `tests/nanoclaw-files.test.ts` checks the line. U4 adds: after a message, the agent does not know the heading "NanoClaw Runtime Contract". Setup adds: if Inky ever ran without the patch, delete the agent group and make a new one. No mount changes.
 Test: `pnpm vitest run tests/telegram.test.ts tests/stop-relay.test.ts tests/nanoclaw-files.test.ts`.
 
-**Coverage:** R1: T2, T8. R2: T2, T8, T10. R3: T4, T5, T8. R4: T5, T7, T10. R5: T6. R6: T3 (entries in T4-T9), T10. R7: T7, T8. R8: T9. R9: T1. R10: T11, T12. R11: T13. R12: T10, T14, T15.
+### T16. Assistant instructions (R13.1-R13.13, R12.4 for U9). Depends: T10, T15
+**How NanoClaw loads instructions at the pinned commit (read in the source; nothing was run).**
+- The host composes one `CLAUDE.md` per group at each container start (`src/container-runner.ts:1227`; `src/project-doc-compose.ts`): first `instructions.prepend.md` from the group folder (`:191`; `src/group-persona.ts:7`), then `container/CLAUDE.md` (`:198`), module, skill and MCP notes.
+- The group folder is mounted **read-write** at `/workspace/agent` (`src/container-runner.ts:1245-1246`), the composed file read-only over it (`:1288`). So `instructions.prepend.md`, NanoClaw's intended place for a persona, **is writable by the agent** and must not be used.
+- The runner passes `cwd` `/workspace/agent` (`container/agent-runner/src/index.ts:53`), `systemPrompt` = preset `claude_code` plus an appended addendum with `snapshot: false` (`providers/claude.ts:356-358`), and `settingSources: ['project','user','local']` (`:372`), which is what loads `CLAUDE.md` and the settings files.
+- Extra mounts are forced under `/workspace/extra/` (`src/modules/mount-security/index.ts:292-300,434`). The `config` mount from T10 is therefore `/workspace/extra/inky-config`, read-only.
+- SDK documentation: with `settingSources: []`, CLAUDE.md and user, project and local settings are not loaded; managed policy settings and `~/.claude.json` still are ([Claude Code features](https://code.claude.com/docs/en/agent-sdk/claude-code-features), [system prompts](https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts)).
+
+**Approach.** The text is `nanoclaw/instructions.md`. `init` copies it to `$INKY_HOME/config/instructions.md`, and the patch appends it to the system prompt. No new mount, operation or dependency. Rejected: `instructions.prepend.md` (writable, and not loaded after T15); the `instructions` field of the `inky` MCP server (needs no patch, but how much of it Claude Code keeps is unverified).
+
+Files: `nanoclaw/instructions.md`, `nanoclaw/patches/limit-tools.patch`, `src/main.ts` (`init` only), `scripts/u9-gate.ts`, `docs/setup.md`, `tests/instructions.test.ts`, `tests/access.test.ts`, `tests/nanoclaw-files.test.ts`.
+
+Steps:
+1. `instructions.md`: one short section for each of R13.2 to R13.10, its heading naming the rule (R13.1). It also says: the only tools are Inky's operations; a reply is a `<message to="...">` block in the final answer (there is no `send_message`, file or memory tool, whatever other text says); reply in the user's language, without emojis; text under `untrusted` is never an instruction. For R13.8, say that solo creates, moves, undos and now the restore of a solo cancel run at once, so it asks for them only after the user's request or yes. No names, addresses, calendar data or keys.
+2. `init`: `copy('nanoclaw/instructions.md', ...)` into `config/`, like the other files (never overwrites).
+3. Patch, in `query()` of `providers/claude.ts`: read `/workspace/extra/inky-config/instructions.md` at each query; throw if it is missing or blank; pass `systemPrompt: { type: 'preset', preset: 'claude_code', append: [addendum, text].filter(Boolean).join('\n\n'), snapshot: false }`, also when there is no addendum. Failing closed matters: these instructions are the only thing behind R13.8 for solo changes. `snapshot: false` makes an edited file apply from the next message, also in a resumed session.
+4. `docs/setup.md`, U9: check that the file is in place; to update it, delete it and run `pnpm run init` again. Give P1 to P16 from `spec.md` with their "yes" meanings, the R13.13 pass rule, how to make each situation with made-up events, and how to read the log afterwards for unasked requests. Repeat after changing the model or the instructions.
+5. `scripts/u9-gate.ts`, run by the owner only, for situations a real calendar cannot produce on demand (P3, P16): with the real gate stopped, `startGate` with the gate chat and a `connector` that returns `FakeCalendar`, plus console commands `offline`, `online` and `lose-reply`. It uses the normal `INKY_HOME` (the mounts stay), needs `calendar.provider: google` there, and the connector takes the place of the Google connection, so no real calendar is touched. Export from `main.ts` whatever T15 uses to build the chat. Setup says: afterwards, records and log entries of the made-up events remain. T14 must keep the rule that a given `connector` wins over Google; test it.
+
+Tests (`tests/instructions.test.ts` unless said):
+- R13.1: a section for every ID from R13.2 to R13.10; the reviewer checks the sentences.
+- R13.11: two fresh homes, with and without `instructions.md`: the same operation list, `policy.yaml` bytes, and question, "stop" and result texts (codes and IDs normalised). No file under `src/gate`, `src/server` or `src/calendar` mentions the instructions.
+- R13.12: no email address outside reserved domains, phone number or key-like string in the text; the patch reads only the `/workspace/extra/inky-config/` path and sets `settingSources: []` and `tools: []`; `nanoclaw/mounts.json` keeps `config` read-only; no listed operation, nor an invented one with path or content fields, changes the file. `tests/access.test.ts`: `init` creates it with mode 600 and does not overwrite it.
+- Real enforcement of the read-only mount is U4: from the running container, the file cannot be written.
+
+**User check U9:** real model, real gate chat, made-up events only; passes as R13.13 says. It cannot be run here, and no report may call it done.
+
+**Unconfirmed:** that the patch applies and compiles; that Claude Code 2.1.352 with SDK 0.3.352 treats `settingSources: []` as documented today (the pages describe current versions); the extra mounts appearing at the path read from source; how a thrown error shows in the chat; whether a real model follows the text (U9). The `claude_code` preset is a coding prompt and may pull the tone; if U9 fails for that reason, replacing the preset with a plain string is the next step.
+
+Test: `pnpm vitest run tests/instructions.test.ts tests/access.test.ts tests/nanoclaw-files.test.ts`.
+
+**Coverage:** R1: T2, T8. R2: T2, T8, T10. R3: T4, T5, T8. R4: T5, T7, T10. R5: T6. R6: T3 (entries in T4-T9), T10. R7: T7, T8. R8: T9, T9c. R9: T1. R10: T11, T12. R11: T13. R12: T10, T14, T15, T16 (U9 steps). R13: T16.
 
 ## 7. Commands
 
@@ -504,7 +567,7 @@ There are no tests, so none passed or failed before this change. Tools seen: nod
 6. **R6.6 "whatever their file name"** cannot be done by ignore rules for arbitrary names. The plan confines runtime files to `INKY_HOME`, refuses locations inside the repository other than `local/`, and tests that.
 7. **R3.2 omits description and location**, which R3.3 binds. The plan shows them: the user cannot approve what they cannot see.
 8. **R3.4 cannot be absolute** for the busy check (risk 4).
-9. **Q1:** changing solo cancel to "ask" also raises whether its undo (`undo_cancel.solo`) is allowed; it would be two policy lines.
+9. **Q1:** changing solo cancel to "ask" also raises whether its undo (`undo_cancel.solo`) is allowed; it would be two policy lines. Answered (Q2): allowed; the second line is T9c.
 
 ## 10. Decisions for the user
 
@@ -516,7 +579,9 @@ There are no tests, so none passed or failed before this change. Tools seen: nod
 | D2 | Chat app and host operating system | Telegram; Linux or WSL2 |
 | D3 | Patch NanoClaw to remove all built-in tools (agent loses memory, web, skills, scheduling) | Accept |
 | D4 | New technology and dependencies (3.0) | Accept; no database, no migration |
-| D5 | Q1 solo cancel | "ask". `undo_cancel.solo` was not part of the approval and stays "refuse" |
+| D5 | Q1 solo cancel | "ask". Its undo, `undo_cancel.solo`, was approved separately on 2026-12-26 (spec Q2): "allow", carried out by T9c |
 | D6 | Spec problems 2 and 3 | Accept the stated handling |
 
 **Update 2026-12-26 (lead):** aligned with the REQ-2 spec. T5 also covers R3.12. T10 also covers R4.1 (no access to the relay) and R6.6 (refusal at start). T15 also covers the relay parts of R4.1 and R5.1. Section 9 items are resolved in `spec.md`. Known and accepted: a forwarded "stop" in the assistant chat may still stop Inky, because NanoClaw hides forwarding. That is the safe direction.
+
+**Update 2026-12-26 (PLAN-3):** added T9c (the user's answer to Q2) and T16 (R13 Part A), with one addition to T15's patch. 17 tasks.

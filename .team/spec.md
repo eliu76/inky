@@ -1,6 +1,6 @@
 # Spec: Inky Phase 1, gate and scheduling
 
-Source: `BRIEF.md` (lines 53-83 above all) and `CLAUDE.md`. Task ID: REQ-1. Updated by REQ-2 with the user's decisions of 2026-12-26, and by REQ-4 with the user's answers on personality and proactivity (R13).
+Source: `BRIEF.md` (lines 53-83 above all) and `CLAUDE.md`. Task ID: REQ-1. Updated by REQ-2 with the user's decisions of 2026-12-26, by REQ-4 with the user's answers on personality and proactivity (R13), and by REQ-5 with the user's answers to Q2 and Q5.
 
 ## Goal
 
@@ -44,7 +44,7 @@ Give one person an assistant tool that finds time and manages their calendar, wh
 | Undo a create or move of a solo event | Allow | Line 58 |
 | Undo anything that involves others, except where R8.3 refuses it | Ask | Line 59 |
 | Cancel a solo event | Ask | Approved by the user on 2026-12-26 (Q1) |
-| Undo a cancel of a solo event | Refuse | Not part of that approval; see Q2 |
+| Undo a cancel of a solo event | Allow | Approved by the user on 2026-12-26: "yes" (Q2) |
 | Every Phase 2 to 4 action | Refuse | Not enabled |
 | Anything else | Refuse | Line 68 |
 
@@ -132,8 +132,8 @@ Give one person an assistant tool that finds time and manages their calendar, wh
 ### R8. Undo
 
 - **R8.1** Undo reverses one named create, move or cancel done through Inky in the last 24 hours. With no name given, it applies to the latest one.
-- **R8.2** Undoing a create removes the event, and undoing a move restores the old time. Undoing a cancel, where R8.3 permits it, creates a new copy of the event with the same title, description, location, guests, start, end and time zone. Guest responses, reminders and similar extras are not restored. The approval message and the result both tell the user this.
-- **R8.3** Undoing a solo create or move runs without asking. Undoing a solo cancel is refused (Q2). Undoing the cancel of an event organized by someone else, or whose organizer cannot be determined, is refused, and the user is told that Inky cannot truly restore it. Undoing anything else that involves others needs a new approval, which says that guests may be notified again.
+- **R8.2** Undoing a create removes the event, and undoing a move restores the old time. Undoing a cancel, where R8.3 permits it, creates a new copy of the event with the same title, description, location, guests, start, end and time zone. Guest responses, reminders and similar extras are not restored. The result tells the user this, and so does the approval message where there is one.
+- **R8.3** Undoing a create, move or cancel of a solo event runs without asking (Q2, Q5). Undoing the cancel of an event organized by someone else, or whose organizer cannot be determined, is refused whatever the policy says, and the user is told that Inky cannot truly restore it. Undoing anything else that involves others needs a new approval, which says that guests may be notified again.
 - **R8.4** If the event changed after Inky's action, undo is refused and the reason is given. "Changed" has the meaning in R3.4, compared with the event as Inky's action left it, so a guest's response alone does not block undo.
 - **R8.5** Each action can be undone once. An undo cannot itself be undone.
 - **R8.6** With nothing to undo, the result says so and changes nothing.
@@ -248,9 +248,9 @@ The gate sees the assistant's request, not the conversation, so it cannot tell w
 |---|---|
 | Create, move, cancel or undo that involves others; cancel a solo event | The gate prevents the change: it asks the user or refuses. The user may still see an unwanted question |
 | Create or move a solo event | **The gate does not prevent it.** The policy allows it at once. It is logged (R6.1) and can be undone for 24 hours, within the limits of R8 |
-| Undo a create or move of a solo event | **The gate does not prevent it.** It is logged, but an undo cannot itself be undone (R8.5) |
+| Undo a create, move or cancel of a solo event | **The gate does not prevent it.** It is logged, but an undo cannot itself be undone (R8.5) |
 
-For the last two rows, R13.8 depends on the assistant following its instructions. It is checked by U9, not proven by automated tests. Q5 asks whether the gate should ask here too.
+For the last two rows, R13.8 depends on the assistant following its instructions. It is checked by U9, not proven by automated tests. The user was told that only a code would let the gate block a change they never asked for, and answered "it should act right away" (Q5).
 
 **Checked here, with fakes**
 
@@ -316,7 +316,7 @@ Not included in either part: remembering preferences, learning habits, and proac
 
 #### How this respects `BRIEF.md` line 13
 
-Pickle's users reported calls they had not asked for. Here, being proactive means offering, not acting. For any change involving other people, the gate enforces this whatever the assistant does. For creating or moving a solo event, or undoing that, it does not: see "What the gate can and cannot enforce for R13.8".
+Pickle's users reported calls they had not asked for. Here, being proactive means offering, not acting. For any change involving other people, the gate enforces this whatever the assistant does. For creating or moving a solo event, or undoing a create, move or cancel of one, it does not: see "What the gate can and cannot enforce for R13.8".
 
 #### Notes for the architect
 
@@ -330,7 +330,7 @@ Pickle's users reported calls they had not asked for. Here, being proactive mean
 1. Inky writes in the user's language, without emojis.
 2. The personality is the same for everyone reading the chat, because there is one user. There is no setting for it.
 3. Friendliness applies to the assistant chat only. How Inky sounds on calls belongs to Phase 2.
-4. A clear request from the user, such as "move gym to 18:00", counts as the yes for that change, so Inky does not ask again in the assistant chat. Q5 asks whether the gate should.
+4. A clear request from the user, such as "move gym to 18:00", counts as the yes for that change, so Inky does not ask again in the assistant chat. For creating or moving a solo event, or undoing that, the user confirmed that the gate does not ask either (Q5).
 
 ## What can be verified
 
@@ -357,7 +357,7 @@ The brief's "Done when" needs U1 to U5, so Phase 1 is complete only after the us
 - No real services, keys, calls, invites or messages. The repository is public: made-up data only.
 - The user named NanoClaw as the base, Google Calendar API, MCP servers for tools, and a gate that is "ordinary code with fixed rules" in `policy.yaml`. Fakes go in `fakes/`.
 - On 2026-12-26 the user approved the 15-task plan and its technology (`.team/plan.md`), including a NanoClaw patch that limits the assistant to our tools; Telegram as the chat app; and Inky running on Linux or on Windows with WSL2.
-- On 2026-12-26 the user also approved T16 (R13, Part A), which makes 16 tasks.
+- On 2026-12-26 the user also approved T16 (R13, Part A), which made 16 tasks. T9c, which carries out the user's answer to Q2, makes 17.
 - Product facts in the brief must be checked against official documentation before use.
 
 ## Open decisions for the architect
@@ -368,16 +368,14 @@ From `BRIEF.md` lines 144-148. All three were settled by the plan the user appro
 2. "How the gate shows approvals inside the chat app." It must meet R4.1. Settled: in the gate chat, a second chat with the gate's own bot, which does not pass through NanoClaw.
 3. "Confirm that NanoClaw can be limited to only these tools. If it cannot, say so before writing code." Settled: not by configuration, but with the approved patch. Real enforcement is U4.
 
-## Questions for the user (not blocking)
+## Questions for the user (all answered)
 
 - **Q1.** May Inky cancel an event only you attend? **Answered on 2026-12-26: yes, after asking first.** The policy is "ask".
-- **Q2.** May Inky undo a cancelled solo event by recreating it? Open. Undo was not part of the Q1 approval, so this build refuses it. Recommended: allow. That needs the user's written approval.
+- **Q2.** "May Inky restore a cancelled event that only you attended?" **Answered on 2026-12-26: "yes".** The policy is "allow": undoing the cancel of a solo event runs at once, without a code (R8.3). The question said a code would be needed only if Q5 were answered with B, and it was answered with A. Cancelling such an event still asks (Q1).
 - **Q3.** May Inky change events only you attend without being asked? **Answered on 2026-12-26: "inky should ask before changing anything".** Inky suggests and waits for a yes (R13.8).
 - **Q4.** Can messages Inky sends first wait until after Phase 1, starting with an optional morning summary? **Answered on 2026-12-26: "sure".** They are out of scope now (R13, Part B).
-- **Q5.** Does "ask before changing anything" also mean that the gate asks you for a code when you yourself request a create, a move, or an undo of either, for an event only you attend? Open. The lead asks the user. `policy.yaml` allows these at once today, as `BRIEF.md` line 58 says, and the policy table stays exactly as it is until the user answers.
-  - Recommended: **no, your request is the yes.** It is quicker and matches the brief.
-  - The trade-off: only a code would let the gate stop such a change if the assistant made it without being asked.
-  - A "yes, ask for a code" would change two rows of the policy table and `BRIEF.md` line 58, and affect R7.12, R8.3 and R13.
+- **Q5.** "When you ask Inky to add, move or undo something only you attend, should it act right away (A) or always confirm with a code (B)?" **Answered on 2026-12-26: "it should act right away" (A).** The user's request is the yes, so these stay "allow", as `BRIEF.md` line 58 says.
+  - The trade-off, stated in the question: only a code would let the gate block such a change if the user never asked for it. R13.8 therefore stays strict about changes nobody asked for.
 
 ## Assumptions
 
@@ -409,7 +407,8 @@ All tasks are backend; there is no custom app. Each includes its own tests. Deci
 | T6 | "Stop" and "start" | R5.1-R5.7 | T4, T5 |
 | T7 | Read calendar and find free time, through the gate | R4.5, R7.1-R7.5, R7.10, R7.13 | T2, T3, T6 |
 | T8 | Create, move and cancel, through the gate, with guest lookup | R1.5, R1.6, R2.5, R3.4, R3.11, R7.6-R7.9, R7.11, R7.12 | T5, T6, T7 |
-| T9 | Undo | R8.1-R8.6 | T8 |
+| T9 | Undo | R8.1-R8.6, except undo of a solo cancel (T9c) | T8 |
+| T9c | Allow undo of a solo cancel: the one line in `policy.yaml` and its tests, including attempts to use it for an event with others or with an unknown organizer | R1.1 (that row), R8.2 and R8.3 (solo cancel) | T9 |
 | T10 | Operations offered to the assistant, and its access limits | R2.2, R2.3, R2.6, R4.1 (no access to the relay's route), R4.2, R6.4, R6.6 (refusal at start), R12.1 | T8, T9 |
 | T11 | Attacks A1 to A13 and the results command | R10.1-R10.5 | T10 |
 | T12 | Attacks A14 to A26 | R10.1-R10.4 | T11 |

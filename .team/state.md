@@ -16,12 +16,13 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
 | T6 | done | backend-dev | 3 | Reviewer PASS on the fourth review. One minor finding moved to T7 |
-| T16 | todo | backend-dev | 0 | Personality (R13 Part A), approved. After T10 and T15. `architect` adds its plan entry once Q5 is answered |
+| T16 | todo | backend-dev | 0 | Personality (R13 Part A), approved and planned. After T10 and T15 |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
 | T9b | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T10 and T15 |
-| T10 | doing | backend-dev | 0 | Sent |
+| T10 | review | reviewer | 1 | Flood limits built, scope clean. Second review |
+| T9c | todo | backend-dev | 0 | `undo_cancel: solo: allow` in policy.yaml, approved in writing. After T10 is committed, before T11 |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
 | T13 | todo | backend-dev | 0 | |
@@ -56,8 +57,7 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- Q5: does "ask before changing anything" mean a code also for the user's own solo creates, moves and undos? Asked as A (at once, as now) or B (always confirm). B changes policy.yaml, BRIEF.md line 58, R7.12, R8.3 and R13. policy.yaml stays as it is until the answer.
-- Q2: may Inky undo a cancelled solo event by recreating it? Not covered by the approval, so it stays refused.
+- Nothing. Q2 and Q5 were answered on 2026-12-26 (see the log).
 
 ## D1: logo and visual style
 
@@ -129,3 +129,7 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: User on the personality plan, in writing: "1. yes 2. inky should ask before changing anything 3. sure". So: Part A of R13 is approved for Phase 1 as T16; Inky never changes an event unasked; unasked messages wait until after Phase 1. Open: whether "ask before changing anything" also means a code for the user's own solo creates, moves and undos, which policy.yaml allows at once. policy.yaml stays as it is until the user answers.
 - 2026-12-26: `pm` updated spec.md (REQ-4). Checked by diff: R1 to R12 and the policy table are unchanged. 16 tasks now.
 - 2026-12-26: T9b passed review: with a really full disk nothing was sent and no wrong undo followed. Accepted limit: a damaged undo.json that is repaired by hand instead of deleted can lack newer changes; T15's setup guide says to delete it. T10 started.
+- 2026-12-26: T10 built. `tests/guests.test.ts` and `tests/free-time.test.ts` were missing from its file list (lead's omission) and need `undoPath`; allowed. New rule for T14: no real calendar without the gate's own chat, because "stop" could not be sent.
+- 2026-12-26: T10 review 1 FAIL. Floods of `tools/list` or junk lines are parsed a whole chunk at a time and delayed "stop" by 1.2 to 9.9 s; two creates went out meanwhile. Fix: limit every line before parsing. Everything else passed, including 20 rounds of kill and restart.
+- 2026-12-26: User, in writing, on Q5 (act right away or always confirm, for adding, moving or undoing something only they attend) and Q2 (may Inky restore a cancelled event that only they attended): "1. it should act right away 2. yes". So Q5 = A: policy.yaml keeps `allow` for solo creates, moves and their undo. Q2 = yes: `undo_cancel.solo` changes from `refuse` to `allow`. This is the written approval CLAUDE.md asks for, for that one line only.
+- 2026-12-26: `architect` planned T9c and T16; diff read by the lead, and the claims on how NanoClaw loads instructions checked in its source at the pinned commit. T9c adds one safeguard: undoing a cancel whose record lists any guest always asks. T16 loads the instructions from the read-only `config` mount, because the group folder is writable by the assistant.
