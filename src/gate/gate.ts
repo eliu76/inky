@@ -15,6 +15,7 @@ import { loadPolicy } from './policy.ts';
 import { read, TooManyEvents, type ReadRequest, type Reading } from './read.ts';
 import { parseRequest, whyInvalid } from './requests.ts';
 import { loadSettings, type Settings } from './settings.ts';
+import { runUndo, undoCheck, UndoStore } from './undo.ts';
 import {
   runWrite,
   writeExecutor,
@@ -33,10 +34,15 @@ export type Approved = Readonly<{
 
 /**
  * `send` makes exactly one write, with the writer it is given, and answers `ok` or `failed`.
+ * `claim`, if given, is called right before it: a response from it means nothing may be sent.
  * `stop` says nothing was sent.
  */
 export type Prepared =
-  | { kind: 'send'; send: (writer: OneWrite) => Promise<GateResponse> }
+  | {
+      kind: 'send';
+      claim?: () => GateResponse | null;
+      send: (writer: OneWrite) => Promise<GateResponse>;
+    }
   | { kind: 'stop'; response: GateResponse };
 
 /** May only read. The gate checks the approval and calls `send` itself. */
@@ -165,6 +171,7 @@ const unsentResponse = z.discriminatedUnion('status', [
 const prepared = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('send'),
+    claim: z.custom<() => GateResponse | null>((value) => typeof value === 'function').optional(),
     send: z.custom<(writer: OneWrite) => Promise<GateResponse>>(
       (value) => typeof value === 'function',
     ),
@@ -249,6 +256,9 @@ export class Gate {
   #chat?: ChatHooks;
   /** By conversation: what the assistant learns with its next response. */
   #notices = new Map<string, string[]>();
+  #undo?: UndoStore;
+  /** By the action ID of an asked undo: the action it undoes. In memory, like its approval. */
+  #undoTargets = new Map<string, string>();
 
   constructor(parts: {
     clock: Clock;
@@ -260,11 +270,14 @@ export class Gate {
     config?: ConfigPaths;
     /** Its `beforeRequest` must be the guard's. */
     calendar?: CalendarConnection;
+    /** Where `undo.json` is. Without it nothing is recorded and "undo" is refused. */
+    undoPath?: string;
   }) {
     // The guard carries "stop": there is no gate without it.
     if (!(parts.guard instanceof CalendarGuard)) throw new Error('a gate needs a calendar guard');
     this.#approvals = new Approvals(parts.clock);
     this.#log = parts.log;
+    if (parts.undoPath !== undefined) this.#undo = new UndoStore(parts.undoPath, parts.clock);
     this.#execute =
       parts.execute ??
       writeExecutor({
@@ -273,6 +286,8 @@ export class Gate {
         config: parts.config,
         calendarId: parts.calendar?.calendarId,
         ask: (request, context) => this.#askInChat(request, context),
+        recorder: this.#undo,
+        undo: this.#undo && undoCheck(this.#undo, this.#undoTargets),
         tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
       });
     this.#guard = parts.guard;
@@ -346,8 +361,8 @@ export class Gate {
         return refuse('stopped');
       }
 
-      // Undo and the policy read come with later tasks.
-      if (request.name === 'get_policy' || request.name === 'undo') {
+      // The policy read comes with a later task.
+      if (request.name === 'get_policy') {
         return refuse('unknown_action', 'not_built', REFUSALS.not_built);
       }
 
@@ -360,8 +375,10 @@ export class Gate {
       if (
         request.name === 'create_event' ||
         request.name === 'move_event' ||
-        request.name === 'cancel_event'
+        request.name === 'cancel_event' ||
+        request.name === 'undo'
       ) {
+        if (request.name === 'undo' && !this.#undo) return refuse('internal_error', 'not_set_up');
         // Begun before the first `await`, so that any later "stop" ends it (R5.4).
         const operation = this.#guard.operation();
         const context: WriteContext = {
@@ -371,13 +388,16 @@ export class Gate {
           source: this.#calendar && { calendar: readOnly(this.#calendar), operation },
           actionId,
           conversation: entry.conversation,
+          recorder: this.#undo,
           log: (more) => this.#tryWrite({ ...entry, ...more }),
           ask: (question, about) => this.#askInChat(question, about),
           tell: (text) => this.#chat?.tell(text),
           send: (what, send) => this.sendDirect(operation, { actionId, what }, send),
           stopped: () => this.stopped,
         };
-        return await runWrite(context, request);
+        return request.name === 'undo'
+          ? await runUndo(context, request.args.actionId, this.#undo!, this.#undoTargets)
+          : await runWrite(context, request);
       }
 
       const action = request.name === 'list_events' ? 'read_calendar' : 'find_free_time';
@@ -746,6 +766,13 @@ export class Gate {
       if (!operation.live) this.invalidate(actionId, 'stopped');
       this.tick();
       if (!this.#approvals.markSent(code)) return null;
+      // Still no `await`: what `send` needs for itself alone is taken now (R8.5).
+      const taken = next.claim?.();
+      if (taken) {
+        const response = unsentResponse.parse(taken);
+        if (response.actionId !== actionId) throw new Error('another action');
+        return { outcome: 'not_sent', response };
+      }
     } catch {
       const stopped = !operation.live;
       const response: GateResponse = {

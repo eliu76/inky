@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { Proposal } from '../src/gate/approvals.ts';
 import {
   MAX_MESSAGE_LENGTH,
+  NOT_RESTORED,
   shortened,
   shown,
   summarise,
@@ -147,6 +148,10 @@ describe('what the question shows (R3.2)', () => {
     expect(text).toContain('Guest responses, reminders and similar extras are not restored.');
     expect(text).toContain('Guests may be notified again.');
     expect(write(create())).not.toContain('notified again');
+  });
+
+  test('the sentence about a new copy is the same one the result uses', () => {
+    expect(write(create({ action: 'undo_cancel' })).split('\n')).toContain(NOT_RESTORED);
   });
 
   test.each(['undo_create', 'undo_move'] as const)(

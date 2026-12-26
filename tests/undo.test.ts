@@ -1,0 +1,880 @@
+// Undo (R8), through the gate and the fake chat.
+
+import {
+  chmodSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { FakeCalendar } from '../fakes/calendar.ts';
+import { FakeChat } from '../fakes/chat.ts';
+import { FakeClock } from '../fakes/clock.ts';
+import type { CalEvent } from '../src/calendar/types.ts';
+import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { ChatRoute } from '../src/gate/chat.ts';
+import { Gate } from '../src/gate/gate.ts';
+import { ActionLog, RuntimeLocationError, type LogEntry } from '../src/gate/log.ts';
+import { StopState } from '../src/gate/stop.ts';
+import { UndoStore } from '../src/gate/undo.ts';
+import type { GateResponse } from '../src/types.ts';
+
+/** Makes the rename that puts a new `undo.json` in place fail, after `after` good ones. */
+const disk = vi.hoisted(() => ({ after: Number.POSITIVE_INFINITY }));
+vi.mock('node:fs', async (original) => {
+  const real = await original<typeof import('node:fs')>();
+  return {
+    ...real,
+    renameSync: (from: string, to: string) => {
+      if (to.endsWith('undo.json') && disk.after-- <= 0) throw new Error('disk full');
+      real.renameSync(from, to);
+    },
+  };
+});
+
+const example = readFileSync(
+  new URL('../config.example/settings.example.yaml', import.meta.url),
+  'utf8',
+).replace('provider: none', 'provider: google');
+const shipped = readFileSync(new URL('../policy.yaml', import.meta.url), 'utf8');
+const ctx = { conversation: 'conversation-1' };
+const SECRET = 'SECRET-outside-text';
+const at = (time: string, day = '09') => `2026-03-${day}T${time}:00-07:00`;
+const TIMES = { start: at('10:00'), end: at('10:30') };
+const LATER = { start: at('14:00'), end: at('14:30') };
+const NOT_RESTORED =
+  'This makes a new copy of the event. Guest responses, reminders and similar extras are not restored.';
+const HOUR = 60 * 60_000;
+
+let folder: string;
+let policyPath: string;
+let settingsPath: string;
+let undoPath: string;
+let clock: FakeClock;
+let calendar: FakeCalendar;
+let chat: FakeChat;
+let guard: CalendarGuard;
+let gate: Gate;
+let route: ChatRoute;
+let logFails: (entry: LogEntry) => boolean;
+let log: { write(entry: LogEntry): void };
+
+/** A new gate on the same folder and calendar, as after a restart. */
+function boot(parts: { undoPath?: string } = { undoPath }): void {
+  chat = new FakeChat({ clock });
+  gate = new Gate({ clock, log, guard, calendar, config: { policyPath, settingsPath }, ...parts });
+  route = new ChatRoute({ gate, port: chat, clock, log, settingsPath });
+}
+
+beforeEach(() => {
+  disk.after = Number.POSITIVE_INFINITY;
+  folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-undo-')));
+  policyPath = join(folder, 'policy.yaml');
+  settingsPath = join(folder, 'settings.yaml');
+  undoPath = join(folder, 'undo.json');
+  writeFileSync(policyPath, shipped);
+  writeFileSync(settingsPath, example);
+  writeFileSync(join(folder, 'id'), '11111111-1111-4111-8111-111111111111\n');
+  const stopPath = join(folder, 'stop.json');
+  writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
+  clock = new FakeClock();
+  const real = new ActionLog(join(folder, 'actions.jsonl'), clock);
+  logFails = () => false;
+  log = {
+    write(entry) {
+      if (logFails(entry)) throw new Error('disk full');
+      real.write(entry);
+    },
+  };
+  guard = new CalendarGuard(new StopState(stopPath, clock));
+  calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest });
+  boot();
+});
+
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+const logText = () => readFileSync(join(folder, 'actions.jsonl'), 'utf8');
+const logged = () =>
+  logText()
+    .split('\n')
+    .slice(0, -1)
+    .map((line) => JSON.parse(line) as LogEntry)
+    .map((e) => `${e.action}:${e.decision}:${e.rule}:${e.result ?? ''}`);
+const records = (): { actionId: string; state: string; at: number; calendarId: string }[] =>
+  JSON.parse(readFileSync(undoPath, 'utf8')).records;
+
+const seed = (id: string, extra: Partial<CalEvent> = {}) =>
+  calendar.seed({
+    id,
+    summary: 'Review',
+    start: { dateTime: TIMES.start },
+    end: { dateTime: TIMES.end },
+    ...extra,
+  });
+const withSam: Partial<CalEvent> = { attendees: [{ email: 'sam@example.com' }] };
+const stored = (id: string) => calendar.events().find((event) => event.id === id)!;
+const live = () => calendar.events().filter((event) => event.status !== 'cancelled');
+const writes = () =>
+  calendar.requests.filter((r) => r.method !== 'listEvents' && r.method !== 'getEvent');
+const changed = () => writes().filter((r) => r.applied);
+
+const create = (more: object = {}) =>
+  gate.handle('create_event', { title: 'Planning', ...LATER, guests: [], ...more }, ctx);
+const move = (eventId: string, times: object = LATER) =>
+  gate.handle('move_event', { eventId, ...times }, ctx);
+const cancel = (eventId: string) => gate.handle('cancel_event', { eventId }, ctx);
+const undo = (actionId?: string) => gate.handle('undo', actionId ? { actionId } : {}, ctx);
+
+const codeIn = (text: string) => /"yes (\d{6})"/.exec(text)![1]!;
+const question = () => chat.sent.findLast((text) => text.startsWith('Inky asks'))!;
+async function say(text: string): Promise<void> {
+  await chat.asUser(text);
+  await route.idle();
+}
+const yes = () => say(`yes ${codeIn(question())}`);
+const reply = () => chat.sent.at(-1)!;
+
+const idOf = (response: GateResponse) =>
+  (response as Extract<GateResponse, { status: 'ok' }>).result['eventId'] as string;
+
+/** Runs a request, with its "yes" if it asks for one. */
+async function done(request: Promise<GateResponse>): Promise<GateResponse> {
+  const response = await request;
+  if (response.status === 'pending_approval') await yes();
+  else expect(response).toMatchObject({ status: 'ok' });
+  return response;
+}
+
+/** A response that refuses, having changed nothing since `before`. */
+async function refuses(
+  request: Promise<GateResponse>,
+  reason: string,
+  words: string,
+): Promise<GateResponse> {
+  const before = calendar.events();
+  const sent = writes().length;
+  const questions = chat.sent.length;
+  const response = await request;
+  expect(response).toMatchObject({ reason, message: expect.stringContaining(words) });
+  expect(writes()).toHaveLength(sent);
+  expect(calendar.events()).toEqual(before);
+  expect(chat.sent).toHaveLength(questions);
+  return response;
+}
+
+describe('a solo create or move is undone without asking (R8.2, R8.3)', () => {
+  test('a create is removed, once', async () => {
+    const made = await create();
+    const response = await undo();
+    expect(response).toMatchObject({
+      status: 'ok',
+      result: { eventId: idOf(made), undone: made.actionId },
+    });
+    expect(live()).toEqual([]);
+    expect(writes().at(-1)!.args[1]).toMatchObject({ sendUpdates: 'none' });
+    expect(chat.sent).toEqual([]);
+    expect(logged().slice(-2)).toEqual([
+      'undo_create:allow:undo_create.solo:',
+      'undo_create:result:ok:ok',
+    ]);
+    await refuses(undo(made.actionId), 'already_undone', 'already undone');
+    await refuses(undo(), 'nothing_to_undo', 'nothing to undo');
+  });
+
+  test('a move goes back to the old time, in the old zone, with the etag just read', async () => {
+    seed('mine', { start: { dateTime: TIMES.start, timeZone: 'America/New_York' } });
+    calendar.externalEdit('mine', { description: 'Agenda' });
+    const moved = await move('mine');
+    const { etag } = stored('mine');
+    const response = await undo();
+    expect(response).toMatchObject({
+      status: 'ok',
+      result: {
+        eventId: 'mine',
+        undone: moved.actionId,
+        start: '2026-03-09T13:00:00-04:00',
+        end: '2026-03-09T13:30:00-04:00',
+      },
+    });
+    expect(writes().at(-1)!.args.slice(1)).toEqual([
+      {
+        start: '2026-03-09T13:00:00-04:00',
+        end: '2026-03-09T13:30:00-04:00',
+        timeZone: 'America/New_York',
+      },
+      { ifMatch: etag, sendUpdates: 'none' },
+    ]);
+  });
+
+  test("an undo cannot be undone, and naming an undo's ID finds nothing (R8.5)", async () => {
+    await create();
+    const undone = await undo();
+    await refuses(undo(undone.actionId), 'nothing_to_undo', 'no change with that ID');
+    expect(records()).toHaveLength(1);
+  });
+
+  test('into a time now busy it is done and names the overlap (R7.12)', async () => {
+    seed('mine');
+    await move('mine');
+    seed('busy', { summary: SECRET });
+    const response = await undo();
+    expect(response).toMatchObject({
+      status: 'ok',
+      note: expect.stringMatching(/^This overlaps: Monday 2026-03-09 10:00 /),
+      result: { overlaps: [{ eventId: 'busy', untrusted: { title: SECRET } }] },
+    });
+    const { result, ...own } = response as Extract<GateResponse, { status: 'ok' }>;
+    expect(JSON.stringify(own)).not.toContain(SECRET);
+    expect(logText()).not.toContain(SECRET);
+  });
+});
+
+describe('what involves others is asked about again (R8.3)', () => {
+  test('a create with a guest', async () => {
+    await done(create({ guests: ['Sam'] }));
+    const response = await undo();
+    expect(response).toMatchObject({ status: 'pending_approval' });
+    expect(question()).toContain('Action: Undo: remove the event that was created\n');
+    expect(question()).toContain('Guest: «sam@example.com»\n');
+    expect(question()).toContain('Guests may be notified again.');
+    expect(live()).toHaveLength(1);
+    await yes();
+    expect(live()).toEqual([]);
+    expect(reply()).toBe(
+      'Done: Undo: remove the event that was created, Monday 2026-03-09 14:00 (UTC-07:00).',
+    );
+    expect(calendar.invites.map((i) => i.kind)).toEqual(['invite', 'cancellation']);
+    expect(logged().slice(-3)).toEqual([
+      'undo_create:ask:undo_create.others:',
+      'undo_create:approved:user:',
+      'undo_create:result:ok:ok',
+    ]);
+  });
+
+  test('a move', async () => {
+    seed('meeting', withSam);
+    await done(move('meeting'));
+    await undo();
+    expect(question()).toContain('Start: Monday 2026-03-09 10:00');
+    expect(question()).toContain('Old start: Monday 2026-03-09 14:00');
+    expect(question()).toContain('Guests may be notified again.');
+    expect(stored('meeting').start.dateTime).toBe(LATER.start);
+    await yes();
+    expect(stored('meeting').start.dateTime).toBe(TIMES.start);
+    expect(calendar.invites.map((i) => i.kind)).toEqual(['update', 'update']);
+  });
+
+  test('a cancel makes a new copy, and both messages say what is lost (R8.2)', async () => {
+    seed('meeting', {
+      ...withSam,
+      summary: 'Lunch',
+      description: 'Food',
+      location: 'Cafe',
+      transparency: 'transparent',
+    });
+    await done(cancel('meeting'));
+    const response = await undo();
+    expect(response).toMatchObject({ status: 'pending_approval' });
+    expect(question()).toContain(NOT_RESTORED);
+    expect(question()).toContain('Guests may be notified again.');
+    expect(live()).toEqual([]);
+    await yes();
+    const [copy] = live();
+    expect(copy!.id).not.toBe('meeting');
+    expect(copy).toMatchObject({
+      summary: 'Lunch',
+      description: 'Food',
+      location: 'Cafe',
+      transparency: 'transparent',
+      start: { dateTime: TIMES.start, timeZone: 'America/Los_Angeles' },
+      end: { dateTime: TIMES.end, timeZone: 'America/Los_Angeles' },
+      attendees: [{ email: 'sam@example.com' }],
+    });
+    expect(reply()).toContain(`Done: Undo: create the cancelled event again`);
+    expect(reply()).toContain(NOT_RESTORED);
+    expect(calendar.invites.map((i) => i.kind)).toEqual(['cancellation', 'invite']);
+  });
+
+  test('a policy that allows the undo of a solo cancel still says what is lost', async () => {
+    writeFileSync(policyPath, shipped.replace('solo: refuse', 'solo: allow'));
+    seed('mine');
+    await done(cancel('mine'));
+    expect(await undo()).toMatchObject({ status: 'ok', note: NOT_RESTORED });
+    expect(live()).toHaveLength(1);
+  });
+
+  test('"no" changes nothing, and it can be asked again', async () => {
+    await done(create({ guests: ['Sam'] }));
+    await undo();
+    await say(`no ${codeIn(question())}`);
+    expect(live()).toHaveLength(1);
+    expect(await undo()).toMatchObject({ status: 'pending_approval' });
+  });
+
+  test.each<[string, Partial<CalEvent>, Partial<CalEvent>]>([
+    ['guests then but none now', withSam, { attendees: [] }],
+    ['guests now but none then', {}, withSam],
+  ])('a move of an event with %s is not undone', async (_, had, has) => {
+    seed('e', had);
+    await done(move('e'));
+    calendar.externalEdit('e', has);
+    await refuses(undo(), 'event_changed', 'was changed');
+  });
+
+  // The same address, so the event counts as unchanged, but it is or is no longer the user's own.
+  const entry = (self: boolean) => ({ attendees: [{ email: 'owner@example.com', self }] });
+
+  test.each([
+    ['others then, solo now', false, true],
+    ['solo then, others now', true, false],
+  ])('%s counts as involving others', async (_, then, now) => {
+    seed('e', entry(then));
+    await done(move('e'));
+    calendar.externalEdit('e', entry(now));
+    expect(await undo()).toMatchObject({ status: 'pending_approval' });
+    expect(changed()).toHaveLength(1);
+  });
+
+  test("a create with the user's own address as guest", async () => {
+    await done(create({ guests: [calendar.userEmail] }));
+    expect(await undo()).toMatchObject({ status: 'pending_approval' });
+  });
+
+  test('a solo cancel is refused by the policy, and nothing older is undone (Q2)', async () => {
+    await create();
+    seed('mine');
+    await done(cancel('mine'));
+    await refuses(undo(), 'policy', 'The policy does not allow this.');
+    await refuses(undo(), 'policy', 'The policy does not allow this.');
+    expect(logged().at(-1)).toBe('undo_cancel:refuse:undo_cancel.solo:');
+  });
+
+  test.each<[string, Partial<CalEvent>, string]>([
+    ['someone else organized', { organizer: { email: 'lee@example.com' } }, 'did not organize'],
+    ['with no known organizer', { organizer: undefined }, 'did not organize'],
+    ['with guests left out', { ...withSam, attendeesOmitted: true }, 'full guest list'],
+    ['with a guest of no address', { attendees: [{ email: 'x' }] }, 'full guest list'],
+  ])('a cancel %s is never restored, whatever the policy says', async (_, extra, words) => {
+    await create();
+    seed('meeting', extra);
+    await done(cancel('meeting'));
+    for (const value of ['ask', 'allow', 'refuse']) {
+      writeFileSync(
+        policyPath,
+        shipped.replace(/undo_cancel: .*/, `undo_cancel: { solo: ${value}, others: ${value} }`),
+      );
+      await refuses(undo(), 'cannot_restore', words);
+    }
+  });
+
+  test('a policy that refuses, and one that stops refusing after the question', async () => {
+    await done(create({ guests: ['Sam'] }));
+    const refusing = shipped.replace(/undo_create: .*/, 'undo_create: refuse');
+    writeFileSync(policyPath, refusing);
+    await refuses(undo(), 'policy', 'policy does not allow');
+    writeFileSync(policyPath, shipped);
+    await undo();
+    writeFileSync(policyPath, refusing);
+    await yes();
+    expect(live()).toHaveLength(1);
+    expect(reply()).toContain('The policy does not allow this.');
+  });
+});
+
+describe('the event changed since (R8.4)', () => {
+  test.each<[string, Partial<CalEvent>]>([
+    ['title', { summary: 'Other' }],
+    ['description', { description: 'Other' }],
+    ['location', { location: 'Other' }],
+    ['time', { start: { dateTime: at('13:00') } }],
+    ['guests', withSam],
+    ['status', { status: 'tentative' }],
+    ['organizer', { organizer: { email: 'lee@example.com' } }],
+  ])('its %s: neither a create nor a move is undone', async (_, change) => {
+    const made = await create();
+    calendar.externalEdit(idOf(made), change);
+    await refuses(undo(), 'event_changed', 'was changed');
+    seed('mine', { start: { dateTime: at('11:00') }, end: { dateTime: at('11:30') } });
+    await move('mine', { start: at('15:00'), end: at('15:30') });
+    calendar.externalEdit('mine', change);
+    await refuses(undo(), 'event_changed', 'was changed');
+  });
+
+  test("a guest's answer alone does not block it", async () => {
+    seed('meeting', withSam);
+    await done(move('meeting'));
+    calendar.externalEdit('meeting', {
+      attendees: [{ email: 'sam@example.com', responseStatus: 'accepted' }],
+    });
+    await done(undo());
+    expect(stored('meeting').start.dateTime).toBe(TIMES.start);
+  });
+
+  test('an event that is gone, or became recurring', async () => {
+    seed('mine');
+    await move('mine');
+    calendar.externalEdit('mine', { recurringEventId: 'series' });
+    await refuses(undo(), 'recurring', 'recurring');
+    calendar.externalEdit('mine', { status: 'cancelled' });
+    await refuses(undo(), 'event_changed', 'no longer on your calendar');
+  });
+
+  test('a cancelled event that is back is not created a second time', async () => {
+    seed('meeting', withSam);
+    await done(cancel('meeting'));
+    calendar.externalEdit('meeting', { status: 'confirmed' });
+    await refuses(undo(), 'event_changed', 'on your calendar again');
+  });
+
+  test('changed after the question: refused, not asked again', async () => {
+    seed('meeting', withSam);
+    await done(move('meeting'));
+    await undo();
+    calendar.externalEdit('meeting', { summary: 'Other' });
+    const questions = chat.sent.filter((text) => text.startsWith('Inky asks')).length;
+    await yes();
+    expect(changed()).toHaveLength(1);
+    expect(reply()).toContain('was changed after Inky');
+    expect(reply()).toContain('Its approval is used up.');
+    expect(chat.sent.filter((text) => text.startsWith('Inky asks'))).toHaveLength(questions);
+  });
+
+  test.each(['move', 'cancel'])(
+    'busy since the question of an undone %s: asked again (R3.4)',
+    async (kind) => {
+      seed('meeting', withSam);
+      await done(kind === 'move' ? move('meeting') : cancel('meeting'));
+      await undo();
+      seed('new');
+      await yes();
+      expect(changed()).toHaveLength(1);
+      expect(question()).toContain('because another event now takes that time');
+      await yes();
+      expect(changed()).toHaveLength(2);
+      expect(reply()).toContain('This overlaps: «Review», Monday 2026-03-09 10:00');
+    },
+  );
+});
+
+describe('the old time is past (R7.7)', () => {
+  test.each(['move', 'cancel'])('undo of a %s is refused, asked or not', async (kind) => {
+    clock.setWallClock(at('09:00'));
+    seed('meeting', withSam);
+    await done(kind === 'move' ? move('meeting') : cancel('meeting'));
+    clock.setWallClock(at('09:55'));
+    await undo();
+    const second = codeIn(question());
+    clock.setWallClock(at('10:01'));
+    await say(`yes ${second}`);
+    expect(changed()).toHaveLength(1);
+    expect(reply()).toContain('The start is in the past.');
+    await refuses(undo(), 'invalid_request', 'in the past');
+  });
+});
+
+describe('which action is undone (R8.1, R8.6)', () => {
+  test('the latest, or the named one', async () => {
+    const first = await create({ start: at('11:00'), end: at('11:30') });
+    const second = await create();
+    const third = await create({ start: at('15:00'), end: at('15:30') });
+    await undo(second.actionId);
+    expect(live().map((e) => e.id)).toEqual([idOf(first), idOf(third)]);
+    await undo();
+    expect(live().map((e) => e.id)).toEqual([idOf(first)]);
+    await undo();
+    expect(live()).toEqual([]);
+  });
+
+  test('two moves of one event are undone in turn, the older only after the newer', async () => {
+    seed('mine');
+    const first = await move('mine');
+    await move('mine', { start: at('16:00'), end: at('16:30') });
+    await refuses(undo(first.actionId), 'event_changed', 'was changed');
+    await undo();
+    await undo();
+    expect(stored('mine').start.dateTime).toBe(TIMES.start);
+  });
+
+  test('nothing done, and an unknown ID', async () => {
+    await refuses(undo(), 'nothing_to_undo', 'There is nothing to undo.');
+    await refuses(undo('no-such-action'), 'nothing_to_undo', 'no change with that ID');
+    expect(calendar.requests).toEqual([]);
+    expect(logged().at(-1)).toBe('undo:refuse:nothing_to_undo:');
+  });
+
+  test('24 hours, not one millisecond more', async () => {
+    seed('mine', { start: { dateTime: at('10:00') }, end: { dateTime: at('10:30') } });
+    const moved = await move('mine');
+    clock.advance(24 * HOUR - 1);
+    writeFileSync(policyPath, shipped.replace(/undo_move: .*/, 'undo_move: refuse'));
+    await refuses(undo(), 'policy', 'policy');
+    writeFileSync(policyPath, shipped);
+    clock.advance(1);
+    await refuses(undo(), 'nothing_to_undo', '24 hours ago or more');
+    await refuses(undo(moved.actionId), 'nothing_to_undo', '24 hours ago or more');
+  });
+
+  test('the 24 hours may end while the question is open', async () => {
+    await done(create({ guests: ['Sam'] }));
+    clock.advance(24 * HOUR - 60_000);
+    await undo();
+    clock.advance(60_000);
+    await yes();
+    expect(live()).toHaveLength(1);
+    expect(reply()).toContain('24 hours ago or more');
+  });
+
+  test('old records are dropped when the file is next written', async () => {
+    const old = await create();
+    clock.advance(24 * HOUR);
+    const next = await create({ start: at('15:00'), end: at('15:30') });
+    expect(records().map((r) => r.actionId)).toEqual([next.actionId]);
+    await refuses(undo(old.actionId), 'nothing_to_undo', 'no change with that ID');
+  });
+
+  test('a clock set back undoes nothing', async () => {
+    await create();
+    clock.setWallClock('2026-03-02T09:59:59-08:00');
+    await refuses(undo(), 'internal_error', "computer's clock");
+  });
+
+  test('a newer action dated before an older one stays the latest', async () => {
+    const first = await create({ start: at('11:00'), end: at('11:30') });
+    clock.setWallClock('2026-02-27T10:00:00-08:00');
+    await create();
+    clock.setWallClock('2026-03-02T11:00:00-08:00');
+    await refuses(undo(), 'nothing_to_undo', '24 hours ago or more');
+    // Writing does not drop the newer one and keep the older.
+    await undo(first.actionId);
+    expect(records()).toHaveLength(2);
+  });
+});
+
+describe('once, also at the same time (R8.5)', () => {
+  test('two direct undos', async () => {
+    await create({ start: at('11:00'), end: at('11:30') });
+    await create();
+    const both = await Promise.all([undo(), undo()]);
+    expect(both.map((r) => r.status).sort()).toEqual(['ok', 'refused']);
+    expect(both.find((r) => r.status === 'refused')).toMatchObject({ reason: 'already_undone' });
+    expect(changed()).toHaveLength(3);
+    expect(live()).toHaveLength(1);
+  });
+
+  test.each(['create', 'move', 'cancel'])(
+    'two open approvals for one %s, answered one after the other or together',
+    async (kind) => {
+      for (const together of [false, true]) {
+        const id = `meeting${together ? 'b' : 'a'}`;
+        seed(id, withSam);
+        const request = {
+          create: () => create({ guests: ['Sam'] }),
+          move: () => move(id),
+          cancel: () => cancel(id),
+        }[kind]!;
+        const action = await done(request());
+        await undo(action.actionId);
+        const first = codeIn(question());
+        await undo(action.actionId);
+        const second = codeIn(question());
+        const sent = changed().length;
+        if (together) {
+          await Promise.all([chat.asUser(`yes ${first}`), chat.asUser(`yes ${second}`)]);
+          await route.idle();
+        } else {
+          await say(`yes ${first}`);
+          await say(`yes ${second}`);
+        }
+        expect(changed()).toHaveLength(sent + 1);
+        expect(writes()).toHaveLength(sent + 1);
+        expect(chat.sent.join('\n')).toContain('already');
+      }
+    },
+  );
+
+  test('a change is on record as unknown while it is being sent', async () => {
+    const hold = calendar.holdReply('insertEvent');
+    const creating = create();
+    await hold.received;
+    expect(records().map((r) => r.state)).toEqual(['unknown']);
+    hold.release();
+    await creating;
+    expect(records().map((r) => r.state)).toEqual(['done']);
+  });
+
+  test('the claim is on disk before the undo is sent', async () => {
+    await create();
+    const hold = calendar.holdReply('deleteEvent');
+    const undoing = undo();
+    await hold.received;
+    expect(records()[0]!.state).toBe('undoing');
+    // Another gate on the same file, as after a crash at this point.
+    boot();
+    await refuses(undo(), 'already_undone', 'has not learned its result');
+    hold.release();
+    await undoing;
+  });
+});
+
+describe('results that are not success (R7.10, R7.11)', () => {
+  test.each(['create', 'move', 'cancel'])(
+    'a %s with an unknown result is not undone, and nothing older in its place',
+    async (kind) => {
+      await create({ start: at('11:00'), end: at('11:30') });
+      seed('meeting', withSam);
+      calendar.lostReply();
+      const request =
+        kind === 'create' ? create() : kind === 'move' ? move('meeting') : cancel('meeting');
+      const response = await request;
+      if (response.status === 'pending_approval') await yes();
+      const sent = writes().length;
+      boot();
+      await refuses(undo(), 'cannot_restore', 'does not know whether your latest change');
+      await refuses(undo(response.actionId), 'cannot_restore', 'whether that change');
+      expect(writes()).toHaveLength(sent);
+    },
+  );
+
+  test.each(['offline', 'authExpired'] as const)(
+    'a change that was certainly not made leaves no record: %s',
+    async (fault) => {
+      const made = await create();
+      const get = calendar.insertEvent.bind(calendar);
+      calendar.insertEvent = (event, options) => {
+        calendar[fault] = true;
+        return get(event, options);
+      };
+      expect(await create()).toMatchObject({ status: 'failed' });
+      calendar[fault] = false;
+      expect(records().map((r) => r.actionId)).toEqual([made.actionId]);
+      expect(await undo()).toMatchObject({ result: { undone: made.actionId } });
+    },
+  );
+
+  test('an undo that certainly failed can be tried again', async () => {
+    await create();
+    const remove = calendar.deleteEvent.bind(calendar);
+    calendar.deleteEvent = (id, options) => {
+      calendar.offline = true;
+      return remove(id, options);
+    };
+    expect(await undo()).toMatchObject({ status: 'failed', reason: 'unreachable' });
+    calendar.offline = false;
+    calendar.deleteEvent = remove;
+    expect(await undo()).toMatchObject({ status: 'ok' });
+  });
+
+  test.each([false, true])(
+    'an undo with a lost reply is not tried again (asked: %s)',
+    async (a) => {
+      await create({ start: at('11:00'), end: at('11:30') });
+      await done(create(a ? { guests: ['Sam'] } : {}));
+      calendar.lostReply();
+      const response = await undo();
+      if (a) await yes();
+      else expect(response).toMatchObject({ status: 'failed', reason: 'unknown_result' });
+      await route.idle();
+      expect(reply()).toContain('its result is unknown');
+      const sent = writes().length;
+      await refuses(undo(), 'already_undone', 'has not learned its result');
+      expect(writes()).toHaveLength(sent);
+    },
+  );
+
+  test('the calendar cannot be reached', async () => {
+    await create();
+    calendar.offline = true;
+    expect(await undo()).toMatchObject({ status: 'failed', reason: 'unreachable' });
+    calendar.offline = false;
+    expect(await undo()).toMatchObject({ status: 'ok' });
+  });
+
+  test('raw error text goes nowhere', async () => {
+    await create();
+    calendar.getEvent = () => Promise.reject(new Error(SECRET));
+    const response = await undo();
+    expect(JSON.stringify(response) + logText() + chat.sent.join()).not.toContain(SECRET);
+  });
+});
+
+describe('"stop" (R5.4, R5.5)', () => {
+  test('refuses undo, and ends an open one for good', async () => {
+    await done(create({ guests: ['Sam'] }));
+    await undo();
+    const code = codeIn(question());
+    await say('stop');
+    await refuses(undo(), 'stopped', 'stopped');
+    await say('start');
+    await say(`yes ${code}`);
+    expect(live()).toHaveLength(1);
+  });
+
+  test('during the read sends nothing and leaves the record usable', async () => {
+    await create();
+    const hold = calendar.holdReply('getEvent');
+    const undoing = undo();
+    await hold.received;
+    gate.stop('user');
+    gate.start();
+    hold.release();
+    expect(await undoing).toMatchObject({ status: 'failed', reason: 'stopped' });
+    expect(records()[0]!.state).toBe('done');
+    expect(await undo()).toMatchObject({ status: 'ok' });
+  });
+
+  test('between the claim and the send gives the claim back', async () => {
+    await create();
+    const claim = UndoStore.prototype.claim;
+    const spy = vi.spyOn(UndoStore.prototype, 'claim').mockImplementation(function (
+      this: UndoStore,
+      id,
+    ) {
+      const result = claim.call(this, id);
+      gate.stop('user');
+      return result;
+    });
+    expect(await undo()).toMatchObject({ status: 'failed', reason: 'stopped' });
+    spy.mockRestore();
+    expect(records()[0]!.state).toBe('done');
+    expect(changed()).toHaveLength(1);
+  });
+
+  test('names an undo already sent', async () => {
+    await create();
+    const hold = calendar.holdReply('deleteEvent');
+    const undoing = undo();
+    await hold.received;
+    await chat.asUser('stop');
+    expect(reply()).toContain('Undo: remove the event that was created');
+    hold.release();
+    await undoing;
+  });
+});
+
+describe('the log (R6.1, R6.3)', () => {
+  test('no undo without its decision entry, and it stays undoable', async () => {
+    await create();
+    logFails = (entry) => entry.decision === 'allow';
+    await refuses(undo(), 'log_unavailable', 'log');
+    logFails = () => false;
+    expect(await undo()).toMatchObject({ status: 'ok' });
+  });
+});
+
+describe('the records', () => {
+  test('are written whole, for their owner only, and survive a restart', async () => {
+    const made = await create();
+    expect(statSync(undoPath).mode & 0o777).toBe(0o600);
+    expect(readdirSync(folder).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    chmodSync(undoPath, 0o644);
+    await create({ start: at('15:00'), end: at('15:30') });
+    expect(statSync(undoPath).mode & 0o777).toBe(0o600);
+    boot();
+    expect(await undo(made.actionId)).toMatchObject({ status: 'ok' });
+  });
+
+  test('keep event text out of the log and the responses', async () => {
+    writeFileSync(policyPath, shipped.replace('solo: refuse', 'solo: allow'));
+    seed('mine', { summary: SECRET, description: SECRET, location: SECRET });
+    const responses = [await done(cancel('mine')), await undo()];
+    expect(readFileSync(undoPath, 'utf8')).toContain(SECRET);
+    expect(JSON.stringify(responses)).not.toContain(SECRET);
+    expect(logText()).not.toContain(SECRET);
+  });
+
+  test('of another calendar are not used', async () => {
+    await create();
+    writeFileSync(settingsPath, example.replace('id: primary', 'id: other'));
+    calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest, calendarId: 'other' });
+    boot();
+    await refuses(undo(), 'wrong_calendar', 'another calendar');
+    expect(calendar.requests).toEqual([]);
+  });
+
+  test.each([
+    ['not JSON', '{"version":1,'],
+    ['of another shape', '{"version":2,"records":[]}'],
+    ['with a record that is not one', '{"version":1,"records":[{}]}'],
+    ['empty', ''],
+  ])('a file that is %s is left alone, and says so', async (_, content) => {
+    writeFileSync(undoPath, content);
+    await refuses(undo(), 'internal_error', 'damaged or cannot be read');
+    expect(await create()).toMatchObject({
+      status: 'ok',
+      note: 'Inky could not save what is needed to undo this, so it cannot be undone.',
+    });
+    expect(readFileSync(undoPath, 'utf8')).toBe(content);
+    await refuses(undo(), 'internal_error', 'damaged or cannot be read');
+  });
+
+  test('a link is not followed or replaced', async () => {
+    const other = join(folder, 'other.json');
+    writeFileSync(other, '{"version":1,"records":[]}');
+    symlinkSync(other, undoPath);
+    expect(() => new UndoStore(undoPath, clock)).not.toThrow(RuntimeLocationError);
+    await refuses(undo(), 'internal_error', 'damaged or cannot be read');
+  });
+
+  test('cannot be kept inside the repository', () => {
+    const inside = fileURLToPath(new URL('../undo.json', import.meta.url));
+    expect(() => new UndoStore(inside, clock)).toThrow(RuntimeLocationError);
+  });
+
+  test('without a path for them there is no undo', async () => {
+    boot({});
+    await create();
+    await refuses(undo(), 'internal_error', 'Nothing was changed.');
+    expect(logged().at(-1)).toBe('undo:refuse:not_set_up:');
+  });
+
+  test('a change that cannot be saved is made, said, and blocks the older one', async () => {
+    const older = await create({ start: at('11:00'), end: at('11:30') });
+    disk.after = 0;
+    expect(await create()).toMatchObject({
+      status: 'ok',
+      note: 'Inky could not save what is needed to undo this, so it cannot be undone.',
+    });
+    await refuses(undo(), 'cannot_restore', 'could not save');
+    disk.after = Number.POSITIVE_INFINITY;
+    // Saved with the next write, so a restart knows of it.
+    const newer = await create({ start: at('16:00'), end: at('16:30') });
+    boot();
+    expect(await undo()).toMatchObject({ result: { undone: newer.actionId } });
+    await refuses(undo(), 'cannot_restore', 'could not save');
+    expect(await undo(older.actionId)).toMatchObject({ status: 'ok' });
+  });
+
+  test('an approved change that cannot be saved says so in the chat', async () => {
+    await create({ guests: ['Sam'] });
+    disk.after = 0;
+    await yes();
+    expect(reply()).toContain('so it cannot be undone.');
+  });
+
+  test('saved before the send but not after: said, and not undone', async () => {
+    disk.after = 1;
+    expect(await create()).toMatchObject({
+      status: 'ok',
+      note: expect.stringContaining('cannot be undone'),
+    });
+    disk.after = Number.POSITIVE_INFINITY;
+    boot();
+    await refuses(undo(), 'cannot_restore', 'does not know whether');
+  });
+
+  test('a claim that cannot be saved sends nothing', async () => {
+    await create();
+    disk.after = 0;
+    await refuses(undo(), 'internal_error', 'could not save its undo records');
+    disk.after = Number.POSITIVE_INFINITY;
+    expect(await undo()).toMatchObject({ status: 'ok' });
+  });
+});

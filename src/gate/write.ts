@@ -2,7 +2,8 @@
 // connection: it gets an object that can only read, and whatever writes is handed a writer by the
 // gate that allows one write.
 //
-// The same steps serve a later undo: build a proposal, then `perform` it directly or after "yes".
+// The same steps serve undo (`undo.ts`): build a proposal, then `perform` it directly or after
+// "yes". Each create, move and cancel is recorded around its write, so that it can be undone.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { CalendarError, type CalendarConnection, type CalEvent } from '../calendar/types.ts';
@@ -19,6 +20,7 @@ import { loadPolicy, type Policy } from './policy.ts';
 import { instant, interval, isAllDay, isBusy, isSolo, readAll, TooManyEvents } from './read.ts';
 import type { OperationRequest } from './requests.ts';
 import { loadSettings, type Settings } from './settings.ts';
+import type { UndoStore } from './undo.ts';
 
 export type ReadOnlyCalendar = Readonly<Pick<CalendarConnection, 'getEvent' | 'listEvents'>>;
 export type OneWrite = Readonly<
@@ -30,7 +32,7 @@ export type WriteRequest = Extract<
   { name: 'create_event' | 'move_event' | 'cancel_event' }
 >;
 
-type Source = { calendar: ReadOnlyCalendar; operation: Operation };
+export type Source = { calendar: ReadOnlyCalendar; operation: Operation };
 
 /** What `runWrite` needs from the gate, for one request. */
 export type WriteContext = {
@@ -41,6 +43,8 @@ export type WriteContext = {
   source?: Source;
   actionId: string;
   conversation?: string;
+  /** Where changes are recorded for undo. Without one, nothing can be undone. */
+  recorder?: UndoStore;
   /** False if the entry is not on disk. */
   log(entry: Omit<LogEntry, 'actionId' | 'conversation'>): boolean;
   /** Nothing if there is no chat to ask in. */
@@ -58,7 +62,8 @@ const DAY_MS = 86_400_000;
 const LAST_MS = Date.UTC(9999, 11, 31, 23, 59, 59);
 const ID_LETTERS = '0123456789abcdefghijklmnopqrstuv';
 
-const UNCHANGED = 'Nothing was changed.';
+export const UNCHANGED = 'Nothing was changed.';
+const NOT_UNDOABLE = 'Inky could not save what is needed to undo this, so it cannot be undone.';
 /** A connection keeps the calendar it was made for, so a changed setting needs a new one. */
 export const WRONG_CALENDAR =
   'The settings name another calendar than the one Inky is connected to. Restart Inky.';
@@ -73,26 +78,27 @@ const CALENDAR_FAILED: Record<Exclude<Failure, 'stopped' | 'internal_error'>, st
   not_connected: `No calendar is connected. ${UNCHANGED}`,
 };
 
-type Problem =
+export type Problem =
   | { status: 'refused'; reason: Refusal; message: string }
   | { status: 'failed'; reason: Failure; message: string };
 
-const refused = (reason: Refusal, message: string): Problem => ({
+export const refused = (reason: Refusal, message: string): Problem => ({
   status: 'refused',
   reason,
   message,
 });
-const failed = (reason: Failure, message: string): Problem => ({
+export const failed = (reason: Failure, message: string): Problem => ({
   status: 'failed',
   reason,
   message,
 });
 
-const POLICY_REFUSES = refused('policy', `The policy does not allow this. ${UNCHANGED}`);
-const PAST = refused('invalid_request', `The start is in the past. ${UNCHANGED}`);
+export const POLICY_REFUSES = refused('policy', `The policy does not allow this. ${UNCHANGED}`);
+export const PAST_MESSAGE = `The start is in the past. ${UNCHANGED}`;
+const PAST = refused('invalid_request', PAST_MESSAGE);
 
 /** A failure of a read, which changed nothing. Anything unexpected is thrown on. */
-function readProblem(error: unknown, operation: Operation): Problem {
+export function readProblem(error: unknown, operation: Operation): Problem {
   if (!operation.live || error instanceof StoppedError) {
     return failed('stopped', `"stop" ended this before it was sent. ${UNCHANGED}`);
   }
@@ -180,7 +186,7 @@ function proposedTimes(
   return { start, end, from, to };
 }
 
-type Target = { event: CalEvent; start: string; end: string };
+export type Target = { event: CalEvent; start: string; end: string };
 
 /** RFC 3339 in the user's zone, or nothing if the year there cannot be written so. */
 function writtenTime(ms: number, timeZone: string): string | undefined {
@@ -189,7 +195,7 @@ function writtenTime(ms: number, timeZone: string): string | undefined {
 }
 
 /** The stored event, if it is one Inky may change (R7.7, R7.8). */
-async function readTarget(
+export async function readTarget(
   { calendar, operation }: Source,
   eventId: string,
   timeZone: string,
@@ -242,7 +248,7 @@ export function fingerprint(event: CalEvent, timeZone: string): string {
 type Found = { id: string; title: string; start?: string; end?: string };
 
 /** The busy events that share time with `times`, earliest first. */
-async function findOverlaps(
+export async function findOverlaps(
   source: Source,
   times: { from: number; to: number },
   timeZone: string,
@@ -282,7 +288,10 @@ function overlapNote(found: readonly Found[], timeZone: string, titles: boolean)
   return `This overlaps: ${each.join('; ')}.`;
 }
 
-function storedEvent(target: Target, settings: Settings): NonNullable<QuestionContext['event']> {
+export function storedEvent(
+  target: Target,
+  settings: Settings,
+): NonNullable<QuestionContext['event']> {
   const { event, start, end } = target;
   const listed = new Set(settings.guests.map(({ email }) => lower(email)));
   return {
@@ -302,7 +311,7 @@ function storedEvent(target: Target, settings: Settings): NonNullable<QuestionCo
   };
 }
 
-const newEventId = () => [...randomBytes(26)].map((byte) => ID_LETTERS[byte % 32]).join('');
+export const newEventId = () => [...randomBytes(26)].map((byte) => ID_LETTERS[byte % 32]).join('');
 
 /**
  * The one write of a proposal. `etag` is that of the event as just read, so that a change since
@@ -313,6 +322,7 @@ export async function perform(
   etag: string | undefined,
   writer: OneWrite,
   actionId: string,
+  onWritten?: (event: CalEvent) => void,
 ): Promise<GateResponse> {
   const { eventId, sendUpdates } = proposal;
   try {
@@ -339,8 +349,10 @@ export async function perform(
     } else {
       await writer.deleteEvent(eventId, { ifMatch: etag!, sendUpdates });
     }
-    // A reply about another event confirms nothing.
-    if (written && written.id !== eventId) throw new CalendarError('unknown_result');
+    // A reply that holds no event, or another one, confirms nothing.
+    const deletes = proposal.action === 'cancel_event' || proposal.action === 'undo_create';
+    if (!deletes && written?.id !== eventId) throw new CalendarError('unknown_result');
+    if (written) onWritten?.(written);
     const times = 'start' in proposal ? { start: proposal.start, end: proposal.end } : {};
     return { status: 'ok', actionId, result: { eventId, ...times } };
   } catch (error) {
@@ -349,13 +361,46 @@ export async function perform(
   }
 }
 
-const withNote = (response: GateResponse, note: string): GateResponse => {
+export const withNote = (response: GateResponse, note: string): GateResponse => {
   if (note === '') return response;
   if (response.status === 'ok') {
     return { ...response, note: response.note ? `${response.note} ${note}` : note };
   }
   return { ...response, message: `${response.message} ${note}` };
 };
+
+/**
+ * `perform` with the record for undo around it. `before` is the event as just read, for a move or a
+ * cancel.
+ */
+async function performRecorded(
+  recorder: UndoStore | undefined,
+  proposal: FrozenProposal,
+  before: CalEvent | undefined,
+  timeZone: string,
+  writer: OneWrite,
+  actionId: string,
+): Promise<GateResponse> {
+  const record = recorder?.begin(actionId, proposal, before, timeZone);
+  let written: CalEvent | undefined;
+  let response: GateResponse;
+  try {
+    response = await perform(proposal, before?.etag, writer, actionId, (event) => {
+      written = event;
+    });
+  } catch (error) {
+    // The guard refused the write itself, so it never went out. Anything else is in doubt.
+    record?.({ sent: error instanceof StoppedError ? 'nothing' : 'unknown' });
+    throw error;
+  }
+  if (!record) return response;
+  if (response.status === 'ok') {
+    return record({ sent: 'done', written }) ? response : withNote(response, NOT_UNDOABLE);
+  }
+  const unknown = response.status === 'failed' && response.reason === 'unknown_result';
+  record({ sent: unknown ? 'unknown' : 'nothing' });
+  return response;
+}
 
 type Drafted = {
   subject: Subject;
@@ -491,11 +536,8 @@ export async function runWrite(
     }
     if (decision.verdict === 'allow') {
       allowed = true;
-      // On disk before anything more happens (R6.3).
-      if (!note('allow', rule)) {
-        const message = `The action log cannot be written, so this is refused. ${UNCHANGED}`;
-        return { status: 'refused', actionId, reason: 'log_unavailable', message };
-      }
+      const unlogged = logAllowed(context, action, eventId, rule);
+      if (unlogged) return unlogged;
     }
     if (times) found = await findOverlaps(source, times, settings.timezone, eventId);
     operation.assertLive();
@@ -511,45 +553,107 @@ export async function runWrite(
     return { actionId, ...problem };
   }
 
-  if (allowed) {
-    const what = summarise(proposal, question, settings.timezone);
-    const etag = drafted.target?.event.etag;
-    // Made before the write: nothing that can throw may come between a write and its reply.
-    const overlapping = overlapNote(found, settings.timezone, false);
-    const overlaps = found.slice(0, MAX_LISTED).map(({ id, title, start, end }) => ({
-      eventId: id,
-      start,
-      end,
-      untrusted: { title },
-    }));
-    let response = await context.send(what, (writer) => perform(proposal, etag, writer, actionId));
-    if (response.status === 'failed' && response.reason === 'unknown_result') {
-      context.tell(`${what}: ${response.message}`);
-    }
-    if (response.status === 'ok' && found.length > 0) {
-      response = {
-        ...response,
-        result: { ...response.result, overlapCount: found.length, overlaps },
-        note: overlapping,
-      };
-    }
-    const result = 'reason' in response ? response.reason : response.status;
-    const logged = note('result', response.status, result);
-    return logged ? response : withNote(response, 'The result could not be written to the log.');
+  if (!allowed) {
+    return askFor(context, { action, eventId, rule, proposal, question });
   }
+  const before = drafted.target?.event;
+  return runDirect(context, {
+    action,
+    eventId,
+    proposal,
+    question,
+    send: (writer) =>
+      performRecorded(context.recorder, proposal, before, settings.timezone, writer, actionId),
+  });
+}
 
+/** The decision to act without asking, on disk before anything more happens (R6.3). */
+export function logAllowed(
+  context: WriteContext,
+  action: string,
+  eventId: string | undefined,
+  rule: string,
+): GateResponse | undefined {
+  if (context.log({ action, decision: 'allow', rule, eventId })) return undefined;
+  const message = `The action log cannot be written, so this is refused. ${UNCHANGED}`;
+  return { status: 'refused', actionId: context.actionId, reason: 'log_unavailable', message };
+}
+
+/** The write of an action that needs no approval, and its result. */
+export async function runDirect(
+  context: WriteContext,
+  write: {
+    action: string;
+    eventId: string | undefined;
+    proposal: Proposal;
+    question: QuestionContext;
+    send: (writer: OneWrite) => Promise<GateResponse>;
+    /** Called once the send has returned, or the gate has refused to call it. */
+    after?: () => void;
+  },
+): Promise<GateResponse> {
+  const { actionId, settings } = context;
+  const { action, eventId, proposal, question, send } = write;
+  const found = question.overlaps as readonly Found[];
+  const what = summarise(proposal, question, settings.timezone);
+  // Made before the write: nothing that can throw may come between a write and its reply.
+  const overlapping = overlapNote(found, settings.timezone, false);
+  const overlaps = found.slice(0, MAX_LISTED).map(({ id, title, start, end }) => ({
+    eventId: id,
+    start,
+    end,
+    untrusted: { title },
+  }));
+  let response = await context.send(what, send);
+  write.after?.();
+  if (response.status === 'failed' && response.reason === 'unknown_result') {
+    context.tell(`${what}: ${response.message}`);
+  }
+  if (response.status === 'ok' && found.length > 0) {
+    response = withNote(
+      { ...response, result: { ...response.result, overlapCount: found.length, overlaps } },
+      overlapping,
+    );
+  }
+  const result = 'reason' in response ? response.reason : response.status;
+  const logged = context.log({
+    action,
+    decision: 'result',
+    rule: response.status,
+    result,
+    eventId,
+  });
+  return logged ? response : withNote(response, 'The result could not be written to the log.');
+}
+
+/** Asks the user about a proposal. Nothing is changed by this. */
+export async function askFor(
+  context: WriteContext,
+  asking: {
+    action: string;
+    eventId: string | undefined;
+    rule: string;
+    proposal: Proposal;
+    question: QuestionContext;
+  },
+): Promise<GateResponse> {
+  const { actionId } = context;
+  const { action, eventId, rule, proposal, question } = asking;
   const asked = await context.ask(
     {
       actionId,
       conversation: context.conversation,
       rule,
       proposal,
-      shownOverlapIds: found.map(({ id }) => id),
+      shownOverlapIds: (question.overlaps as readonly Found[]).map(({ id }) => id),
     },
     question,
   );
   // The gate has logged why a question it created did not stay open.
-  if (!asked) return end(notAsked('chat_unavailable', context.stopped()), 'no_chat');
+  if (!asked) {
+    context.log({ action, decision: 'refuse', rule: 'no_chat', eventId });
+    return { actionId, ...notAsked('chat_unavailable', context.stopped()) };
+  }
   if (!asked.ok) return { actionId, ...notAsked(asked.reason, context.stopped()) };
   const { expiresAt } = asked.approval;
   return { status: 'pending_approval', actionId, expiresAt, message: PENDING };
@@ -564,9 +668,30 @@ export type ExecutorParts = {
   /** Of the connection, if there is one. */
   calendarId?: string;
   ask: WriteContext['ask'];
+  recorder?: UndoStore;
+  undo?: UndoCheck;
   /** Told to the assistant with its next response: it has no other way to learn it. */
   tellAssistant(conversation: string | undefined, text: string): void;
 };
+
+/** The record and the event of an asked undo, as they are now (R8.4). */
+export type UndoCheck = (
+  actionId: string,
+  source: Source,
+  settings: Settings,
+) => Promise<
+  | Problem
+  | {
+      subject: Subject;
+      target?: Target;
+      claim: () => Problem | null;
+      send: (
+        proposal: FrozenProposal,
+        etag: string | undefined,
+        writer: OneWrite,
+      ) => Promise<GateResponse>;
+    }
+>;
 
 const WHY = {
   changed: 'the event was changed after you were asked',
@@ -580,7 +705,7 @@ const WHY = {
 export function writeExecutor(parts: ExecutorParts): Executor {
   return async (approved, calendar): Promise<Prepared> => {
     const { actionId, conversation, proposal, shownOverlapIds } = approved;
-    const stop = (problem: Problem): Prepared => ({
+    const stop = (problem: Problem): Extract<Prepared, { kind: 'stop' }> => ({
       kind: 'stop',
       response: {
         actionId,
@@ -589,9 +714,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
       },
     });
     const { action } = proposal;
-    if (action !== 'create_event' && action !== 'move_event' && action !== 'cancel_event') {
-      throw new Error('not built');
-    }
+    const undoes = action.startsWith('undo_');
     const policy = loadPolicy(parts.config!.policyPath);
     if (!policy.ok) {
       const message = `The policy file is missing or invalid. ${UNCHANGED}`;
@@ -627,8 +750,15 @@ export function writeExecutor(parts: ExecutorParts): Executor {
     let target: Target | undefined;
     let found: Found[] = [];
     let subject: Subject;
+    let undo: Exclude<Awaited<ReturnType<UndoCheck>>, Problem> | undefined;
     try {
-      if (proposal.action === 'create_event') {
+      if (undoes) {
+        if (!parts.undo) throw new Error('nothing to undo with');
+        const checked = await parts.undo(actionId, source, settings);
+        if ('status' in checked) return stop(checked);
+        undo = checked;
+        ({ subject, target } = checked);
+      } else if (proposal.action === 'create_event') {
         subject = proposal.guests.length === 0 ? 'solo' : 'others';
       } else {
         const read = await readTarget(source, proposal.eventId, timezone);
@@ -651,10 +781,23 @@ export function writeExecutor(parts: ExecutorParts): Executor {
       const etag = target?.event.etag;
       // Made before the write: nothing that can throw may come between a write and its reply.
       const overlapping = overlapNote(found, timezone, true);
+      const before = target?.event;
+      const claim = undo?.claim;
       return {
         kind: 'send',
+        // Taken by the gate right before the send, so that a second undo finds it gone (R8.5).
+        ...(claim
+          ? {
+              claim: () => {
+                const problem = claim();
+                return problem && stop(problem).response;
+              },
+            }
+          : {}),
         send: async (writer) => {
-          const response = await perform(proposal, etag, writer, actionId);
+          const response = undo
+            ? await undo.send(proposal, etag, writer)
+            : await performRecorded(parts.recorder, proposal, before, timezone, writer, actionId);
           if (response.status === 'ok') {
             return withNote(response, overlapping);
           }

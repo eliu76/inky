@@ -41,6 +41,10 @@ const MAX_OVERLAPS = 5;
 /** Of an outside title where several are listed. */
 const MAX_SHORT = 100;
 
+/** Of a cancelled event that is created again (R8.2). */
+export const NOT_RESTORED =
+  'This makes a new copy of the event. Guest responses, reminders and similar extras are not restored.';
+
 const ASKED_AGAIN = {
   changed: 'the event was changed after you were asked',
   busy: 'another event now takes that time',
@@ -207,9 +211,7 @@ export function writeQuestion(
     `Messages to guests: ${proposal.sendUpdates === 'all' ? 'sent' : 'not sent'}`,
   );
   if (proposal.action === 'undo_cancel') {
-    after.push(
-      'This makes a new copy of the event. Guest responses, reminders and similar extras are not restored.',
-    );
+    after.push(NOT_RESTORED);
   }
   if (proposal.action.startsWith('undo_')) after.push('Guests may be notified again.');
   after.push(`Reply "yes ${code}" or "no ${code}" within 15 minutes.`);

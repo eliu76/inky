@@ -241,10 +241,7 @@ describe('what refuses (R1.2, R1.4, R2.4, R1.7)', () => {
     await refused('invalid_request', 'invalid_request', 'list_events', { ...DAY, approved: true });
   });
 
-  test.each([
-    ['get_policy', {}],
-    ['undo', {}],
-  ])('%s, which is not built yet', async (name, args) => {
+  test.each([['get_policy', {}]])('%s, which is not built yet', async (name, args) => {
     const response = await refused('unknown_action', 'not_built', name, args);
     expect(response).toMatchObject({ message: expect.stringContaining('cannot do this yet') });
   });

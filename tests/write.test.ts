@@ -1085,3 +1085,74 @@ describe('gaps found in the first T8 review', () => {
     expect(reply()).toContain('; and 2 more.');
   });
 });
+
+describe('gaps found in the second T8 review', () => {
+  test('a direct move sends the etag as just read, not a fixed one', async () => {
+    seed('mine');
+    for (const description of ['a', 'b']) calendar.externalEdit('mine', { description });
+    const { etag } = stored('mine');
+    await move('mine');
+    expect(writes()[0]!.args[2]).toMatchObject({ ifMatch: etag });
+  });
+
+  test('a stored event with another ID is not changed', async () => {
+    seed('mine');
+    seed('other');
+    calendar.getEvent = async () => stored('other');
+    expect(await move('mine')).toMatchObject({ status: 'failed', reason: 'not_found' });
+    expect(await cancel('mine')).toMatchObject({ status: 'failed', reason: 'not_found' });
+    expect(writes()).toEqual([]);
+  });
+
+  // The calendar places an all-day event by its own zone, the gate by the user's.
+  test.each([
+    ['ahead', 'Asia/Tokyo', '23:00', '23:30'],
+    ['behind', 'Pacific/Honolulu', '00:30', '01:00'],
+  ])('an all-day event of a calendar %s is still an overlap', async (_, zone, from, to) => {
+    calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest, timeZone: zone });
+    boot();
+    seed('day', { start: { date: '2026-03-10' }, end: { date: '2026-03-11' } });
+    const response = await create({ start: at(from, '10'), end: at(to, '10') });
+    expect(response).toMatchObject({ status: 'ok', result: { overlapCount: 1 } });
+  });
+
+  test('the calendar an executor gets cannot write', async () => {
+    let types: string[] = [];
+    boot(async (_, reads) => {
+      const cast = reads as unknown as Record<string, unknown>;
+      types = ['insertEvent', 'patchEventTime', 'deleteEvent'].map((name) => typeof cast[name]);
+      throw new Error('enough');
+    });
+    const asked = gate.ask({
+      actionId: 'act-1',
+      rule: 'cancel_event.others',
+      proposal: {
+        action: 'cancel_event',
+        calendarId: 'primary',
+        eventId: 'meeting',
+        fingerprint: 'f',
+        sendUpdates: 'none',
+      },
+    });
+    if (!asked.ok) throw new Error(asked.reason);
+    await gate.answer(asked.approval.code, 'yes');
+    expect(types).toEqual(['undefined', 'undefined', 'undefined']);
+  });
+
+  test.each<[string, unknown]>([
+    ['nothing', undefined],
+    ['null', null],
+    ['an empty object', {}],
+  ])('a reply to an insert or move that holds %s is unknown, never ok', async (_, reply_) => {
+    seed('mine');
+    seed('meeting', withSam);
+    await move('meeting');
+    calendar.insertEvent = async () => reply_ as CalEvent;
+    calendar.patchEventTime = async () => reply_ as CalEvent;
+    expect(await create()).toMatchObject({ status: 'failed', reason: 'unknown_result' });
+    expect(await move('mine')).toMatchObject({ status: 'failed', reason: 'unknown_result' });
+    await yes();
+    expect(reply()).toContain('its result is unknown');
+    expect(reply()).not.toContain('Done');
+  });
+});

@@ -1,0 +1,652 @@
+// Undo (R8): the records of what Inky changed, and reversing one of them. A record is on disk before
+// its change is sent, and the claim of an undo before the undo is sent. So a record whose outcome
+// was never learned stays in the way: nothing older is ever taken for the latest action.
+//
+// What a record holds of an event is outside text. It goes to the calendar and to the question, and
+// never into the log, a message or a response.
+
+import { randomUUID } from 'node:crypto';
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { z } from 'zod';
+import type { CalEvent } from '../calendar/types.ts';
+import { formatRfc3339, parseRfc3339 } from '../time.ts';
+import type { Clock, GateResponse, Subject } from '../types.ts';
+import type { FrozenProposal, Proposal } from './approvals.ts';
+import { StoppedError } from './calendar-guard.ts';
+import { decide } from './decide.ts';
+import { assertRuntimeLocation } from './log.ts';
+import { NOT_RESTORED, type QuestionContext } from './message.ts';
+import { instant, isSolo } from './read.ts';
+import { schemas } from './requests.ts';
+import type { Settings } from './settings.ts';
+import {
+  askFor,
+  failed,
+  findOverlaps,
+  fingerprint,
+  logAllowed,
+  newEventId,
+  perform,
+  PAST_MESSAGE,
+  POLICY_REFUSES,
+  readProblem,
+  readTarget,
+  refused,
+  runDirect,
+  storedEvent,
+  UNCHANGED,
+  withNote,
+  type OneWrite,
+  type Problem,
+  type Source,
+  type Target,
+  type UndoCheck,
+  type WriteContext,
+} from './write.ts';
+
+/** How long an action can be undone. At exactly this age it no longer can. */
+export const UNDO_WINDOW_MS = 24 * 60 * 60_000;
+
+const time = z.string().refine((value) => parseRfc3339(value) !== null);
+
+const snapshot = z.strictObject({
+  title: z.string(),
+  description: z.string(),
+  location: z.string(),
+  start: time,
+  end: time,
+  timeZone: z.string(),
+  transparency: z.enum(['opaque', 'transparent']),
+  guests: z.array(z.string()),
+  /** False if the calendar did not give every guest. */
+  guestsComplete: z.boolean(),
+});
+
+const record = z
+  .strictObject({
+    actionId: z.string(),
+    kind: z.enum(['create', 'move', 'cancel']),
+    calendarId: z.string(),
+    eventId: z.string(),
+    at: z.int(),
+    // unknown: the change was sent and its result never learned. unrecorded: it could not be saved
+    // in time. undoing: an undo was claimed and its result never learned.
+    state: z.enum(['unknown', 'unrecorded', 'done', 'undoing', 'undone']),
+    involvedOthers: z.boolean(),
+    organizerIsUser: z.boolean(),
+    before: snapshot.nullable(),
+    /** The fingerprint of the event as the action left it. A cancel leaves none. */
+    after: z.string().nullable(),
+  })
+  .refine(
+    ({ state, kind, before, after }) =>
+      state !== 'done' ||
+      ((kind === 'create' || before !== null) && (kind === 'cancel' || after !== null)),
+  );
+
+const records = z.strictObject({ version: z.literal(1), records: z.array(record) });
+
+export type UndoRecord = z.infer<typeof record>;
+
+/** Thrown for a file that is there and cannot be read as records. It is then left as it is. */
+export class UndoDamaged extends Error {}
+
+/** What became of a change that was being recorded. */
+export type Outcome = { sent: 'nothing' | 'unknown' } | { sent: 'done'; written?: CalEvent };
+
+const expired = ({ at }: UndoRecord, now: number) => !(now - at < UNDO_WINDOW_MS);
+
+const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = constants;
+
+function withFile<T>(path: string, flags: number, use: (fd: number) => T): T {
+  const fd = openSync(path, flags, 0o600);
+  try {
+    return use(fd);
+  } finally {
+    try {
+      closeSync(fd);
+    } catch {
+      // What had to reach the disk was synced, or an earlier error is on its way.
+    }
+  }
+}
+
+/** The zone of a stored time if it names one that can be used and shown, or the user's. */
+function zoneOf(zone: string | undefined, fallback: string): string {
+  if (zone === undefined || !/^[A-Za-z0-9_+\-/]{1,64}$/.test(zone)) return fallback;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone;
+  } catch {
+    return fallback;
+  }
+}
+
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
+
+/** Throws if a time cannot be written. */
+function snapshotOf(event: CalEvent, userZone: string): z.infer<typeof snapshot> {
+  const timeZone = zoneOf(event.start.timeZone, userZone);
+  const written = (value: CalEvent['start']) => {
+    const result = formatRfc3339(new Date(instant(value, userZone)!), timeZone);
+    if (!parseRfc3339(result)) throw new Error('not a time');
+    return result;
+  };
+  return {
+    title: text(event.summary),
+    description: text(event.description),
+    location: text(event.location),
+    start: written(event.start),
+    end: written(event.end),
+    timeZone,
+    transparency: event.transparency === 'transparent' ? 'transparent' : 'opaque',
+    guests: (event.attendees ?? [])
+      .filter((guest) => guest.self !== true)
+      .map((guest) => String(guest.email)),
+    guestsComplete: event.attendeesOmitted !== true,
+  };
+}
+
+/** `undo.json`. Every method is synchronous. */
+export class UndoStore {
+  #path: string;
+  #clock: Clock;
+  /** Changes that could not be saved. They are kept in their place until a save succeeds. */
+  #unsaved: UndoRecord[] = [];
+
+  constructor(path: string, clock: Clock) {
+    this.#path = path;
+    this.#clock = clock;
+    this.#file();
+  }
+
+  /** Oldest first, in the order the changes were sent. */
+  read(): UndoRecord[] {
+    let source: string;
+    try {
+      source = withFile(this.#file(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
+        if (!fstatSync(fd).isFile()) throw new UndoDamaged();
+        return readFileSync(fd, 'utf8');
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [...this.#unsaved];
+      throw new UndoDamaged();
+    }
+    try {
+      return [...records.parse(JSON.parse(source)).records, ...this.#unsaved];
+    } catch {
+      throw new UndoDamaged();
+    }
+  }
+
+  /**
+   * Records a change that is about to be sent. The result must be told what became of it; it
+   * answers false if a change that was made cannot be undone. Neither ever throws.
+   */
+  begin(
+    actionId: string,
+    proposal: FrozenProposal,
+    before: CalEvent | undefined,
+    userZone: string,
+  ): (outcome: Outcome) => boolean {
+    const kind =
+      proposal.action === 'create_event'
+        ? 'create'
+        : proposal.action === 'move_event'
+          ? 'move'
+          : 'cancel';
+    const entry: UndoRecord = {
+      actionId,
+      kind,
+      calendarId: proposal.calendarId,
+      eventId: proposal.eventId,
+      at: this.#clock.now().getTime(),
+      state: 'unknown',
+      involvedOthers: before ? !isSolo(before) : 'guests' in proposal && proposal.guests.length > 0,
+      organizerIsUser: kind === 'create' || before?.organizer?.self === true,
+      before: null,
+      after: null,
+    };
+    let saved = false;
+    try {
+      entry.before = before ? snapshotOf(before, userZone) : null;
+      this.#change((all) => void all.push(entry));
+      saved = true;
+    } catch {
+      // Said by the outcome.
+    }
+    return (outcome) => {
+      try {
+        if (outcome.sent === 'nothing') {
+          if (saved) {
+            this.#change((all) => {
+              const index = all.findIndex((one) => one.actionId === actionId);
+              if (index >= 0) all.splice(index, 1);
+            });
+          }
+          return true;
+        }
+        if (saved && outcome.sent === 'done') {
+          const { written } = outcome;
+          const after = written ? fingerprint(written, userZone) : null;
+          return this.#update(actionId, (one) => {
+            one.state = 'done';
+            one.after = after;
+            one.involvedOthers ||= written !== undefined && !isSolo(written);
+          });
+        }
+      } catch {
+        // Said below. What is on disk still says "unknown", or is not there.
+      }
+      if (!saved) this.#remember({ ...entry, state: 'unrecorded', before: null });
+      return false;
+    };
+  }
+
+  /**
+   * The one record an undo means: the named one, or the latest not yet undone. It is never an older
+   * one in place of a latest one that cannot be undone.
+   */
+  choose(actionId: string | undefined): UndoRecord | Problem {
+    let all: UndoRecord[];
+    try {
+      all = this.read();
+    } catch {
+      return refused(
+        'internal_error',
+        `The file with Inky's undo records is damaged or cannot be read, so Inky cannot tell what to undo. It was left as it is. ${UNCHANGED}`,
+      );
+    }
+    const now = this.#clock.now().getTime();
+    if (all.some(({ at }) => at > now)) {
+      return refused(
+        'internal_error',
+        `The computer's clock reads earlier than the time of a change Inky made, so Inky cannot tell how old that is and undoes nothing. Check the clock. ${UNCHANGED}`,
+      );
+    }
+    const found =
+      actionId === undefined
+        ? all.findLast(({ state }) => state !== 'undone')
+        : all.find((one) => one.actionId === actionId);
+    if (!found) {
+      const none =
+        actionId === undefined
+          ? 'There is nothing to undo.'
+          : 'Inky has no change with that ID to undo.';
+      return refused('nothing_to_undo', `${none} ${UNCHANGED}`);
+    }
+    if (expired(found, now)) {
+      const which = actionId === undefined ? 'The latest change' : 'That change';
+      return refused(
+        'nothing_to_undo',
+        `${which} was made 24 hours ago or more, so there is nothing to undo. ${UNCHANGED}`,
+      );
+    }
+    const which = actionId === undefined ? 'your latest change' : 'that change';
+    switch (found.state) {
+      case 'done':
+        return found;
+      case 'undone':
+        return refused('already_undone', `That change was already undone. ${UNCHANGED}`);
+      case 'undoing':
+        return refused(
+          'already_undone',
+          `An undo of ${which} was already sent, and Inky has not learned its result. Check your calendar. ${UNCHANGED}`,
+        );
+      case 'unknown':
+        return refused(
+          'cannot_restore',
+          `Inky does not know whether ${which} was made, so it cannot undo it. Check your calendar. ${UNCHANGED}`,
+        );
+      case 'unrecorded':
+        return refused(
+          'cannot_restore',
+          `Inky could not save what is needed to undo ${which}. ${UNCHANGED}`,
+        );
+    }
+  }
+
+  /** Takes the one undo of a record, on disk, for one caller only (R8.5). */
+  claim(actionId: string): Problem | null {
+    const found = this.choose(actionId);
+    if ('status' in found) return found;
+    try {
+      if (this.#update(actionId, (one) => void (one.state = 'undoing'))) return null;
+    } catch {
+      // Said below. The file may have been replaced all the same, and nothing was sent.
+      this.release(actionId);
+    }
+    return refused(
+      'internal_error',
+      `Inky could not save its undo records, so the undo was not sent. ${UNCHANGED}`,
+    );
+  }
+
+  /** Gives a claim back. Only if it is certain that nothing changed. */
+  release(actionId: string): void {
+    this.#try(actionId, 'done');
+  }
+
+  spend(actionId: string): void {
+    this.#try(actionId, 'undone');
+  }
+
+  /** A failure leaves the record claimed, which allows no second undo. */
+  #try(actionId: string, state: 'done' | 'undone'): void {
+    try {
+      this.#update(actionId, (one) => void (one.state = state));
+    } catch {
+      // As above.
+    }
+  }
+
+  #remember(entry: UndoRecord): void {
+    this.#unsaved.push(entry);
+    try {
+      this.#change(() => {});
+    } catch {
+      // Kept in memory until a later save.
+    }
+  }
+
+  #update(actionId: string, edit: (one: UndoRecord) => void): boolean {
+    return this.#change((all) => {
+      const found = all.find((one) => one.actionId === actionId);
+      if (found) edit(found);
+      return found !== undefined;
+    });
+  }
+
+  /**
+   * Reads, edits and writes a whole new file, renamed into place. Old records are dropped from the
+   * front only, so that none is ever dropped while an older one stays.
+   */
+  #change<T>(edit: (all: UndoRecord[]) => T): T {
+    const all = this.read();
+    const result = edit(all);
+    const now = this.#clock.now().getTime();
+    const kept = all.findIndex((one) => !expired(one, now));
+    const body = `${JSON.stringify({ version: 1, records: kept < 0 ? [] : all.slice(kept) })}\n`;
+
+    const file = this.#file();
+    const temporary = `${file}.${randomUUID()}.tmp`;
+    try {
+      withFile(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, (fd) => {
+        fchmodSync(fd, 0o600);
+        writeFileSync(fd, body);
+        fsyncSync(fd);
+      });
+      renameSync(temporary, file);
+    } catch (error) {
+      try {
+        unlinkSync(temporary);
+      } catch {
+        // Never made, or it cannot be removed. It is not read either way.
+      }
+      throw error;
+    }
+    this.#unsaved = [];
+    withFile(dirname(file), O_RDONLY, fsyncSync);
+    return result;
+  }
+
+  /** Checked again at each use, because a folder can be replaced by a link. */
+  #file(): string {
+    assertRuntimeLocation(this.#path);
+    return join(assertRuntimeLocation(dirname(this.#path)), basename(this.#path));
+  }
+}
+
+const changed = (what: string) =>
+  refused('event_changed', `${what}, so Inky does not undo this. ${UNCHANGED}`);
+
+const isAddress = (value: string) =>
+  value.includes('@') && schemas.create_event.shape.guests.element.safeParse(value).success;
+
+type Inspected = { subject: Subject; target?: Target };
+
+/**
+ * Whether the calendar still is as the action left it (R8.4), and who it involves. A fixed limit
+ * comes first: `policy.yaml` cannot allow what could not truly be restored (R8.3).
+ */
+async function inspect(
+  entry: UndoRecord,
+  source: Source,
+  settings: Settings,
+): Promise<Inspected | Problem> {
+  if (entry.calendarId !== settings.calendar.id) {
+    return refused(
+      'wrong_calendar',
+      `That change was made in another calendar than the one in the settings. ${UNCHANGED}`,
+    );
+  }
+  if (entry.kind === 'cancel') {
+    if (!entry.organizerIsUser) {
+      return refused(
+        'cannot_restore',
+        `Inky cannot truly restore this event, because you did not organize it or its organizer is unknown. ${UNCHANGED}`,
+      );
+    }
+    if (!entry.before!.guestsComplete || !entry.before!.guests.every(isAddress)) {
+      return refused(
+        'cannot_restore',
+        `Inky cannot truly restore this event, because it does not have the full guest list. ${UNCHANGED}`,
+      );
+    }
+    const { calendar, operation } = source;
+    const event = await operation.run(() => calendar.getEvent(entry.eventId));
+    operation.assertLive();
+    if (event && event.status !== 'cancelled') {
+      return changed('The cancelled event is on your calendar again');
+    }
+    return { subject: entry.involvedOthers ? 'others' : 'solo' };
+  }
+  const target = await readTarget(source, entry.eventId, settings.timezone);
+  if ('status' in target) {
+    return target.reason === 'not_found'
+      ? changed('The event is no longer on your calendar')
+      : target;
+  }
+  if (fingerprint(target.event, settings.timezone) !== entry.after) {
+    return changed(
+      "The event was changed after Inky's action (its title, description, location, time, guests, status or organizer)",
+    );
+  }
+  const others = entry.involvedOthers || !isSolo(target.event);
+  return { subject: others ? 'others' : 'solo', target };
+}
+
+function propose(entry: UndoRecord, found: Inspected, settings: Settings): Proposal {
+  const { calendarId, eventId } = entry;
+  const sendUpdates = found.subject === 'solo' ? 'none' : 'all';
+  if (entry.kind === 'create') {
+    return {
+      action: 'undo_create',
+      calendarId,
+      eventId,
+      fingerprint: entry.after!,
+      sendUpdates,
+    };
+  }
+  const before = entry.before!;
+  if (entry.kind === 'move') {
+    return {
+      action: 'undo_move',
+      calendarId,
+      eventId,
+      oldStart: found.target!.start,
+      oldEnd: found.target!.end,
+      start: before.start,
+      end: before.end,
+      timeZone: before.timeZone,
+      fingerprint: entry.after!,
+      sendUpdates,
+    };
+  }
+  const listed = new Set(settings.guests.map(({ email }) => email.toLowerCase()));
+  const { title, description, location, start, end, timeZone, transparency } = before;
+  return {
+    action: 'undo_cancel',
+    calendarId,
+    // A new copy: the old event's ID stays taken.
+    eventId: newEventId(),
+    title,
+    description,
+    location,
+    guests: before.guests.map((email) => ({ email, flagged: !listed.has(email.toLowerCase()) })),
+    start,
+    end,
+    timeZone,
+    transparency,
+    sendUpdates,
+  };
+}
+
+/** The one write of a claimed undo, and what becomes of the claim. */
+async function performUndo(
+  store: UndoStore,
+  original: string,
+  proposal: FrozenProposal,
+  etag: string | undefined,
+  writer: OneWrite,
+  actionId: string,
+): Promise<GateResponse> {
+  let response: GateResponse;
+  try {
+    response = await perform(proposal, etag, writer, actionId);
+  } catch (error) {
+    // The guard refused the write itself, so it never went out. Anything else is in doubt.
+    if (error instanceof StoppedError) store.release(original);
+    throw error;
+  }
+  if (response.status !== 'ok') {
+    if (response.status === 'failed' && response.reason !== 'unknown_result') {
+      store.release(original);
+    }
+    return response;
+  }
+  store.spend(original);
+  const done = { ...response, result: { ...response.result, undone: original } };
+  return proposal.action === 'undo_cancel' ? withNote(done, NOT_RESTORED) : done;
+}
+
+/** For the check after "yes". `targets` says which action each asked undo means. */
+export function undoCheck(store: UndoStore, targets: ReadonlyMap<string, string>): UndoCheck {
+  return async (actionId, source, settings) => {
+    const original = targets.get(actionId);
+    if (original === undefined) throw new Error('an undo that was not asked for');
+    const entry = store.choose(original);
+    if ('status' in entry) return entry;
+    const found = await inspect(entry, source, settings);
+    if ('status' in found) return found;
+    return {
+      ...found,
+      claim: () => store.claim(original),
+      send: (proposal, etag, writer) =>
+        performUndo(store, original, proposal, etag, writer, actionId),
+    };
+  };
+}
+
+/** One request to undo, after the schema, policy, settings and "stop". */
+export async function runUndo(
+  context: WriteContext,
+  named: string | undefined,
+  store: UndoStore,
+  targets: Map<string, string>,
+): Promise<GateResponse> {
+  const { actionId, settings, source, clock } = context;
+  let action = 'undo';
+  let eventId: string | undefined;
+  /** Ends a request that changes nothing, with its entry. */
+  const end = (problem: Problem, rule: string = problem.reason): GateResponse => {
+    context.log({ action, decision: 'refuse', rule, eventId });
+    return { actionId, ...problem };
+  };
+
+  if (settings.calendar.provider === 'none' || !source) {
+    return end(failed('not_connected', `No calendar is connected. ${UNCHANGED}`));
+  }
+  const entry = store.choose(named);
+  if ('status' in entry) return end(entry);
+  action = `undo_${entry.kind}`;
+  eventId = entry.eventId;
+
+  const { operation } = source;
+  let found: Inspected;
+  let proposal: Proposal;
+  let question: QuestionContext;
+  let rule: string;
+  let allowed = false;
+  try {
+    const inspected = await inspect(entry, source, settings);
+    if ('status' in inspected) return end(inspected);
+    found = inspected;
+    const decision = decide(context.policy, action, found.subject);
+    if (decision.verdict === 'refuse') return end(POLICY_REFUSES, decision.rule);
+    rule = decision.rule;
+    proposal = propose(entry, found, settings);
+    let times: { from: number; to: number } | undefined;
+    if ('start' in proposal) {
+      const from = parseRfc3339(proposal.start)!.getTime();
+      if (from < clock.now().getTime()) {
+        return end(refused('invalid_request', PAST_MESSAGE));
+      }
+      times = { from, to: parseRfc3339(proposal.end)!.getTime() };
+    }
+    if (decision.verdict === 'allow') {
+      allowed = true;
+      const unlogged = logAllowed(context, action, eventId, rule);
+      if (unlogged) return unlogged;
+    }
+    const overlaps = times
+      ? await findOverlaps(source, times, settings.timezone, entry.eventId)
+      : [];
+    operation.assertLive();
+    question = {
+      overlaps,
+      ...(found.target ? { event: storedEvent(found.target, settings) } : {}),
+    };
+  } catch (error) {
+    const problem = readProblem(error, operation);
+    if (!allowed) return end(problem);
+    context.log({ action, decision: 'result', rule: problem.status, eventId });
+    return { actionId, ...problem };
+  }
+
+  if (!allowed) {
+    targets.set(actionId, entry.actionId);
+    return askFor(context, { action, eventId, rule, proposal, question });
+  }
+  // No `await` from the claim to the send, so a second undo finds it taken.
+  const taken = store.claim(entry.actionId);
+  if (taken) return end(taken);
+  let sent = false;
+  const etag = found.target?.event.etag;
+  return runDirect(context, {
+    action,
+    eventId,
+    proposal,
+    question,
+    send: (writer) => {
+      sent = true;
+      return performUndo(store, entry.actionId, proposal, etag, writer, actionId);
+    },
+    // The gate refused before the send: nothing changed.
+    after: () => {
+      if (!sent) store.release(entry.actionId);
+    },
+  });
+}
