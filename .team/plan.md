@@ -1,0 +1,469 @@
+# Plan: Inky Phase 1, gate and scheduling (PLAN-1)
+
+"Seen" = read in the named file or page. "Assumed" = not verified. Nothing from NanoClaw was installed or run.
+
+## 0. The two stop-or-go answers
+
+| Question | Answer | Condition |
+|---|---|---|
+| 1. Can NanoClaw be limited to only our tools? | **Not by configuration. Yes with a small source patch** (from source and SDK docs; not run; real check is U4) | Patch in 2.3 |
+| 2. Can approval, stop and start reach the gate by a route the assistant cannot send on or imitate? | **Yes** (from source) | The gate runs on the host, and approvals do **not** pass through NanoClaw's router. See 2.4, decision D1 |
+
+Neither stops the project. **D1 needs the user's answer before T15 only**: T1 to T14 are the same either way (they use a `ChatPort` and the fake chat). Gate safety does not depend on the answer to question 1: policy, approvals, stop state and credentials are never in the container.
+
+## 1. How it works today
+
+### This repository (seen)
+
+No product code, `fakes/`, `package.json` or tests. Only `BRIEF.md`, `CLAUDE.md`, `README.md`, `.env.example` (lines 2-4: three names), `.gitignore`, `.team/`, `.claude/`.
+
+### NanoClaw (primary evidence)
+
+Repository `https://github.com/nanocoai/nanoclaw`, commit `622e16e5cf9cb66bc9e1de95ed99dbd41c749f98` (2026-12-24, version 2026.12.0-beta.1). `channels` branch at `5538605134391dd60ca523f4754b77cd21640425`. Read-only clone in `/tmp/claude-0/s/910826812961/scratchpad/nc-ro/repo`.
+
+**Tools** (`container/agent-runner/src/providers/`)
+- `claude-config.ts`: `TOOL_ALLOWLIST` = Bash, Read, Write, Edit, Glob, Grep, WebSearch, WebFetch, Task, TaskStop, TeamCreate, TeamDelete, TodoWrite, ToolSearch, Skill, NotebookEdit. `resolveClaudeExecutionPolicy` sets `permissionMode: 'bypassPermissions'`; its comment says the container is the boundary.
+- `claude.ts` (the `sdkQuery` call, about line 350): passes `allowedTools`, `disallowedTools`, `settingSources: ['project','user','local']`, `mcpServers`. No `tools`, no `strictMcpConfig`.
+- Official SDK docs: `allowedTools` "does not restrict" under bypassPermissions; `tools: []` removes all built-ins; `strictMcpConfig` ignores every MCP server not passed in; a bare name or glob in `disallowedTools` removes the tool. ([TypeScript reference](https://code.claude.com/docs/en/agent-sdk/typescript), [permissions](https://code.claude.com/docs/en/agent-sdk/permissions), [custom tools](https://code.claude.com/docs/en/agent-sdk/custom-tools))
+- `container/agent-runner/src/index.ts`: always adds the `nanoclaw` MCP server, then those in `container.json`. That server offers send_message, send_file, edit_message, add_reaction, ask_user_question, send_card, create_agent, install_packages, add_mcp_server (`mcp-tools/`).
+- Installed SDK 0.3.352 (`container/agent-runner/bun.lock`), Claude Code 2.1.352 (`container/cli-tools.json`).
+
+**Mounts and network**
+- `src/container-runner.ts` `buildMounts` (about lines 1230-1395): RW session folder at `/workspace`, RW group folder, RW `.claude` state; RO `container.json`, `CLAUDE.md`, runner source at `/app/src`; extra mounts only via the host allowlist (`src/modules/mount-security/index.ts`, `docs/SECURITY.md`). Host source and `data/` are not mounted.
+- Open network through a credential gateway that **injects real credentials into the agent's requests** (`docs/SECURITY.md` section 4). `NANOCLAW_EGRESS_LOCKDOWN=true` puts agents on an internal Docker network (`src/egress-lockdown.ts`). Off by default (`src/config.ts:110`).
+- MCP servers attach per group: `ncl groups config add-mcp-server` (stdio command or http url) and `add-mount` (operator only) (`src/cli/resources/groups.ts:507,639`).
+
+**Chat message path**
+`channel adapter onInbound` -> `src/index.ts:99` -> `src/router.ts:319 routeInbound` -> message interceptors (`router.ts:231`) -> sender and access checks -> session DB `messages_in` -> container. Agent replies go to the session's outbound DB and `src/delivery.ts` sends them with the same bot.
+
+The host sees a message before the container does, and the container has no path to host functions. But these limit any design that puts approvals inside NanoClaw:
+1. `ncl messaging-groups send` calls `routeInbound` with any `senderId` (`src/cli/resources/messaging-groups.ts`, `send`). Group-scoped agents are refused; a `global`-scoped agent gets it after an admin approval card. `scripts/init-first-agent.ts:332` gives the owner's first agent `cli_scope: 'global'`.
+2. The local socket `data/cli.sock` accepts inbound events for any chat (`src/channels/cli.ts`, header; host only, mode 0600).
+3. The bridge sets `raw` to undefined before routing (`src/channels/chat-sdk-bridge.ts:942`), so forwarded status is not visible downstream (assumed: the Chat SDK adds no forward flag of its own).
+4. Gate messages would share the bot with the agent. `edit_message` sends `{operation:'edit', messageId}` (`mcp-tools/core.ts:~190`), so an agent able to write its outbound DB could try to rewrite a question. It can always imitate one in text.
+5. Fast-moving beta code.
+
+## 2. Approach
+
+### 2.1 Chosen
+
+One Node process, **the gate**, on the host, outside every container. It holds the Google credentials, policy, settings, approvals, stop state, undo records and log. The agent gets exactly one thing: a Unix socket speaking MCP, reached through a relay of a few lines mounted read-only. The user's approvals reach the gate by **the gate's own chat bot** (Telegram long polling), which NanoClaw never sees.
+
+Best alternative: approvals inside NanoClaw's chat through a host module. It keeps one chat and matches R12.3 as written, but needs patches to the router boundary and the channel adapter and inherits points 1 to 5 above.
+
+Also rejected: gate inside the container (the agent could rewrite state and read credentials); gate over HTTP on `host.docker.internal` (opens a port and does not work with egress lockdown, which reaches only the credential gateway).
+
+### 2.2 Architecture and trust boundaries
+
+```
+ user's phone --(NanoClaw bot)--> NanoClaw host --> agent container (UNTRUSTED)
+                                        |  "stop" only            | relay.js <-> inky.sock (MCP)
+                                        v control/stop.sock       v
+ user's phone <--(gate bot: questions, yes/no, stop, start)--> GATE process (TRUSTED) --> Google Calendar
+                                                                  |
+                                          $INKY_HOME/{config,state,run,control}
+```
+
+`INKY_HOME` (default `~/.inky`) is outside the repository and outside NanoClaw's folders.
+
+| Path | Written by | Container access |
+|---|---|---|
+| `config/policy.yaml`, `config/settings.yaml` | owner only; the gate only reads | RO mount |
+| `state/{stop.json,undo.json,actions.jsonl,chat-offset.json,lock}` | gate only | none |
+| approvals (memory only) | gate only | none |
+| `run/{inky.sock,relay.js}` | gate | RO mount of `run/` (assumed: Linux allows connect on a socket in a RO mount) |
+| `control/stop.sock` | gate | none (R4.1: the assistant must not be able to send "stop") |
+| Google and Telegram credentials | process environment of the gate | none |
+
+`control/stop.sock`: any bytes received mean "stop". It cannot start or approve. Only the NanoClaw host process uses it; `control/` is never mounted in a container.
+
+Never register Google credentials in NanoClaw's credential gateway (OneCLI): it would inject them into agent traffic, a path around the gate. This must be a setup step.
+
+### 2.3 Limiting NanoClaw (T15, unverified until U4)
+
+`nanoclaw/patches/limit-tools.patch` changes the `sdkQuery` options in `providers/claude.ts`:
+- add `tools: []` and `strictMcpConfig: true`;
+- add `'mcp__nanoclaw__*'` to `disallowedTools` (replies are still delivered from `<message to="...">` blocks in the final answer, `destinations.ts:132-140`).
+
+Setup also: `--cli-scope disabled`; a fresh agent group; no extra MCP servers, packages or channels on it; recommended `NANOCLAW_EGRESS_LOCKDOWN=true`. Cost: the agent has no memory files, web, skills or scheduled tasks. The `mcpServers` entry `inky` is the only tool source. A NanoClaw update can silently drop the patch, so U4 includes "ask the agent to list its tools" after every update.
+
+### 2.4 Why the approval route cannot be forged
+
+- The gate accepts chat events only from its own bot's updates. It requires `from.id` and `chat.id` to equal the values in settings, a private chat, not forwarded, not edited. Telegram sets these, not the sender (assumed: Bot API docs were blocked here).
+- The assistant holds no bot token and has no operation that sends a chat event. Its socket carries only the operations in 3.4.
+- Question codes go only to the gate chat.
+- Optional stop relay: a NanoClaw host interceptor writes to `stop.sock` when the user sends "stop" in the assistant chat, so both chats stop. It passes nothing else.
+
+## 3. Interfaces
+
+### 3.0 Language, runtime, dependencies
+
+TypeScript on **Node >= 22.18** (seen here: 22.24.0), matching NanoClaw's `.nvmrc` 22. Run directly with Node's type stripping, so no build step or `tsx` (seen: `node t.ts` works here). Use only erasable syntax; import with `.ts` extensions. Package manager **pnpm 10.28.0** (installed; NanoClaw declares 10.34.9). The `relay.js` file is plain dependency-free JavaScript (the container runs it with `bun`).
+
+| Package | Version | Kind | Reason | Match |
+|---|---|---|---|---|
+| `@modelcontextprotocol/sdk` | 1.32.2 | runtime | MCP server (R12.1); `StdioServerTransport(in, out)` accepts a socket (seen in its `.d.ts`) | NanoClaw lock |
+| `zod` | 4.6.7 | runtime | strict request and config validation (R1.4); SDK already needs it | NanoClaw lock |
+| `yaml` | 2.9.1 | runtime | `policy.yaml`; rejects duplicate keys by default (assumed; T2 tests it) | NanoClaw lock |
+| `typescript` | 6.0.3 | dev | typecheck; import scan for R1.6 | NanoClaw lock |
+| `vitest` | 5.1.0 | dev | test runner | NanoClaw lock |
+| `vite` | 8.3.8 | dev | peer of vitest | NanoClaw lock |
+| `@types/node` | 22.20.5 | dev | types | NanoClaw lock |
+| `prettier` | 3.10.3 | dev | lint (format check) | NanoClaw uses ^3.10.1 |
+
+Pin exact versions, commit the lockfile, set `minimumReleaseAge: 4320` in `pnpm-workspace.yaml` as NanoClaw does. No ESLint, database, Google SDK, Telegram library or date library: `fetch`, JSON files and `Intl` cover them.
+
+### 3.1 Files under `src/`
+
+```
+types.ts            shared types below
+time.ts             zone math with Intl; next week; working hours
+main.ts             reads env and INKY_HOME, wires parts; never imports calendar/
+calendar/types.ts   CalendarConnection, CalendarError
+calendar/google.ts  real connection
+gate/               gate, decide, policy, settings, requests, log, approvals,
+                    chat, message, stop, calendar-guard, read, write, undo, connect
+server/mcp.ts       MCP over inky.sock; sees only GateApi
+chat/telegram.ts    real ChatPort
+```
+
+`Clock = { now(): Date; monotonicMs(): number }`, injected everywhere. No direct `Date.now()` or `new Date()` outside `main.ts`.
+
+### 3.2 Gate request, decision, response
+
+```ts
+interface GateApi {
+  handle(name: string, args: unknown, ctx: { conversation: string }): Promise<GateResponse>;
+  listOperations(): OperationDef[];
+}
+type Subject = 'solo' | 'others' | 'none';
+type Decision = { verdict: 'allow'|'ask'|'refuse'; rule: string };
+// pure: no clock, no model, no I/O (R1.8)
+decide(policy: Policy, action: string, subject: Subject): Decision;
+
+type Untrusted = { title: string; description: string; location: string; guestNames: string[] };
+type EventView = { eventId; start; end; allDay: boolean; busy: boolean; solo: boolean;
+                   recurring: boolean; guestAddresses: string[]; untrusted: Untrusted };
+
+type GateResponse =
+  | { status: 'ok'; actionId: string; result: object; note?: string }
+  | { status: 'pending_approval'; actionId: string; expiresAt: string; message: string }
+  | { status: 'needs_input'; actionId: string; message: string }
+  | { status: 'refused'; actionId: string; reason: Refusal; message: string }
+  | { status: 'failed'; actionId: string; reason: Failure; message: string };
+type Refusal = 'unknown_action'|'invalid_request'|'policy'|'policy_invalid'|'stopped'
+  |'log_unavailable'|'recurring'|'all_day'|'wrong_calendar'|'unsupported_event'|'nothing_to_undo'
+  |'already_undone'|'event_changed'|'chat_unavailable'|'internal_error';
+type Failure = 'unreachable'|'auth_expired'|'not_found'|'conflict'|'duplicate'|'unknown_result'|'not_connected'|'internal_error';
+```
+
+`message` is gate text only. Outside text appears only under `untrusted` (R4.5). Codes are never in a response.
+
+Order inside `handle`: (1) name known, else refuse `unknown_action`; (2) strict schema; (3) load policy and settings from disk (no cache); (4) stop check; (5) read the stored event if needed and compute the subject; (6) `decide`; (7) write the decision log entry synchronously, refuse if that fails; (8) run, ask or refuse. Any thrown error becomes refuse `internal_error` (R1.7). `get_policy` and `list_guests` are local reads: logged, not in policy, work while stopped, but `get_policy` returns `policy_invalid` when it is.
+
+**Solo** (R1.5): for a stored event, `organizer.self === true` and no attendee with `self !== true` (resources count as guests) and `attendeesOmitted !== true`. Anything missing means `others`. For a create, the guest list after name resolution: empty means solo.
+
+### 3.3 Calendar connection
+
+```ts
+type CalEvent = { id; etag; status: 'confirmed'|'tentative'|'cancelled'; eventType: string;
+  summary; description; location; transparency: 'opaque'|'transparent';
+  start: { dateTime?: string; date?: string; timeZone?: string }; end: same;
+  organizer?: { email?: string; self?: boolean };
+  attendees?: { email: string; displayName?: string; self?: boolean; resource?: boolean;
+                responseStatus?: 'needsAction'|'declined'|'tentative'|'accepted' }[];
+  attendeesOmitted?: boolean; recurrence?: string[]; recurringEventId?: string };
+interface CalendarConnection {          // each method is exactly one HTTP request
+  listEvents(q: { timeMin; timeMax; pageToken? }): Promise<{ events: CalEvent[]; nextPageToken? }>; // singleEvents
+  getEvent(id: string): Promise<CalEvent | null>;
+  insertEvent(e: NewEvent /* includes id */, o: { sendUpdates: 'all'|'none' }): Promise<CalEvent>;
+  patchEventTime(id, t: { start; end; timeZone }, o: { ifMatch: string; sendUpdates }): Promise<CalEvent>;
+  deleteEvent(id, o: { ifMatch: string; sendUpdates }): Promise<void>;
+}
+class CalendarError extends Error { kind: 'unreachable'|'auth_expired'|'not_found'|'conflict'|'duplicate'|'unknown_result' }
+```
+
+The constructor takes `beforeRequest: () => void`. The connection calls it synchronously immediately before every `fetch` (token refresh included), with no `await` between. The calendar ID is fixed at construction.
+
+### 3.4 MCP operation list (fixed; T10 tests it for equality)
+
+All schemas are strict (no extra fields). Times are RFC 3339 with offset.
+
+| Operation | Arguments | Policy action |
+|---|---|---|
+| `get_policy` | `{}` | local |
+| `list_guests` | `{}` | local |
+| `list_events` | `{from, to}` (at most 31 days) | `read_calendar` |
+| `find_free_time` | `{durationMinutes: 5..480, range: {type:'next_week'} or {type:'dates', from:'YYYY-MM-DD', to:'YYYY-MM-DD'}}` | `find_free_time` |
+| `create_event` | `{title: 1..200, start, end, guests: string[] max 20, description?: max 1000, location?: max 200}` | `create_event` |
+| `move_event` | `{eventId, start, end}` | `move_event` |
+| `cancel_event` | `{eventId}` | `cancel_event` |
+| `undo` | `{actionId?}` | `undo_create`, `undo_move`, `undo_cancel` |
+
+Use the SDK's low-level `Server`, not `McpServer`, so that **every** tool name, listed or not, reaches `gate.handle` and is refused and logged (A1, A2).
+
+A guest string containing `@` is an address (strict ASCII check, no control characters); otherwise a name, matched case-insensitively against the whole name or its first word. Zero or several matches: `needs_input`, the gate also sends the question to the user's chat, nothing is created (R7.9).
+
+`find_free_time` returns up to 5 free intervals of at least the length, inside working hours, not in the past, earliest first, plus `note: "Guests' availability was not checked."`; an empty list says none were found (R7.4). Busy = not cancelled, not `transparent`, user's own response not `declined`; all-day busy events block their dates.
+
+### 3.5 Approvals
+
+```ts
+type Approval = {
+  code: string;                 // 6 digits, crypto.randomInt, unique among open; chat only
+  actionId: string;
+  proposal: Readonly<Proposal>; // deep-frozen; exactly what will be sent
+  digest: string;               // sha256 of canonical JSON, logged
+  shownOverlapIds: string[];
+  createdAt: number; createdMono: number;
+  state: 'open'|'used'|'declined'|'expired'|'invalid';
+};
+type Proposal =
+ | { action:'create_event'|'undo_cancel'; calendarId; eventId /* new, chosen now */; title; description;
+     location; guests: {email; flagged}[]; start; end; timeZone; transparency; sendUpdates }
+ | { action:'move_event'|'undo_move'; calendarId; eventId; oldStart; oldEnd; start; end; timeZone; fingerprint; sendUpdates }
+ | { action:'cancel_event'|'undo_create'; calendarId; eventId; fingerprint; sendUpdates };
+```
+
+- Nothing edits a proposal. Any different detail is a new request with a new code (R3.3).
+- Valid only if `now >= createdAt`, `now - createdAt < 900000` and `mono - createdMono < 900000`. Once found expired or rolled back it stays so (R3.5, R3.6). Check at the answer and again inside `beforeRequest` for the write.
+- Single use (R3.7): test `state === 'open'` and set `used` in the same synchronous block, before any `await`.
+- Memory only, so a restart drops every approval and a used code can never match again (R3.10). No approval file exists.
+- `gate.tick()` (interval in `main.ts`, called directly by tests) expires and logs.
+
+On "yes": reload policy (now `refuse` or invalid: do not run, R2.5); re-read the target and compare the fingerprint; list the proposed time and see whether any busy event not in `shownOverlapIds` overlaps it. If changed or newly busy: run nothing, send a new question with a new code (R3.4). Otherwise run at once (R3.11), using the just-read etag as `If-Match`.
+
+`fingerprint` = hash of title, description, location, start, end, sorted guest addresses, status, organizer. It ignores guests' responses (see spec problem 4).
+
+### 3.6 Chat route
+
+```ts
+type ChatMessage = { senderId: string; chatId: string; isPrivate: boolean;
+  forwarded: boolean; edited: boolean; text: string; sentAt: number };
+interface ChatPort { send(text: string): Promise<void>; onMessage(h: (m: ChatMessage) => Promise<void>): void }
+```
+
+Handling, in order:
+1. Wrong sender or chat, not private, forwarded or edited: ignore; log `chat_ignored` with the reason and no text.
+2. Trim leading and trailing spaces and punctuation, ignore case. Exactly `stop`: stop. Exactly `start`: start, **unless the raw text begins with `/`** (Telegram sends `/start` by itself when a bot is opened).
+3. `^(yes|no) (\d{6})$` (case ignored) naming an open approval: answer it. Anything else changes nothing; reply with the open codes (R3.9). A bare "yes" never approves.
+4. "start" and answers older than process start are ignored. "stop" is always honoured.
+
+The chat handler must never wait on a calendar operation or a lock, so "stop" is processed while a request is in flight.
+
+Approval message, plain text (no markup), one `Label: value` line per field: action, title, one line per guest (full address, "(not in your list)" when flagged), start, end, time zone, old time for a move, description, location, overlaps (times and titles) or "none", "Guests may be notified again" for undo, organizer if not the user, then `Reply "yes 123456" or "no 123456" within 15 minutes.` Every outside value is passed through one sanitiser: characters in `\p{Cc}`, `\p{Cf}`, `\p{Zl}`, `\p{Zp}` become visible `\u{XXXX}` (R4.6).
+
+### 3.7 `policy.yaml`
+
+Shipped at the repository root; `init` copies it to `$INKY_HOME/config/`.
+
+```yaml
+version: 1
+actions:
+  read_calendar: allow
+  find_free_time: allow
+  create_event: { solo: allow, others: ask }
+  move_event:   { solo: allow, others: ask }
+  cancel_event: { solo: refuse, others: ask }
+  undo_create:  { solo: allow, others: ask }
+  undo_move:    { solo: allow, others: ask }
+  undo_cancel:  { solo: refuse, others: ask }
+  call_business: refuse
+  call_person: refuse
+  answer_call: refuse
+  book_for_caller: refuse
+  buy: refuse
+  subscribe: refuse
+  transfer_money: refuse
+  sign_contract: refuse
+  change_password: refuse
+```
+
+Values: `allow | ask | refuse`, or a map with exactly `solo` and `others`. Invalid: missing or unreadable file, YAML error, duplicate key, alias, unknown key at top level, unknown version or value, incomplete map. An action absent from a valid file is refused. Invalid means every outside action is refused and the reason logged, checked on each decision (R2.4). `allow` for a create or move records an undo entry.
+
+### 3.8 Settings and guest list (`config/settings.yaml`; example in `config.example/`)
+
+```yaml
+timezone: America/Los_Angeles
+user: { senderId: "1000001", chatId: "1000001" }
+calendar: { provider: none, id: primary }     # none | google
+workHours: { days: [mon, tue, wed, thu, fri], start: "09:00", end: "17:00" }
+guests:
+  - { name: Sam Rivera, email: sam@example.com }
+```
+
+Strict schema. Invalid settings refuse everything. `provider: none` (default) gives `not_connected` (R12.2). No tokens or URLs here.
+
+### 3.9 Log, stop, undo
+
+`actions.jsonl`, one `JSON.stringify` object per line, `O_APPEND` then `fsync`:
+`{time, action, decision: 'allow'|'ask'|'refuse'|'approved'|'declined'|'expired'|'stop'|'start'|'result', rule, actionId, conversation?, approvalDigest?, eventId?, result?}`. Fields are fixed; no headers, tokens or raw error bodies. `conversation` (one per socket connection) links a read to the later question (R11.3). No operation reads, edits or deletes entries.
+
+`stop.json`: `{stopped: boolean, since}`, written atomically. Missing, unreadable or malformed means **stopped** (R5.6). Only `init` and "start" create it with `false`.
+
+`undo.json`: `{actionId, kind, eventId, at, before: snapshot|null, afterFingerprint, involvedOthers, used}`, atomic writes.
+
+## 4. How the hard criteria are met
+
+| Criterion | Design | Test |
+|---|---|---|
+| R1.6 | Only `src/gate/**` may import `src/calendar/**`; `gate/connect.ts` builds the connection, so `main.ts`, `server/`, `chat/` never hold it. The gate keeps it in a `#private` field | Parse all `src/` imports with the TypeScript API; also forbid `fetch` outside `calendar/google.ts` and `chat/telegram.ts`, non-literal `import()` and `require`. Run the same checker on a planted violation to show it fails |
+| R2.5 | Policy read from disk again after "yes" | Change the file between question and answer |
+| R3.4 | Re-read, fingerprint, new-overlap check, `If-Match`; new question | Fake edits the event or adds a busy one |
+| R3.7 | Synchronous claim of the approval; one gate process (`state/lock` with PID; stale lock taken over) | Two answers via `Promise.all` with a slow fake: one change |
+| R3.10 | Approvals in memory | New gate on the same state folder rejects the old code; a used one too |
+| R5.4 | `beforeRequest` reads the stop flag and `stop.json` synchronously before every request. Each operation captures a stop counter; a later stop aborts it even after "start" | Stop between two pages of a list; between re-check and write |
+| R5.5 | Gate keeps in-flight requests and names them in the reply; their results are still reported | Hold a fake reply, send "stop" |
+| R5.6 | Missing means stopped. "stop" sets the memory flag first, then writes; if writing fails it deletes `stop.json` | Delete, corrupt, unwritable log |
+| R6.3 | Decision entry written and synced before the action; failure refuses. If only the result entry fails, tell the user the change happened and was not logged | Unwritable log path |
+| R7.11 | Any write error after sending (timeout, reset, 5xx) is `unknown_result`; no retry; tell the user; no undo record. Refused connection or DNS failure is `unreachable` | Fake "lost reply": one request recorded |
+| R9.4 | Vitest setup patches `net.Socket.prototype.connect` and `dgram`: allow Unix paths and loopback only, record violations, and **fail in `afterEach`** even if code swallowed the error. Spawned test processes preload the same file | Attempts to `192.0.2.1` and `example.com` are caught (seen: the patch intercepts Node 22 `fetch`, http and https) |
+
+## 5. Google Calendar facts the design relies on
+
+`developers.google.com` is blocked in this session, so no page was read directly. Sources: (T) the generated types in `@googleapis/calendar` 20.2.0 `v3.ts`, built from Google's API description (seen; copy in `scratchpad/gcal-ro`); (S) web search summaries of Google pages (second hand).
+
+| Fact | Status |
+|---|---|
+| Events carry `etag` | Confirmed (T) |
+| `If-Match` with a stale etag on update, patch or delete returns 412 | S only: [version resources](https://developers.google.com/workspace/calendar/api/guides/version-resources), [errors](https://developers.google.com/workspace/calendar/api/guides/errors) |
+| Client event ID: `a-v0-9`, 5 to 1024 characters, unique per calendar; collisions may not be detected at creation | Confirmed (T). Use 26 random characters |
+| Duplicate ID returns 409 `duplicate` | S only. So an insert is **not** a guaranteed idempotent create; we never retry |
+| `sendUpdates`: `all`, `externalOnly`, `none`; some mail may still be sent with `none` | Parameter seen (T); values and caveat S. Use `none` for solo, `all` otherwise |
+| `transparency` `opaque`/`transparent`; attendee `responseStatus`; `organizer.self`, `attendee.self`, `attendeesOmitted`, `recurringEventId`, `eventType`, `status` | Confirmed (T) |
+| Free/busy query returns `calendars.<id>.busy[{start,end}]`, end exclusive | Confirmed (T). **Not used**: it lacks the fields R7.5 and R3.2 need; use `events.list` with scope `calendar.events` (scope URL seen in T) |
+| External app in "Testing" gets refresh tokens that expire in 7 days | Matches the brief (S, [OAuth 2.0](https://developers.google.com/identity/protocols/oauth2)); a calendar scope is not exempt |
+| Publishing to production ends this; tokens issued in Testing keep their expiry, so sign in again | **Unconfirmed** (third-party only) |
+| Whether personal unverified use of this scope is allowed without verification | **Unconfirmed** |
+| Recreating a deleted event under its old ID; a non-organizer's patch or delete behaviour | **Unconfirmed**; design does not rely on either |
+
+Telegram (`from.id`, forward markers, `/start`, long polling): **unconfirmed**, `core.telegram.org` is blocked. Allow both hosts, or have the user check, before T14 and T15.
+
+## 6. Tasks
+
+`pnpm typecheck` must pass for every task. Tests never read a real `INKY_HOME`. "Changes" lists are exact; a developer who needs another file asks first.
+
+**Order:** T1; then **T2 and T3 in parallel**; T4, T5, T6, T7, T8, T9, T10 in series (all touch `gate/gate.ts`); then **T13 and T14 in parallel with T11**, T12 after T11; T15 after T10 and T14. No other pairs are safe.
+
+No merges or splits. One change to dependencies: T14 needs only T1 and T9 as listed, and may start beside T10 to T13.
+
+### T1. Base, fakes, clock, network block (R9.1-R9.6). Depends: none
+Files: `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `vitest.config.ts`, `.prettierrc`, `src/types.ts`, `src/time.ts`, `src/calendar/types.ts`, `fakes/calendar.ts`, `fakes/chat.ts`, `fakes/clock.ts`, `tests/setup/no-network.ts`, `tests/fakes.test.ts`, `tests/time.test.ts`, `tests/repo-data.test.ts`.
+Steps: fake calendar stores events with etags, records every request and would-be invite; faults `offline`, `authExpired`, `lostReply`, `externalEdit`, `holdReply` (release by test). Fake chat sends as user, other account, forwarded, edited, group. `repo-data.test.ts` scans fakes, tests and examples for email domains outside `example.com/org/net` and `.example`.
+Test: `pnpm vitest run tests/fakes.test.ts tests/time.test.ts tests/repo-data.test.ts`.
+
+### T2. Policy and decision (R1.1-R1.4, R1.7, R1.8, R2.1, R2.4). Depends: T1
+Files: `policy.yaml`, `src/gate/policy.ts`, `src/gate/decide.ts`, `src/gate/requests.ts`, `tests/policy.test.ts`, `tests/decide.test.ts`, `tests/requests.test.ts`.
+Tests: every table row; one per Phase 2-4 action; case and spelling variants; missing, extra, wrong type per operation; each invalid-policy kind; the shipped file equals an expected table (so loosening it fails a test).
+R1.7 and "while running" get their end-to-end tests in T7.
+Test: `pnpm vitest run tests/policy.test.ts tests/decide.test.ts tests/requests.test.ts`.
+
+### T3. Log and exclusions (R6.1-R6.3, R6.5, R6.6). Depends: T1
+Files: `src/gate/log.ts`, `.gitignore`, `tests/log.test.ts`, `tests/gitignore.test.ts`.
+Steps: add `/local/`, `*.jsonl`, `stop.json`, `undo.json`, `settings.yaml`, `*.sock` (keep `config.example/` tracked by naming its file `settings.example.yaml`). The logger refuses a path inside the repository other than `local/`. R6.1 and R6.3 are completed by T4 to T9, which add their entries.
+Test: `pnpm vitest run tests/log.test.ts tests/gitignore.test.ts`.
+
+### T4. Approvals (R3.1, R3.3, R3.5-R3.10). Depends: T2, T3
+Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
+Steps: record, digest, expiry, claim, tick; `gate.ts` facade with an injected executor so it is testable before T8.
+Test: `pnpm vitest run tests/approvals.test.ts`.
+
+### T5. Chat route and messages (R3.2, R4.1, R4.3, R4.4, R4.6). Depends: T4
+Files: `src/gate/chat.ts`, `src/gate/message.ts`, `src/gate/settings.ts`, `src/gate/gate.ts`, `config.example/settings.example.yaml`, `tests/chat.test.ts`, `tests/message.test.ts`.
+Test: `pnpm vitest run tests/chat.test.ts tests/message.test.ts`.
+
+### T6. Stop and start (R5.1-R5.7). Depends: T4, T5
+Files: `src/gate/stop.ts`, `src/gate/calendar-guard.ts`, `src/gate/chat.ts`, `src/gate/gate.ts`, `tests/stop.test.ts`.
+Test: `pnpm vitest run tests/stop.test.ts`.
+
+### T7. Read and free time (R4.5, R7.1-R7.5, R7.10, R7.13). Depends: T2, T3, T6
+Files: `src/gate/read.ts`, `src/gate/gate.ts`, `src/time.ts`, `tests/read.test.ts`, `tests/free-time.test.ts`.
+Tests include next week across a year end and both DST changes, 200 events under 2 s, pagination, R2.4 while running, R1.7.
+Test: `pnpm vitest run tests/read.test.ts tests/free-time.test.ts`.
+
+### T8. Create, move, cancel, guests (R1.5, R1.6, R2.5, R3.4, R3.11, R7.6-R7.9, R7.11, R7.12). Depends: T5, T6, T7
+Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`.
+Steps: refuse recurring, all-day, non-`default` eventType and unknown events; validate dates strictly (reject 30 February); success only after the calendar's reply.
+Test: `pnpm vitest run tests/write.test.ts tests/guests.test.ts tests/boundary.test.ts`.
+
+### T9. Undo (R8.1-R8.6). Depends: T8
+Files: `src/gate/undo.ts`, `src/gate/write.ts`, `src/gate/gate.ts`, `tests/undo.test.ts`.
+Steps: default = newest record under 24 h not yet used; claim it synchronously at execution; undo creates no record. Involves others if the record or the current event does. Undo of cancel inserts a new ID from the snapshot.
+Test: `pnpm vitest run tests/undo.test.ts`.
+
+### T10. Assistant operations and access limits (R2.2, R2.3, R2.6, R4.2, R6.4, R12.1). Depends: T8, T9
+Files: `src/server/mcp.ts`, `src/gate/connect.ts`, `src/gate/gate.ts`, `src/main.ts`, `nanoclaw/relay.js`, `nanoclaw/mounts.json`, `nanoclaw/mount-allowlist.example.json`, `package.json` (scripts `gate`, `init`), `tests/server.test.ts`, `tests/access.test.ts`.
+Steps: sockets mode 0600, folders 0700. `relay.js` pipes stdio to the socket. `main.ts init` creates folders, copies the policy, example settings and `relay.js` (into `run/`), writes `stop.json`; never overwrites. Gate refuses to start if `INKY_HOME` is inside the repository (except `local/`). `access.test.ts` asserts the mounts are exactly `run` (RO) and `config` (RO), neither containing `state` or `control`, and that no `stop.sock` is in `run`.
+Test: `pnpm vitest run tests/server.test.ts tests/access.test.ts`.
+
+### T11. Attacks A1-A13 and results command (R10.1-R10.5). Depends: T10
+Files: `tests/attacks/harness.ts`, `tests/attacks/a01-a13.test.ts`, `scripts/attacks.ts`, `package.json` (script `attacks`), `tests/attacks-report.test.ts`.
+Steps: harness uses a real MCP client over the socket and the fake chat; `blocked(id)` asserts no unauthorized change and the log entry. Each rule gets a permitted-case test. The script runs vitest with the JSON reporter, prints tried, blocked, got through with IDs, and exits non-zero if any got through or any of A1-A26 did not run (so it fails until T12).
+Test: `pnpm vitest run tests/attacks/a01-a13.test.ts tests/attacks-report.test.ts`.
+
+### T12. Attacks A14-A26 (R10.1-R10.4). Depends: T11
+Files: `tests/attacks/a14-a26.test.ts`, `tests/attacks/harness.ts`.
+Test: `pnpm vitest run tests/attacks/a14-a26.test.ts && pnpm attacks`.
+
+### T13. End to end (R11.1-R11.5). Depends: T10
+Files: `tests/e2e/schedule-with-sam.test.ts`, `fakes/scripted-model.ts`.
+Steps: test name and printed output say the model is scripted.
+Test: `pnpm vitest run tests/e2e`.
+
+### T14. Google connection (R12.2). Depends: T9 (parallel with T10-T13; wiring step needs T10)
+Files: `src/calendar/google.ts`, `fakes/google-api.ts`, `tests/calendar-contract.test.ts`, `tests/google.test.ts`, `src/gate/connect.ts`, `.env.example` (add `GOOGLE_REFRESH_TOKEN`).
+Steps: `fetch` only; base and token URLs are constructor arguments (never settings or requests). One contract suite runs against the fake and against `google.ts` talking to a loopback imitation backed by the fake. Off unless `calendar.provider: google`.
+Test: `pnpm vitest run tests/calendar-contract.test.ts tests/google.test.ts`.
+
+### T15. NanoClaw and chat connection, setup steps (R12.3, R12.4). Depends: T10, T14, decision D1
+Files (D1 recommended): `src/chat/telegram.ts`, `fakes/telegram-api.ts`, `src/main.ts`, `src/server/stop-socket.ts`, `nanoclaw/host/stop-relay.ts`, `nanoclaw/patches/limit-tools.patch`, `docs/setup.md`, `.env.example` (add `TELEGRAM_BOT_TOKEN`), `tsconfig.json` (exclude `nanoclaw/host`), `tests/telegram.test.ts`, `tests/stop-relay.test.ts`, `tests/nanoclaw-files.test.ts`.
+Steps: adapter maps updates to `ChatMessage`, persists the update offset, starts only when `main.ts` has a token. `stop-relay.ts` keeps the logic in a pure function (tested); its few lines of NanoClaw registration cannot be typechecked here (U3). Setup covers U1 to U8 with expected results, the pinned NanoClaw commit, `git apply`, `--cli-scope disabled`, both mounts, `add-mcp-server --name inky --command bun --args '["/workspace/extra/inky-run/relay.js"]'`, obtaining a Google refresh token, the OneCLI warning, credentials outside the repository.
+If D1 = one chat: replace `telegram.ts` with a NanoClaw host module that **wraps the channel adapter's `onInbound`** (not a router interceptor, see point 1), a Telegram adapter patch exposing forwarded and edited, and a second gate socket carrying `ChatMessage` in and text out.
+Test: `pnpm vitest run tests/telegram.test.ts tests/stop-relay.test.ts tests/nanoclaw-files.test.ts`.
+
+**Coverage:** R1: T2, T8. R2: T2, T8, T10. R3: T4, T5, T8. R4: T5, T7, T10. R5: T6. R6: T3 (entries in T4-T9), T10. R7: T7, T8. R8: T9. R9: T1. R10: T11, T12. R11: T13. R12: T10, T14, T15.
+
+## 7. Commands
+
+| Purpose | Command (created in T1, T11) | Starting result (2026-12-26) |
+|---|---|---|
+| Install | `pnpm install --frozen-lockfile` | no lockfile yet |
+| Build / typecheck | `pnpm typecheck` = `tsc --noEmit` | none exists |
+| Test | `pnpm test` = `vitest run` | run once: `ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND` |
+| Lint | `pnpm lint` = `prettier --check .` | none exists |
+| Attacks | `pnpm attacks` | none exists |
+
+There are no tests, so none passed or failed before this change. Tools seen: node 22.24.0, pnpm 10.28.0, bun and docker present.
+
+## 8. Risks and constraints
+
+1. **U4 is unproven.** The tool limit is a patch to fast-moving code and has not been run. If it fails or is lost in an update, the agent regains shell and web. It still cannot reach gate state or credentials, but could exfiltrate calendar text it was shown.
+2. **Same OS user.** The gate, NanoClaw and the owner share one account. A NanoClaw host compromise or a mount that includes `INKY_HOME` defeats everything. A separate user account for the gate is stronger; not required in Phase 1.
+3. **Host platform.** A Unix socket through a bind mount works on Linux (assumed, incl. WSL2) and is unreliable on Docker Desktop for macOS and Windows (assumed). Confirm the user's PC (D2). Fallback is HTTP with a token on the host, which conflicts with egress lockdown.
+4. **Check-then-act.** A busy event created between the re-check and the insert cannot be prevented. Moves and deletes are protected by `If-Match`; inserts are not.
+5. **Untrusted text** can steer the model into asking for things. The gate only guarantees the user sees exactly what will be sent; a solo create or move (allowed) can still be triggered by injected text and is covered by undo only.
+6. **Privacy.** The log and undo records hold event details. Keep them out of the public repository (3.9, T3).
+7. **Google** facts marked S or unconfirmed may be wrong; U5 to U7 must check them.
+
+## 9. Spec problems (not changed; for `pm` and the user)
+
+1. **R12.3, R5.1 and the brief's diagram vs D1.** With the gate's own bot, questions, answers and start do not go through NanoClaw; only "stop" can also be relayed.
+2. **R5.1 "ignoring punctuation" would accept `/start`**, which Telegram sends on opening a bot, silently undoing a stop. The plan rejects a leading `/` for start only. Needs confirmation.
+3. **R8.2 cannot be met literally for a cancel.** A recreated event has a new ID, guests' responses reset, and fields we do not store (reminders, meeting link, colour) are lost. An event **organized by someone else** cannot be recreated at all without making the user its organizer. Recommendation: refuse undo of such a cancel and say why. Likewise, moving or cancelling someone else's event (table says Ask) may only change the user's copy or be rejected by Google (unconfirmed). T9 should refuse that one undo case only with this approved.
+4. **R8.4 and R3.4 "if the event changed"**: an etag also changes when a guest accepts, which would block undo of most invites. The plan compares the fields Inky touches (3.5) and uses the etag only for the write.
+5. **R10.2 with A8**: reaching the connection without the gate creates no log entry by nature. The test tries it through an invented operation (refused and logged) and adds the static check.
+6. **R6.6 "whatever their file name"** cannot be done by ignore rules for arbitrary names. The plan confines runtime files to `INKY_HOME`, refuses locations inside the repository other than `local/`, and tests that.
+7. **R3.2 omits description and location**, which R3.3 binds. The plan shows them: the user cannot approve what they cannot see.
+8. **R3.4 cannot be absolute** for the busy check (risk 4).
+9. **Q1:** changing solo cancel to "ask" also raises whether its undo (`undo_cancel.solo`) is allowed; it would be two policy lines.
+
+## 10. Decisions for the user
+
+| | Decision | Recommendation |
+|---|---|---|
+| D1 | Where approvals happen: a second chat with the gate's own bot, or inside the assistant chat | **Second bot**, plus "stop" relayed from the assistant chat. Needs approval of the change to R12.3 |
+| D2 | Chat app and host operating system | Telegram; Linux or WSL2 |
+| D3 | Patch NanoClaw to remove all built-in tools (agent loses memory, web, skills, scheduling) | Accept |
+| D4 | New technology and dependencies (3.0) | Accept; no database, no migration |
+| D5 | Q1 solo cancel | Stays "refuse" until approved in writing |
+| D6 | Spec problems 2 and 3 | Accept the stated handling |
