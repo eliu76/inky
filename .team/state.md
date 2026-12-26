@@ -71,7 +71,7 @@ The user wants "a nice web UI" and asked to be asked for more details when we re
 
 ## Later (not in Phase 1, not approved for building)
 
-Planned in detail in `spec.md`, section "After Phase 1: email, schedules and proactive help" (R14 to R19, rules G1 to G11, attacks M1 to M19). Not approved for building. Q6 to Q9 are open and block nothing in Phase 1.
+Planned in detail in `spec.md`, section "After Phase 1: email, schedules and proactive help" (R14 to R20, rules G1 to G16, attacks M1 to M36). Direction and order approved by the user; each step still needs approval before it is built. Q6 to Q9 are answered (see the log). Q10 (a line in each reply that an AI helped) and Q11 (replies after purchases or right after reading) are open and block nothing.
 
 The user's long-term goal is a fully fledged personal agent, reached in small steps. Candidates outside `BRIEF.md` Phases 1 to 4, each to be added as a tool with its own gate rules:
 
@@ -143,3 +143,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T14c passed review: at most one request per call for 41 replies and faults, and nothing sent to a server with an untrusted certificate.
 - 2026-12-26: User, in writing: "i also want inky to be able to read emails, gather important information from them, create scheculdes, being proactive, etc. make sure thats in the plan as well". Decision: planned as a phase after Phase 1 (REQ-6), because CLAUDE.md allows one phase at a time and reading email needs new access and its own gate rules. Phase 1 does not change. Email replies stay out of scope, as BRIEF.md says.
 - 2026-12-26: `pm` planned email, schedules and proactive messages as steps after Phase 1. Checked by diff: Phase 1 requirements, policy table, tasks and attacks are unchanged; Part B of R13 now points to the new section. Lines for BRIEF.md are proposed in the spec, and the user decides about them.
+- 2026-12-26: User on the email plan, in writing: "i want to be able to reply to emails eventually too. but that can be later, with permission of the user obviously. user will decide which emails to read, we just need to provide options. 2. yesa. 3. yes. 4. yes". So: replies become a later step, each one approved by the user; Q6: the user picks what Inky may read from several options; Q7: a code for every calendar change once an email was read in the conversation; Q8: the AI service may see allowed mail; Q9: the order is right.
+- 2026-12-26: `pm` added the options for which mail Inky may read and the later step for replies (R20). Phase 1 part of `spec.md` compared line by line: identical.
