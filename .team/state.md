@@ -14,8 +14,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T3 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
 | T4 | done | backend-dev | 0 | Reviewer PASS, findings moved to T4b |
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
-| T5 | doing | backend-dev | 0 | Sent |
-| T6 | todo | backend-dev | 0 | |
+| T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
+| T6 | doing | backend-dev | 0 | Sent |
 | T7 | todo | backend-dev | 0 | |
 | T8 | todo | backend-dev | 0 | |
 | T9 | todo | backend-dev | 0 | |
@@ -88,3 +88,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T1b failed review once. R6.3 itself held: every failed write was reported, so no action would have run. Accepted limit: if the disk fails twice and the gate then restarts, one failed entry can stay in the log.
 - 2026-12-26: T4b passed review. Committed with `src/types.ts` from T1b (one line, already reviewed), because T4b does not compile without it. The writer handed to `send` will be built in T8, so executors cannot write early.
 - 2026-12-26: T1b passed its second review. Left as is: no test covers the link and pipe flags on the log's retry path; the plan's single fixed log path and single-gate lock (T10) cover the other two notes.
+- 2026-12-26: Two gaps found in T5 were settled by the lead. "stop" must work even if the settings file has become invalid (T6). A long stored description is shortened, and marked as shortened, in move and cancel questions, because those do not change it (T8).
+- 2026-12-26: T5 passed review. Findings that could delay or lose a "stop" are fixed in T6.

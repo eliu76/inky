@@ -393,7 +393,9 @@ Also covers R3.12: a failed send refuses the action, and a later "yes" with that
 Test: `pnpm vitest run tests/chat.test.ts tests/message.test.ts`.
 
 ### T6. Stop and start (R5.1-R5.7). Depends: T4, T5
-Files: `src/gate/stop.ts`, `src/gate/calendar-guard.ts`, `src/gate/chat.ts`, `src/gate/gate.ts`, `src/types.ts`, `tests/stop.test.ts`.
+Files: `src/gate/stop.ts`, `src/gate/calendar-guard.ts`, `src/gate/chat.ts`, `src/gate/message.ts`, `src/gate/settings.ts`, `src/gate/gate.ts`, `src/types.ts`, `tests/stop.test.ts`, `tests/chat.test.ts`, `tests/message.test.ts`.
+From the T5 review: (1) a message whose `text` is not a string is ignored and logged, never an error; (2) messages from strangers cannot flood the log or delay "stop": log the first, then at most one summary entry a minute with a count; (3) settings where `senderId` and `chatId` differ are invalid, because in a private chat they are the same (assumed for Telegram); (4) escape `≫`, `⟫`, blank U+1D159 and similar, and make a typed `\u{200B}` look different from an escaped character; (5) tests fail for: the question in the wrong time zone, a fixed overlap title, a fixed busy or calendar line, missing `forwarded` or `edited` flags accepted, and a "not run" reply that says "Done".
+Also (lead, a gap found in T5): "stop" must work when `settings.yaml` has become invalid while the gate runs. Keep the last valid `user` in memory and use it for "stop" only, never for answers or "start".
 Also (lead, 2026-12-26, a gap found in T4b): add `stopped` to `Failure`. If "stop" arrives inside `send` before the write itself goes out, for example during a token refresh, the result is failed `stopped`, and the message says nothing was changed.
 Test: `pnpm vitest run tests/stop.test.ts`.
 
@@ -404,7 +406,9 @@ Tests include next week across a year end and both DST changes, 200 events under
 Test: `pnpm vitest run tests/read.test.ts tests/free-time.test.ts`.
 
 ### T8. Create, move, cancel, guests (R1.5, R1.6, R2.5, R3.4, R3.11, R7.6-R7.9, R7.11, R7.12). Depends: T5, T6, T7
-Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `src/types.ts` (add the refusal `too_many_open`), `tests/approvals.test.ts`, `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`.
+Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `tests/message.test.ts`, `src/types.ts` (add the refusal `too_many_open`), `tests/approvals.test.ts`, `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`.
+From the T5 review: overlap titles and any other outside text in a `note` or `message` go through `shown()`. In questions, shorten long overlap titles and list at most 5 overlaps, then say how many more there are, so that an outsider's invitations cannot block a create.
+Long descriptions (lead, a gap found in T5): a move or cancel does not send the description, so if the question would be too long, show the start of the stored description and say how many characters are left out. A create or undo of a cancel does send it, so there a question that is too long is still refused.
 From the T2 review: a guest written with a look-alike `＠` or only invisible characters (such as U+3164) reaches the name lookup. It must end in `needs_input`, never in an address.
 Steps: refuse recurring, all-day, non-`default` eventType and unknown events; validate dates strictly (reject 30 February); success only after the calendar's reply.
 Test: `pnpm vitest run tests/write.test.ts tests/guests.test.ts tests/boundary.test.ts`.
@@ -441,6 +445,7 @@ Test: `pnpm vitest run tests/calendar-contract.test.ts tests/google.test.ts`.
 
 ### T15. NanoClaw and chat connection, setup steps (R12.3, R12.4). Depends: T10, T14, decision D1
 Files (D1 recommended): `src/chat/telegram.ts`, `fakes/telegram-api.ts`, `src/main.ts`, `src/server/stop-socket.ts`, `nanoclaw/host/stop-relay.ts`, `nanoclaw/patches/limit-tools.patch`, `docs/setup.md`, `.env.example` (add `TELEGRAM_BOT_TOKEN`), `tsconfig.json` (exclude `nanoclaw/host`), `tests/telegram.test.ts`, `tests/stop-relay.test.ts`, `tests/nanoclaw-files.test.ts`.
+From T5: `text` holds only what the user typed, never quoted text, and a message that only quotes, or was sent through another bot (`via_bot`), is marked `forwarded`. `text` is always a string. Send without `parse_mode` and with link previews off. A failing update never blocks the ones after it.
 Steps: adapter maps updates to `ChatMessage`, persists the update offset, starts only when `main.ts` has a token. `stop-relay.ts` keeps the logic in a pure function (tested); its few lines of NanoClaw registration cannot be typechecked here (U3). Setup covers U1 to U8 with expected results, the pinned NanoClaw commit, `git apply`, `--cli-scope disabled`, both mounts, `add-mcp-server --name inky --command bun --args '["/workspace/extra/inky-run/relay.js"]'`, obtaining a Google refresh token, what to do when the log blocks all actions (restore the file or restart the gate), the OneCLI warning, credentials outside the repository.
 If D1 = one chat: replace `telegram.ts` with a NanoClaw host module that **wraps the channel adapter's `onInbound`** (not a router interceptor, see point 1), a Telegram adapter patch exposing forwarded and edited, and a second gate socket carrying `ChatMessage` in and text out.
 Test: `pnpm vitest run tests/telegram.test.ts tests/stop-relay.test.ts tests/nanoclaw-files.test.ts`.
