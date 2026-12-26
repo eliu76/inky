@@ -15,7 +15,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4 | done | backend-dev | 0 | Reviewer PASS, findings moved to T4b |
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
-| T6 | blocked | user | 2 | Second review FAIL on one narrow case (below). Waiting for the user's choice |
+| T6 | rework | backend-dev | 2 | User chose option A on 2026-12-26. Third attempt sent |
 | T7 | todo | backend-dev | 0 | |
 | T8 | todo | backend-dev | 0 | |
 | T9 | todo | backend-dev | 0 | |
@@ -25,6 +25,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T13 | todo | backend-dev | 0 | |
 | T14 | todo | backend-dev | 0 | |
 | T15 | todo | backend-dev | 0 | |
+| D1 | blocked | user | 0 | Three concepts ready. Waiting for the user to pick one. Reviewer checks the final choice |
+| Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
 
@@ -52,13 +54,15 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- **T6, failed review twice.** Remaining blocker (R5.6): if the disk holding the state folder is attached after the gate started, then lost, a "stop" sent meanwhile is reported as saved but is not. After the disk returns and the gate restarts, it runs. Reviewer: unlikely.
-  - Option A (lead recommends): one more small fix. The state folder is fixed at startup. If it is missing then, the gate does not start. If it changes while running, Inky stays stopped until a restart. Also settle the two minor findings below.
-  - Option B: accept the case as a known limit, document it and move on.
-  - Minor M1: requests made through an outer operation are not counted for `send`, so "Nothing was changed" could be false. No current caller does this. Settle before T8.
-  - Minor M2: a "start" delayed longer than the gap between the two clocks can pass after a "stop". After a relay "stop", 5 seconds is enough.
-
 - Q2: may Inky undo a cancelled solo event by recreating it? Not covered by the approval, so it stays refused.
+
+## D1: logo and visual style
+
+Asked for by the user on 2026-12-26. Files: `design/` only. Three logo concepts as SVG, one recommended, and a short style guide with colours, type and use. The user picks one. No web UI code.
+
+## Web UI (needs its own approval)
+
+The user wants "a nice web UI" and asked to be asked for more details when we reach it. `BRIEF.md` line 142 lists a custom app as out of scope, so `pm` updates `spec.md` and the user approves before building. For the architect: a page that can approve, "stop" or "start" is a new route to the gate, and must meet R4.1 and R5.7.
 
 ## Later (not in Phase 1, not approved for building)
 
@@ -99,3 +103,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T6 left the gate's "stop" guard optional because the lead's file list did not include `tests/approvals.test.ts`. The list was widened. This is a planning gap, not a failed review.
 - 2026-12-26: T6 failed review once, on R5.6 and on "stop" with invalid settings. Six minor findings go back with it.
 - 2026-12-26: T6 failed its second review, so work on it stopped and the user was asked. T7 to T13 and T15 depend on T6, and T14 depends on T9, so nothing else can start. The unfinished T6 code was committed as work in progress only so that it is not lost with this temporary environment. It has not passed review.
+- 2026-12-26: User chose option A for T6, asked for a logo and design by agents now, and wants a web UI later. Q2 was not answered, so undo of a solo cancel stays refused.
+- 2026-12-26: D1 delivered three concepts; the designer recommends 1, The Gate. Known: concept 2's small version resembles a ghost, a risk given Pac-Man's Inky. No trademark search was done. Committed as concepts so the user can view them.
