@@ -239,12 +239,12 @@ On "yes": reload policy (now `refuse` or invalid: do not run, R2.5); re-read the
 
 ```ts
 type Prepared =
-  | { kind: 'send'; send: () => Promise<GateResponse> }   // exactly one write
+  | { kind: 'send'; send: (writer: OneWrite) => Promise<GateResponse> }   // exactly one write; `writer` comes in T8
   | { kind: 'stop'; response: GateResponse };             // for example changed or now busy: nothing was sent
 type Executor = (approved: Approved) => Promise<Prepared>; // may only read
 ```
 
-The gate awaits the executor, then in one synchronous block checks that the approval still holds and calls `send` once. An executor cannot skip, repeat or swallow that check. "The action starts" (R3.5) means the call to `send`. `beforeRequest` still checks "stop" before every request, including a token refresh inside `send` (R5.4). T8 gives the executor a read-only view of the calendar until `send`.
+The gate awaits the executor, then in one synchronous block checks that the approval still holds and calls `send` once. An executor cannot skip, repeat or swallow that check. "The action starts" (R3.5) means the call to `send`. `beforeRequest` still checks "stop" before every request, including a token refresh inside `send` (R5.4). T8 makes this hold by construction: the executor gets a read-only calendar object, and only `send` receives a writer, made by the gate, that allows one write and then refuses. Test an executor that tries to write early and a `send` that tries to write twice.
 
 `fingerprint` = hash of title, description, location, start, end, sorted guest addresses, status, organizer. It ignores guests' responses (see spec problem 4).
 
@@ -387,12 +387,14 @@ Steps: the two-step executor in 3.5, and the T4 review findings listed in `state
 Test: `pnpm vitest run tests/approvals.test.ts`.
 
 ### T5. Chat route and messages (R3.2, R4.1, R4.3, R4.4, R4.6). Depends: T4
-Files: `src/gate/chat.ts`, `src/gate/message.ts`, `src/gate/settings.ts`, `src/gate/gate.ts`, `config.example/settings.example.yaml`, `tests/chat.test.ts`, `tests/message.test.ts`.
+Files: `src/gate/chat.ts`, `src/gate/message.ts`, `src/gate/settings.ts`, `src/gate/gate.ts`, `src/types.ts`, `config.example/settings.example.yaml`, `tests/chat.test.ts`, `tests/message.test.ts`, `tests/approvals.test.ts`.
+From the T4b review: (1) a test fails if anything is awaited between the last check and `send`; (2) a test fails if extra fields from `send` get through; (3) the last check sweeps again until nothing lapses, so a slow log write cannot let `send` run after 15:00; (4) narrow `result` to a plain record, so a valid type is never rejected after a successful write; (5) a response carrying another `actionId` is not passed on.
 Also covers R3.12: a failed send refuses the action, and a later "yes" with that code changes nothing.
 Test: `pnpm vitest run tests/chat.test.ts tests/message.test.ts`.
 
 ### T6. Stop and start (R5.1-R5.7). Depends: T4, T5
-Files: `src/gate/stop.ts`, `src/gate/calendar-guard.ts`, `src/gate/chat.ts`, `src/gate/gate.ts`, `tests/stop.test.ts`.
+Files: `src/gate/stop.ts`, `src/gate/calendar-guard.ts`, `src/gate/chat.ts`, `src/gate/gate.ts`, `src/types.ts`, `tests/stop.test.ts`.
+Also (lead, 2026-12-26, a gap found in T4b): add `stopped` to `Failure`. If "stop" arrives inside `send` before the write itself goes out, for example during a token refresh, the result is failed `stopped`, and the message says nothing was changed.
 Test: `pnpm vitest run tests/stop.test.ts`.
 
 ### T7. Read and free time (R4.5, R7.1-R7.5, R7.10, R7.13). Depends: T2, T3, T6
@@ -402,7 +404,7 @@ Tests include next week across a year end and both DST changes, 200 events under
 Test: `pnpm vitest run tests/read.test.ts tests/free-time.test.ts`.
 
 ### T8. Create, move, cancel, guests (R1.5, R1.6, R2.5, R3.4, R3.11, R7.6-R7.9, R7.11, R7.12). Depends: T5, T6, T7
-Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `src/types.ts` (add the refusal `too_many_open`), `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`.
+Files: `src/gate/write.ts`, `src/gate/gate.ts`, `src/gate/approvals.ts`, `src/gate/message.ts`, `src/types.ts` (add the refusal `too_many_open`), `tests/approvals.test.ts`, `tests/write.test.ts`, `tests/guests.test.ts`, `tests/boundary.test.ts`.
 From the T2 review: a guest written with a look-alike `＠` or only invisible characters (such as U+3164) reaches the name lookup. It must end in `needs_input`, never in an address.
 Steps: refuse recurring, all-day, non-`default` eventType and unknown events; validate dates strictly (reject 30 February); success only after the calendar's reply.
 Test: `pnpm vitest run tests/write.test.ts tests/guests.test.ts tests/boundary.test.ts`.
@@ -431,7 +433,7 @@ Files: `tests/e2e/schedule-with-sam.test.ts`, `fakes/scripted-model.ts`.
 Steps: test name and printed output say the model is scripted.
 Test: `pnpm vitest run tests/e2e`.
 
-### T14. Google connection (R12.2). Depends: T9 (parallel with T10-T13; wiring step needs T10)
+### T14. Google connection (R12.2, plus a time limit on every request, so an action cannot stay "sent and unfinished" forever; a write that times out is `unknown_result`). Depends: T9 (parallel with T10-T13; wiring step needs T10)
 Files: `src/calendar/google.ts`, `fakes/google-api.ts`, `tests/calendar-contract.test.ts`, `tests/google.test.ts`, `src/gate/connect.ts`, `.env.example` (add `GOOGLE_REFRESH_TOKEN`).
 Steps: `fetch` only; base and token URLs are constructor arguments (never settings or requests). One contract suite runs against the fake and against `google.ts` talking to a loopback imitation backed by the fake. Off unless `calendar.provider: google`.
 Test: `pnpm vitest run tests/calendar-contract.test.ts tests/google.test.ts`.

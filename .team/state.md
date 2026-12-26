@@ -9,12 +9,12 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | User approval | done | user | 0 | "yes to all", 2026-12-26 |
 | Spec update after approval | done | pm | 0 | Diff read by the lead; `plan.md` aligned |
 | T1 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
-| T1b | review | reviewer | 0 | Scope clean. Lead's run of the full suite: 507 pass, 1 skipped (root). Known defect: a log test uses `/dev/null` |
+| T1b | review | reviewer | 1 | Rework done, scope clean. Second review |
 | T2 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T7 and T8 |
 | T3 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
 | T4 | done | backend-dev | 0 | Reviewer PASS, findings moved to T4b |
-| T4b | doing | backend-dev | 0 | Sent. Must be done before T5 |
-| T5 | todo | backend-dev | 0 | |
+| T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
+| T5 | doing | backend-dev | 0 | Sent |
 | T6 | todo | backend-dev | 0 | |
 | T7 | todo | backend-dev | 0 | |
 | T8 | todo | backend-dev | 0 | |
@@ -37,7 +37,7 @@ Files: `tests/setup/no-network.ts`, `fakes/calendar.ts`, `src/types.ts`, `tests/
 - `Refusal` includes `cannot_restore` (needed by T9).
 - Tests fail when each behaviour in the T1 review's finding 5 is broken: `sendUpdates: 'none'` on move and cancel, the user left out of invites, etag change on delete, `not_found` for deleted events, the `timeMax` filter, copies from `requests` and `events()`, no `await` after `beforeRequest`, time normalisation, and the guard's `afterAll`.
 
-- The log (T3 review): an entry whose write failed never appears later as a complete entry; overlong identifiers are rejected, not cut; an empty `action` is rejected; tests cover `O_NOFOLLOW`, `O_NONBLOCK`, the regular-file check and comparing folders by identity.
+- The log (T3 review): an entry whose write failed is removed; if it cannot be removed, the log refuses every further write until it can (criterion set by the lead on 2026-12-26, replacing "never appears"); overlong identifiers are rejected, not cut; an empty `action` is rejected; tests cover `O_NOFOLLOW`, `O_NONBLOCK`, the regular-file check and comparing folders by identity.
 
 ### T4b: the gate makes the last check itself
 
@@ -85,3 +85,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: At most 5 approvals can be open; a sixth is refused and logged. T8 adds the refusal reason `too_many_open`.
 - 2026-12-26: `/dev/null` in this container went to mode 600 at 04:00:53, during the T3 review's broken-copy tests. With the regular-file check removed, `tests/log.test.ts` changes the mode of the real device when run as root. The lead restored mode 666. The test must use a harmless target instead (T1b).
 - 2026-12-26: T4 passed review with no way found to misuse an approval in the current code. Because a mistake in T8 could have skipped the final check, the gate now has to make it (T4b).
+- 2026-12-26: T1b failed review once. R6.3 itself held: every failed write was reported, so no action would have run. Accepted limit: if the disk fails twice and the gate then restarts, one failed entry can stay in the log.
+- 2026-12-26: T4b passed review. Committed with `src/types.ts` from T1b (one line, already reviewed), because T4b does not compile without it. The writer handed to `send` will be built in T8, so executors cannot write early.
