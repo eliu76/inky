@@ -9,9 +9,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | User approval | done | user | 0 | "yes to all", 2026-12-26 |
 | Spec update after approval | done | pm | 0 | Diff read by the lead; `plan.md` aligned |
 | T1 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
-| T1b | todo | backend-dev | 0 | Runs beside T4. Must be done before T7 |
-| T2 | doing | backend-dev | 0 | Sent |
-| T3 | doing | backend-dev | 0 | Sent |
+| T1b | doing | backend-dev | 0 | Sent, with the T3 review's minor findings added |
+| T2 | review | reviewer | 0 | Scope clean. Lead's run of the full suite: 412 pass, 1 skipped (root) |
+| T3 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
 | T4 | todo | backend-dev | 0 | |
 | T5 | todo | backend-dev | 0 | |
 | T6 | todo | backend-dev | 0 | |
@@ -27,14 +27,16 @@ Branch: `claude/stoic-shannon-t4bcq6`
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
 
-### T1b: tighten the fakes and the network block
+### T1b: tighten the fakes, the network block and the log
 
-Files: `tests/setup/no-network.ts`, `fakes/calendar.ts`, `src/types.ts`, `tests/fakes.test.ts`.
+Files: `tests/setup/no-network.ts`, `fakes/calendar.ts`, `src/types.ts`, `tests/fakes.test.ts`, `src/gate/log.ts`, `tests/log.test.ts`.
 
 - The network block catches or records: a custom `lookup` that returns an outside address (TCP and UDP), `dns.promises.resolveTlsa`, a `Worker` with an empty environment, and Node child processes given their own environment (needed before T10).
 - The fake calendar rejects an invalid time zone, an invalid guest address, an unknown `sendUpdates` value, and mixed date and dateTime.
 - `Refusal` includes `cannot_restore` (needed by T9).
 - Tests fail when each behaviour in the T1 review's finding 5 is broken: `sendUpdates: 'none'` on move and cancel, the user left out of invites, etag change on delete, `not_found` for deleted events, the `timeMax` filter, copies from `requests` and `events()`, no `await` after `beforeRequest`, time normalisation, and the guard's `afterAll`.
+
+- The log (T3 review): an entry whose write failed never appears later as a complete entry; overlong identifiers are rejected, not cut; an empty `action` is rejected; tests cover `O_NOFOLLOW`, `O_NONBLOCK`, the regular-file check and comparing folders by identity.
 
 ## Open for the user
 
@@ -64,3 +66,6 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: Spec updated to match the approvals. Lead decided that refusing to undo the cancel of someone else's event is a fixed limit in code (like R7.8), not a policy line, so it cannot be loosened by editing `policy.yaml`.
 - 2026-12-26: T1 built. While building the network block, the developer reported two escaped test attempts: one `fetch` to the reserved name `blocked.example`, refused by this session's proxy, and one packet to the unroutable test address 192.0.2.1. No real service was involved. The proxy cause was fixed in `vitest.config.ts`.
 - 2026-12-26: T1 passed review: 54 tests, also run with networking cut off. Five minor findings became T1b. T2 and T3 started together; their file lists do not overlap.
+- 2026-12-26: One policy test (T2, a file without read permission) is skipped here because this environment runs as root. The reviewer of T2 must check that case another way.
+- 2026-12-26: Free-time searches had no maximum range. Lead set 31 days, to be built in T7.
+- 2026-12-26: T3 passed review. A failed write is always reported, but the log could later show that entry as if it had succeeded; fixed in T1b. Log readers must skip blank lines.

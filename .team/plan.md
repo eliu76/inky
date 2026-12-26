@@ -380,7 +380,8 @@ Files: `src/gate/stop.ts`, `src/gate/calendar-guard.ts`, `src/gate/chat.ts`, `sr
 Test: `pnpm vitest run tests/stop.test.ts`.
 
 ### T7. Read and free time (R4.5, R7.1-R7.5, R7.10, R7.13). Depends: T2, T3, T6
-Files: `src/gate/read.ts`, `src/gate/gate.ts`, `src/time.ts`, `tests/read.test.ts`, `tests/free-time.test.ts`.
+Files: `src/gate/read.ts`, `src/gate/gate.ts`, `src/gate/requests.ts`, `src/time.ts`, `tests/read.test.ts`, `tests/free-time.test.ts`, `tests/requests.test.ts`.
+Also: `find_free_time` with `dates` accepts at most 31 days, counted inclusively, so a huge range cannot stall the gate. Add it to the schema and test 31 and 32 days. (Lead, 2026-12-26: a gap found in T2.)
 Tests include next week across a year end and both DST changes, 200 events under 2 s, pagination, R2.4 while running, R1.7.
 Test: `pnpm vitest run tests/read.test.ts tests/free-time.test.ts`.
 
