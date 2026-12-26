@@ -1,13 +1,18 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
+  constants,
   existsSync,
   mkdirSync,
+  appendFileSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  truncateSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -26,7 +31,20 @@ import {
 } from '../src/gate/log.ts';
 
 // Permissions do not stop root, so disk failures are injected.
-const fault = vi.hoisted(() => ({ fsync: false, shortWrite: false }));
+const fault = vi.hoisted(() => ({
+  fsync: false,
+  /** How many times the log forced a file to disk. */
+  synced: 0,
+  shortWrite: false,
+  noNewline: false,
+  truncate: false,
+  close: false,
+  /** Runs between the log's location check and its opening of the file. */
+  beforeOpen: undefined as (() => void) | undefined,
+  openFlags: [] as number[],
+  /** A second spelling of a folder, as on a disk that ignores letter case. */
+  alias: undefined as { from: string; to: string } | undefined,
+}));
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   const failure = () => Object.assign(new Error('no space left'), { code: 'ENOSPC' });
@@ -34,12 +52,35 @@ vi.mock('node:fs', async (importOriginal) => {
     ...fs,
     fsyncSync: (fd: number) => {
       if (fault.fsync) throw failure();
+      fault.synced++;
       fs.fsyncSync(fd);
     },
     writeSync: (fd: number, bytes: Buffer, offset: number) => {
+      if (fault.noNewline) {
+        if (offset >= bytes.length - 1) throw failure();
+        return fs.writeSync(fd, bytes, offset, bytes.length - 1 - offset);
+      }
       if (!fault.shortWrite) return fs.writeSync(fd, bytes, offset);
       if (offset > 0) throw failure();
       return fs.writeSync(fd, bytes, offset, 10);
+    },
+    ftruncateSync: (fd: number, size: number) => {
+      if (fault.truncate) throw failure();
+      fs.ftruncateSync(fd, size);
+    },
+    closeSync: (fd: number) => {
+      fs.closeSync(fd);
+      if (fault.close) throw failure();
+    },
+    openSync: (file: string, flags: number, mode: number) => {
+      fault.openFlags.push(flags);
+      fault.beforeOpen?.();
+      return fs.openSync(file, flags, mode);
+    },
+    statSync: (file: string, options: import('node:fs').StatSyncOptions) => {
+      const { from, to } = fault.alias ?? {};
+      const real = from && file.startsWith(from) ? `${to}${file.slice(from.length)}` : file;
+      return fs.statSync(real, options);
     },
   };
 });
@@ -60,7 +101,14 @@ beforeEach(() => {
 
 afterEach(() => {
   fault.fsync = false;
+  fault.synced = 0;
   fault.shortWrite = false;
+  fault.noNewline = false;
+  fault.truncate = false;
+  fault.close = false;
+  fault.beforeOpen = undefined;
+  fault.openFlags = [];
+  fault.alias = undefined;
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -135,6 +183,7 @@ describe('entries (R6.1, R6.2)', () => {
     ['an error object', { result: new Error('secret-value') }],
     ['an unknown decision', { decision: 'secret-value' }],
     ['a missing action', { action: undefined }],
+    ['an empty action', { action: '' }],
     ['an empty rule', { rule: '' }],
     ['an empty identifier', { actionId: '' }],
   ])('refuses %s, without repeating it (R6.6)', (_name, change) => {
@@ -193,6 +242,17 @@ describe('outside text cannot forge or alter an entry (R6.5)', () => {
     expect(entries()[0].result).toBe('x'.repeat(1000));
   });
 
+  test.each(['actionId', 'approvalDigest', 'eventId', 'conversation'])(
+    'an overlong %s is refused, not cut',
+    (name) => {
+      const long = 'x'.repeat(1000);
+      expect(() => log.write({ ...entry, [name]: `${long}a` })).toThrow(LogError);
+      expect(existsSync(path)).toBe(false);
+      log.write({ ...entry, [name]: long });
+      expect(entries()[0][name]).toBe(long);
+    },
+  );
+
   test('a new entry does not join a line left incomplete by a crash', () => {
     writeFileSync(path, '{"time":"2026-03-02T17:59:00.000Z","act');
     log.write(entry);
@@ -224,11 +284,6 @@ describe('a failed write is loud and immediate (R6.3)', () => {
     expect(under).toThrow();
   });
 
-  test('when it is not a regular file', () => {
-    const device = new ActionLog('/dev/null', clock);
-    expect(() => device.write(entry)).toThrow(LogError);
-  });
-
   test('when it cannot be forced to disk', () => {
     fault.fsync = true;
     expect(() => log.write(entry)).toThrow(LogError);
@@ -242,6 +297,164 @@ describe('a failed write is loud and immediate (R6.3)', () => {
     log.write(entry);
     expect(lines()).toHaveLength(2);
     expect(JSON.parse(lines()[1])).toMatchObject(entry);
+  });
+
+  /** Every line that parses, the unfinished last one included. */
+  const complete = () =>
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line).actionId];
+        } catch {
+          return [];
+        }
+      });
+  const failed = { ...entry, actionId: 'act-failed' };
+
+  test.each(['noNewline', 'fsync'] as const)(
+    'and the entry never counts as written (%s)',
+    (kind) => {
+      log.write(entry);
+      fault[kind] = true;
+      expect(() => log.write(failed)).toThrow(LogError);
+      expect(complete()).toEqual(['act-1']);
+      fault[kind] = false;
+      log.write(entry);
+      expect(complete()).toEqual(['act-1', 'act-1']);
+      expect(lines()).toHaveLength(2);
+    },
+  );
+
+  /** Writes one good entry, then one that fails and cannot be taken out again. */
+  function leaveStuck(kind: 'noNewline' | 'fsync' = 'fsync') {
+    log.write(entry);
+    const good = readFileSync(path, 'utf8');
+    fault[kind] = true;
+    fault.truncate = true;
+    expect(() => log.write(failed)).toThrow(LogError);
+    fault[kind] = false;
+    return { good, stuck: readFileSync(path, 'utf8') };
+  }
+
+  test.each(['noNewline', 'fsync'] as const)(
+    'nothing is added until a stuck entry is taken out (%s)',
+    (kind) => {
+      const { good, stuck } = leaveStuck(kind);
+      expect(stuck.startsWith(good)).toBe(true);
+      expect(complete()).toEqual(['act-1', 'act-failed']);
+      for (const attempt of [log, log, new ActionLog(path, clock)]) {
+        expect(() => attempt.write(entry)).toThrow(LogError);
+        expect(readFileSync(path, 'utf8')).toBe(stuck);
+      }
+      fault.truncate = false;
+      log.write({ ...entry, actionId: 'act-2' });
+      expect(readFileSync(path, 'utf8').startsWith(good)).toBe(true);
+      expect(complete()).toEqual(['act-1', 'act-2']);
+      expect(lines()).toHaveLength(2);
+      log.write(entry);
+      expect(lines()).toHaveLength(3);
+    },
+  );
+
+  test('a removal counts only once it is on disk', () => {
+    log.write(entry);
+    fault.fsync = true;
+    expect(() => log.write(failed)).toThrow(LogError);
+    expect(() => log.write(entry)).toThrow(LogError);
+    expect(complete()).toEqual(['act-1']);
+    fault.fsync = false;
+    fault.synced = 0;
+    log.write(entry);
+    // One for the removal, one for the new entry.
+    expect(fault.synced).toBe(2);
+    expect(complete()).toEqual(['act-1', 'act-1']);
+  });
+
+  test.each([
+    ['extended', () => appendFileSync(path, '{"actionId":"act-other"}\n')],
+    [
+      'rewritten at its end',
+      () => writeFileSync(path, readFileSync(path, 'utf8').replace('act-failed', 'act-edited')),
+    ],
+    [
+      'replaced by a copy',
+      () => {
+        const copy = readFileSync(path);
+        renameSync(path, `${path}.old`);
+        writeFileSync(path, copy);
+      },
+    ],
+  ])('a stuck entry in a log since %s: nothing is touched', (_name, change) => {
+    leaveStuck();
+    fault.truncate = false;
+    change();
+    const changed = readFileSync(path, 'utf8');
+    expect(() => log.write(entry)).toThrow(LogError);
+    expect(readFileSync(path, 'utf8')).toBe(changed);
+  });
+
+  test('a stuck entry in a log since removed: no new log is started', () => {
+    leaveStuck();
+    fault.truncate = false;
+    unlinkSync(path);
+    expect(() => log.write(entry)).toThrow(LogError);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  test.each([
+    ['to before the stuck entry', (good: number) => good],
+    ['into the stuck entry', (good: number) => good + 10],
+    ['into the earlier entries', (good: number) => good - 10],
+  ])('a log shortened %s is written to again, without padding', (_name, size) => {
+    const { good, stuck } = leaveStuck();
+    fault.truncate = false;
+    const end = size(good.length);
+    truncateSync(path, end);
+    log.write(entry);
+    const kept = stuck.slice(0, Math.min(end, good.length));
+    const added = readFileSync(path, 'utf8').slice(kept.length);
+    expect(readFileSync(path, 'utf8').startsWith(kept)).toBe(true);
+    // A line cut short by someone else is ended, as after a crash.
+    expect(added).toBe(`${kept.endsWith('\n') ? '' : '\n'}${good}`);
+  });
+
+  test('a whole entry left without its newline by a crash is spoilt, not completed', () => {
+    const left = JSON.stringify(failed);
+    writeFileSync(path, left);
+    log.write(entry);
+    expect(lines()[0]).toBe(`${left}~`);
+    expect(complete()).toEqual(['act-1']);
+  });
+
+  test('but an entry that reached the disk is not reported as failed by closing', () => {
+    fault.close = true;
+    expect(() => log.write(entry)).not.toThrow();
+    expect(complete()).toEqual(['act-1']);
+  });
+
+  test('when the file turns into a link just before it is opened', () => {
+    const target = join(folder, 'elsewhere');
+    writeFileSync(target, 'untouched');
+    fault.beforeOpen = () => symlinkSync(target, path);
+    expect(() => log.write(entry)).toThrow(LogError);
+    expect(readFileSync(target, 'utf8')).toBe('untouched');
+  });
+
+  // Linux does not block on opening a FIFO for reading and writing, and making a device that
+  // does block needs root. So the flag itself is checked.
+  test('and opening never waits', () => {
+    log.write(entry);
+    expect(fault.openFlags.map((flags) => flags & constants.O_NONBLOCK)).toEqual([
+      constants.O_NONBLOCK,
+    ]);
+  });
+
+  test('when it is a pipe, which is left as it was', () => {
+    execFileSync('mkfifo', [path]);
+    chmodSync(path, 0o644);
+    expect(() => log.write(entry)).toThrow(LogError);
+    expect(statSync(path).mode & 0o777).toBe(0o644);
   });
 
   test('when the clock gives no time', () => {
@@ -310,6 +523,15 @@ describe('where runtime files may live (R6.6)', () => {
     refused(join(folder, 'a'));
   });
 
+  test('folders are compared by identity, not by name', () => {
+    const copy = join(folder, 'repo');
+    mkdirSync(copy);
+    fault.alias = { from: join(folder, 'REPO'), to: copy };
+    expect(() => assertRuntimeLocation(join(folder, 'REPO', 'state'), copy)).toThrow(
+      RuntimeLocationError,
+    );
+  });
+
   test('a local/ that links back into the repository is refused', () => {
     const copy = join(folder, 'repo');
     mkdirSync(join(copy, 'src'), { recursive: true });
@@ -329,13 +551,17 @@ describe('where runtime files may live (R6.6)', () => {
   });
 
   test('and refuses it later, if a folder becomes a link into the repository', () => {
+    // A stand-in repository, so that broken code writes nothing into the real one.
+    const standIn = join(folder, 'repo');
+    mkdirSync(join(standIn, 'src'), { recursive: true });
+    fault.alias = { from: `${repository}/`, to: standIn };
     const state = join(folder, 'state');
     mkdirSync(state);
     const moved = new ActionLog(join(state, 'inky-test.jsonl'), clock);
     moved.write(entry);
     rmSync(state, { recursive: true });
-    symlinkSync(join(repository, 'src'), state);
+    symlinkSync(join(standIn, 'src'), state);
     expect(() => moved.write(entry)).toThrow(LogError);
-    expect(existsSync(join(repository, 'src', 'inky-test.jsonl'))).toBe(false);
+    expect(existsSync(join(standIn, 'src', 'inky-test.jsonl'))).toBe(false);
   });
 });

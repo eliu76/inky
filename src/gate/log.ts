@@ -8,6 +8,7 @@ import {
   fchmodSync,
   fstatSync,
   fsyncSync,
+  ftruncateSync,
   lstatSync,
   openSync,
   readlinkSync,
@@ -103,6 +104,8 @@ export type LogEntry = {
 const required = ['action', 'decision', 'rule', 'actionId'] as const;
 const optional = ['conversation', 'approvalDigest', 'eventId', 'result'] as const;
 const fields: readonly string[] = [...required, ...optional];
+// Cutting an identifier could make two look the same, so an overlong one is refused instead.
+const identifiers: readonly string[] = ['actionId', 'approvalDigest', 'eventId', 'conversation'];
 const maxLength = 1000;
 
 export class LogError extends Error {}
@@ -117,13 +120,16 @@ function toLine(time: string, entry: LogEntry): string {
     const value: unknown = entry[name];
     if (value === undefined && (optional as readonly string[]).includes(name)) continue;
     if (typeof value !== 'string') throw new LogError(`log field ${name} must be a string`);
+    if (value.length > maxLength && identifiers.includes(name)) {
+      throw new LogError(`log field ${name} is too long`);
+    }
     record[name] = value.length > maxLength ? `${value.slice(0, maxLength)}...[truncated]` : value;
   }
   if (!(decisions as readonly string[]).includes(record.decision)) {
     throw new LogError('unknown log decision');
   }
-  if (record.rule === '' || record.actionId === '') {
-    throw new LogError('a log entry needs a rule and an actionId');
+  if (record.action === '' || record.rule === '' || record.actionId === '') {
+    throw new LogError('a log entry needs an action, a rule and an actionId');
   }
   // JSON.stringify leaves U+2028, U+2029, U+0085 and direction marks as they are, and some
   // readers break lines or reorder text on them. Escaped, they still parse to the same value.
@@ -133,8 +139,65 @@ function toLine(time: string, entry: LogEntry): string {
   );
 }
 
+/** An entry that was reported as failed, but may still read as a whole one. */
+type Failed = { dev: number; ino: number; offset: number; bytes: Buffer };
+
+// By log path, so that another ActionLog for the same log refuses too. Held in memory only: if
+// the process restarts before the removal succeeds, that entry can stay in the log.
+const unremoved = new Map<string, Failed>();
+
+/**
+ * Cuts a failed entry off the end of its file, and forces that to disk. Throws, changing nothing,
+ * unless it can tell that only that entry would go. So it refuses a file that was replaced (the
+ * new one may hold a copy of the entry) and one where anything else now follows the old end.
+ */
+function remove(fd: number, failed: Failed): void {
+  const stats = fstatSync(fd);
+  if (stats.dev !== failed.dev || stats.ino !== failed.ino) {
+    throw new Error('the log file was replaced');
+  }
+  // None or less: something shortened the file, or an earlier try cut it but could not sync.
+  const length = stats.size - failed.offset;
+  if (length > 0) {
+    const tail = Buffer.alloc(Math.min(length, failed.bytes.length));
+    readSync(fd, tail, 0, tail.length, failed.offset);
+    if (length > failed.bytes.length || !tail.equals(failed.bytes.subarray(0, length))) {
+      throw new Error('the log was changed after the failed entry');
+    }
+    ftruncateSync(fd, failed.offset);
+  }
+  fsyncSync(fd);
+}
+
+function removeEarlier(key: string, file: string): void {
+  const failed = unremoved.get(key);
+  if (!failed) return;
+  try {
+    const { O_RDWR, O_NOFOLLOW, O_NONBLOCK } = constants;
+    const fd = openSync(file, O_RDWR | O_NOFOLLOW | O_NONBLOCK);
+    try {
+      remove(fd, failed);
+    } finally {
+      closeQuietly(fd);
+    }
+  } catch (error) {
+    throw new LogError('an earlier failed entry could not be removed from the log', {
+      cause: error,
+    });
+  }
+  unremoved.delete(key);
+}
+
+function closeQuietly(fd: number): void {
+  try {
+    closeSync(fd);
+  } catch {
+    // What had to reach the disk is there, or an earlier error is on its way to the caller.
+  }
+}
+
 /** Appends one line and forces it to disk. The file is readable by its owner only. */
-function append(file: string, line: string): void {
+function append(key: string, file: string, line: string): void {
   const { O_RDWR, O_APPEND, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = constants;
   const fd = openSync(file, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600);
   try {
@@ -142,22 +205,37 @@ function append(file: string, line: string): void {
     if (!stats.isFile()) throw new Error('the log is not a regular file');
     if ((stats.mode & 0o777) !== 0o600) fchmodSync(fd, 0o600);
 
-    // A crash or a full disk can leave half a line. End it, so this entry does not join it.
+    // A crash or a full disk can leave half a line. End it, so this entry does not join it. One
+    // that ends in "}" could be a whole entry whose write failed: "~" keeps it from parsing.
     let text = `${line}\n`;
     const last = Buffer.alloc(1);
     if (stats.size > 0 && readSync(fd, last, 0, 1, stats.size - 1) === 1 && last[0] !== 0x0a) {
-      text = `\n${text}`;
+      text = `${last[0] === 0x7d ? '~' : ''}\n${text}`;
     }
 
     const bytes = Buffer.from(text);
-    for (let written = 0; written < bytes.length;) {
-      const count = writeSync(fd, bytes, written);
-      if (count === 0) throw new Error('nothing was written');
-      written += count;
+    let written = 0;
+    try {
+      while (written < bytes.length) {
+        const count = writeSync(fd, bytes, written);
+        if (count === 0) throw new Error('nothing was written');
+        written += count;
+      }
+      fsyncSync(fd);
+    } catch (error) {
+      // If the whole entry got in, with or without its newline, take it out again.
+      if (written >= bytes.length - 1) {
+        const failed = { dev: stats.dev, ino: stats.ino, offset: stats.size, bytes };
+        try {
+          remove(fd, failed);
+        } catch {
+          unremoved.set(key, failed);
+        }
+      }
+      throw error;
     }
-    fsyncSync(fd);
   } finally {
-    closeSync(fd);
+    closeQuietly(fd);
   }
 }
 
@@ -171,10 +249,15 @@ export class ActionLog {
     this.#file();
   }
 
-  /** Returns only once the entry is on disk. Otherwise throws `LogError`. */
+  /**
+   * Returns only once the entry is on disk. Otherwise throws `LogError`. While an earlier failed
+   * entry cannot be removed, nothing is added.
+   */
   write(entry: LogEntry): void {
     try {
-      append(this.#file(), toLine(this.#clock.now().toISOString(), entry));
+      const file = this.#file();
+      removeEarlier(this.#path, file);
+      append(this.#path, file, toLine(this.#clock.now().toISOString(), entry));
     } catch (error) {
       if (error instanceof LogError) throw error;
       throw new LogError('the log entry could not be written', { cause: error });

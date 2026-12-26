@@ -37,6 +37,9 @@ export type Hold = {
 
 export type SeedEvent = Partial<CalEvent> & Pick<CalEvent, 'id' | 'start' | 'end'>;
 
+// Printable ASCII with one "@" and a dot in the domain.
+const ADDRESS = /^[\w.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+
 type PendingHold = { method?: Method; arrived(): void; released: Promise<void> };
 
 /**
@@ -151,6 +154,12 @@ export class FakeCalendar implements CalendarConnection {
 
   insertEvent(event: NewEvent, options: { sendUpdates: SendUpdates }): Promise<CalEvent> {
     return this.#send('insertEvent', [event, options], (request) => {
+      this.#checkSendUpdates(options.sendUpdates);
+      for (const guest of event.attendees ?? []) {
+        if (!ADDRESS.test(guest.email)) {
+          throw new Error(`fake calendar: invalid guest address ${JSON.stringify(guest.email)}`);
+        }
+      }
       if (!/^[a-v0-9]{5,1024}$/.test(event.id)) {
         throw new Error(`fake calendar: invalid event id ${event.id}`);
       }
@@ -184,6 +193,7 @@ export class FakeCalendar implements CalendarConnection {
     options: { ifMatch: string; sendUpdates: SendUpdates },
   ): Promise<CalEvent> {
     return this.#send('patchEventTime', [id, time, options], (request) => {
+      this.#checkSendUpdates(options.sendUpdates);
       const event = this.#current(id, options.ifMatch);
       const zone = time.timeZone;
       Object.assign(
@@ -202,6 +212,7 @@ export class FakeCalendar implements CalendarConnection {
 
   deleteEvent(id: string, options: { ifMatch: string; sendUpdates: SendUpdates }): Promise<void> {
     return this.#send('deleteEvent', [id, options], (request) => {
+      this.#checkSendUpdates(options.sendUpdates);
       const event = this.#current(id, options.ifMatch);
       event.status = 'cancelled';
       event.etag = this.#nextEtag();
@@ -228,12 +239,15 @@ export class FakeCalendar implements CalendarConnection {
       const lost = this.#takeLoss(method);
       try {
         reply = { value: structuredClone(run(request)) };
-      } finally {
-        // Whatever happened, the caller cannot know it.
-        if (lost) reply = { error: new CalendarError('unknown_result') };
+      } catch (error) {
+        // A misuse is a mistake in the code under test, and stays visible even if the reply is lost.
+        if (!(error instanceof CalendarError)) throw error;
+        reply = { error };
       }
+      // Whatever happened, the caller cannot know it.
+      if (lost) reply = { error: new CalendarError('unknown_result') };
     } catch (error) {
-      reply ??= { error };
+      reply = { error };
     }
 
     if (hold) {
@@ -263,6 +277,20 @@ export class FakeCalendar implements CalendarConnection {
     return `"${++this.#version}"`;
   }
 
+  #checkSendUpdates(value: string): void {
+    if (value !== 'all' && value !== 'none') {
+      throw new Error(`fake calendar: invalid sendUpdates ${JSON.stringify(value)}`);
+    }
+  }
+
+  #checkTimeZone(timeZone: string): void {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone });
+    } catch {
+      throw new Error(`fake calendar: invalid time zone ${JSON.stringify(timeZone)}`);
+    }
+  }
+
   #instant(value: string): number {
     const instant = parseRfc3339(value);
     if (!instant) throw new Error(`fake calendar: not an RFC 3339 time with offset: ${value}`);
@@ -276,6 +304,13 @@ export class FakeCalendar implements CalendarConnection {
 
   /** Checks a timed range and writes it as the service would return it. */
   #range(start: EventTime, end: EventTime): { start: EventTime; end: EventTime } {
+    const allDay = start.date !== undefined;
+    for (const time of [start, end]) {
+      if ((time.date !== undefined) !== allDay || (allDay && time.dateTime !== undefined)) {
+        throw new Error('fake calendar: an event cannot mix date and dateTime');
+      }
+      if (time.timeZone !== undefined) this.#checkTimeZone(time.timeZone);
+    }
     if (this.#time(end) <= this.#time(start)) {
       throw new Error('fake calendar: end must be after start');
     }

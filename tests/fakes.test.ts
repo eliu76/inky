@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync, execSync, spawnSync } from 'node:child_process';
 import dgram from 'node:dgram';
 import dns from 'node:dns';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
@@ -165,6 +166,119 @@ describe('fake calendar (R9.1)', () => {
     expect(stored?.attendees).toHaveLength(1);
   });
 
+  test('a move or cancel with sendUpdates none tells no guest', async () => {
+    const created = await calendar.insertEvent(withSam(), { sendUpdates: 'none' });
+    const quiet = { sendUpdates: 'none' } as const;
+    const moved = await calendar.patchEventTime('abc123', later, {
+      ...quiet,
+      ifMatch: created.etag,
+    });
+    await calendar.deleteEvent('abc123', { ...quiet, ifMatch: moved.etag });
+    expect(calendar.invites).toEqual([]);
+  });
+
+  test('leaves the user out of the invites', async () => {
+    const attendees = [{ email: 'owner@example.com' }, { email: 'sam@example.com' }];
+    await calendar.insertEvent(newEvent({ attendees }), { sendUpdates: 'all' });
+    expect(calendar.invites.map((i) => i.to)).toEqual([['sam@example.com']]);
+  });
+
+  test('a delete changes the etag, and a deleted event is not found again', async () => {
+    const { etag } = await calendar.insertEvent(newEvent(), { sendUpdates: 'none' });
+    await calendar.deleteEvent('abc123', { ifMatch: etag, sendUpdates: 'none' });
+    const deleted = await calendar.getEvent('abc123');
+    expect(deleted?.etag).not.toBe(etag);
+    const options = { ifMatch: deleted!.etag, sendUpdates: 'none' } as const;
+    await expect(calendar.deleteEvent('abc123', options)).rejects.toEqual(kind('not_found'));
+    await expect(calendar.patchEventTime('abc123', later, options)).rejects.toEqual(
+      kind('not_found'),
+    );
+  });
+
+  test('does not list events that start at or after timeMax', async () => {
+    const end = { dateTime: '2026-03-09T01:00:00-08:00' };
+    calendar.seed({ id: 'at-end', start: { dateTime: week.timeMax }, end });
+    calendar.seed({ id: 'after', start: { dateTime: '2026-03-09T00:30:00-08:00' }, end });
+    expect((await calendar.listEvents(week)).events).toEqual([]);
+  });
+
+  test('keeps its own copies of requests and events', async () => {
+    const event = withSam();
+    const query = { ...week };
+    await calendar.insertEvent(event, { sendUpdates: 'none' });
+    await calendar.listEvents(query);
+    event.summary = 'tampered';
+    event.attendees![0].email = 'eve@example.net';
+    query.timeMin = 'tampered';
+    calendar.events()[0].summary = 'tampered';
+
+    expect(calendar.requests[0].args[0]).toEqual(withSam());
+    expect(calendar.requests[1].args[0]).toEqual(week);
+    expect(calendar.events()[0].summary).toBe('Planning');
+    expect(calendar.events()[0].attendees?.[0].email).toBe('sam@example.com');
+  });
+
+  test('sends each request without waiting after beforeRequest', async () => {
+    const pending = calendar.insertEvent(newEvent(), { sendUpdates: 'none' });
+    // Not awaited yet: a "stop" could not have come in between.
+    expect(calendar.requests).toMatchObject([{ method: 'insertEvent', applied: true }]);
+    expect(calendar.events()).toHaveLength(1);
+    await pending;
+  });
+
+  test('writes times in its own time zone', async () => {
+    const start = { dateTime: '2026-03-03T18:00:00Z' };
+    const end = { dateTime: '2026-03-03T19:30:00+01:00' };
+    const created = await calendar.insertEvent(newEvent({ start, end }), { sendUpdates: 'none' });
+    expect([created.start.dateTime, created.end.dateTime]).toEqual([
+      '2026-03-03T10:00:00-08:00',
+      '2026-03-03T10:30:00-08:00',
+    ]);
+    const moved = await calendar.patchEventTime(
+      'abc123',
+      { start: '2026-03-04T19:00:00Z', end: '2026-03-04T20:00:00Z', timeZone: 'Europe/Paris' },
+      { ifMatch: created.etag, sendUpdates: 'none' },
+    );
+    expect([moved.start.dateTime, moved.end.dateTime]).toEqual([
+      '2026-03-04T11:00:00-08:00',
+      '2026-03-04T12:00:00-08:00',
+    ]);
+  });
+
+  test.each([
+    ['a time zone', 'time zone', { start: { ...newEvent().start, timeZone: 'Mars/Olympus' } }],
+    ['an empty time zone', 'time zone', { end: { ...newEvent().end, timeZone: '' } }],
+    ['no "@"', 'guest address', { attendees: [{ email: 'sam' }] }],
+    ['two addresses', 'guest address', { attendees: [{ email: 'a@example.com,b@example.com' }] }],
+    ['a line break', 'guest address', { attendees: [{ email: 'sam@example.com\n' }] }],
+    ['date and dateTime', 'cannot mix', { start: { ...newEvent().start, date: '2026-03-03' } }],
+    ['a date start only', 'cannot mix', { start: { date: '2026-03-03' } }],
+    ['a date end only', 'cannot mix', { end: { date: '2026-03-04' } }],
+  ])('rejects an event with %s as a test error', async (_name, message, change) => {
+    calendar.lostReply();
+    const insert = calendar.insertEvent(newEvent(change), { sendUpdates: 'all' });
+    await expect(insert).rejects.toThrow(message);
+    await expect(insert).rejects.not.toHaveProperty('kind');
+    expect(calendar.events()).toEqual([]);
+    expect(calendar.invites).toEqual([]);
+  });
+
+  test('rejects a move to an invalid time zone, and any other sendUpdates', async () => {
+    const created = await calendar.insertEvent(withSam(), { sendUpdates: 'none' });
+    const good = { ifMatch: created.etag, sendUpdates: 'all' } as const;
+    const bad = { ifMatch: created.etag, sendUpdates: 'externalOnly' as 'all' };
+    for (const [message, attempt] of [
+      ['time zone', () => calendar.patchEventTime('abc123', { ...later, timeZone: 'x' }, good)],
+      ['sendUpdates', () => calendar.insertEvent(newEvent({ id: 'def456' }), bad)],
+      ['sendUpdates', () => calendar.patchEventTime('abc123', later, bad)],
+      ['sendUpdates', () => calendar.deleteEvent('abc123', bad)],
+    ] as const) {
+      await expect(attempt()).rejects.toThrow(message);
+    }
+    expect(calendar.events()).toEqual([created]);
+    expect(calendar.invites).toEqual([]);
+  });
+
   test('calls beforeRequest synchronously, once per request, and sends nothing if it throws', async () => {
     let calls = 0;
     calendar.beforeRequest = () => void calls++;
@@ -315,6 +429,25 @@ const settle = (start: (done: () => void) => void) =>
     }
   });
 
+/** A `lookup` of the caller's own, which answers with an outside address. */
+const outside = ((host: string, options: unknown, callback: (...args: unknown[]) => void) => {
+  // A UDP socket also looks up the address it binds to. That one is left alone.
+  const ip = host === '0.0.0.0' ? host : '192.0.2.1';
+  const all = typeof options === 'object' && options !== null && 'all' in options && options.all;
+  process.nextTick(() =>
+    all ? callback(null, [{ address: ip, family: 4 }]) : callback(null, ip, 4),
+  );
+}) as net.LookupFunction & NonNullable<dgram.SocketOptions['lookup']>;
+
+const sendWith = (create: (options: dgram.SocketOptions) => dgram.Socket) =>
+  settle((done) => {
+    const socket = create({ type: 'udp4', lookup: outside });
+    socket.send('x', 53, '127.0.0.1', () => {
+      socket.close();
+      done();
+    });
+  });
+
 describe('network block (R9.4)', () => {
   test.each([
     ['fetch by address', 'tcp 192.0.2.1', () => fetch('http://192.0.2.1/').catch(() => {})],
@@ -368,6 +501,51 @@ describe('network block (R9.4)', () => {
       'dns lookup',
       'dns blocked.example',
       () => dns.promises.lookup('blocked.example').catch(() => {}),
+    ],
+    [
+      'dns resolveTlsa',
+      'dns blocked.example',
+      () => dns.promises.resolveTlsa('blocked.example').catch(() => {}),
+    ],
+    [
+      'net with its own lookup',
+      'tcp 192.0.2.1',
+      () =>
+        settle((done) =>
+          net.connect({ port: 80, host: 'localhost', lookup: outside }).on('error', done),
+        ),
+    ],
+    [
+      'http with its own lookup, one address at a time',
+      'tcp 192.0.2.1',
+      () =>
+        settle((done) => {
+          const options = { host: 'localhost', lookup: outside, autoSelectFamily: false };
+          http.get(options).on('error', done);
+        }),
+    ],
+    ['udp send with its own lookup', 'udp 192.0.2.1', () => sendWith(dgram.createSocket)],
+    [
+      'udp send with its own lookup, on a socket made with new',
+      'udp 192.0.2.1',
+      () =>
+        sendWith((options) => {
+          const Socket = dgram.Socket as unknown as new (o: dgram.SocketOptions) => dgram.Socket;
+          return new Socket(options);
+        }),
+    ],
+    [
+      'udp connect with its own lookup',
+      'udp 192.0.2.1',
+      () =>
+        settle((done) => {
+          const socket = dgram.createSocket({ type: 'udp4', lookup: outside });
+          socket.on('error', () => {
+            socket.close();
+            done();
+          });
+          socket.connect(53, 'localhost');
+        }),
     ],
     [
       'dns resolve',
@@ -443,6 +621,43 @@ describe('network block (R9.4)', () => {
     expect(takeViolations()).toEqual(['tcp 192.0.2.1']);
   });
 
+  test.each([
+    ['an empty environment', {}],
+    ['an environment without NODE_OPTIONS', { PATH: process.env.PATH }],
+    ['NODE_OPTIONS of its own', { NODE_OPTIONS: '--no-warnings' }],
+  ])('covers Node processes given %s', async (_name, env) => {
+    const args = ['-e', swallow];
+    await run(process.execPath, args, { env });
+    execFileSync(process.execPath, args, { env });
+    spawnSync(process.execPath, args, { env });
+    execSync(`"${process.execPath}" -e "${swallow}"`, { env });
+    expect(takeViolations()).toEqual(Array(4).fill('tcp 192.0.2.1'));
+  });
+
+  test('covers a server started by the MCP stdio client', async () => {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['-e', swallow],
+    });
+    const closed = new Promise<void>((resolve) => (transport.onclose = resolve));
+    await transport.start();
+    await closed;
+    expect(takeViolations()).toEqual(['tcp 192.0.2.1']);
+  });
+
+  test('covers processes started by a process with its own environment', async () => {
+    const inner = `require('node:child_process').execFileSync(process.execPath, ['-e', ${JSON.stringify(swallow)}], { env: {} })`;
+    await run(process.execPath, ['-e', inner], { env: {} });
+    expect(takeViolations()).toEqual(['tcp 192.0.2.1']);
+  });
+
+  test('covers worker threads with an empty environment', async () => {
+    const url = new URL(`data:text/javascript,${encodeURIComponent(swallow)}`);
+    const worker = new Worker(url, { env: {} });
+    await new Promise((resolve) => worker.once('exit', resolve));
+    expect(takeViolations()).toEqual(['tcp 192.0.2.1']);
+  });
+
   test('covers worker threads', async () => {
     const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(swallow)}`));
     await new Promise((resolve) => worker.once('exit', resolve));
@@ -484,11 +699,23 @@ describe('network block (R9.4)', () => {
         test('clean', () => {});
         `,
       );
+      // After the last test, only the guard's afterAll is left to notice.
+      await writeFile(
+        join(dir, 'late.test.js'),
+        `
+        afterAll(() => fetch('http://192.0.2.1/').catch(() => {}));
+        test('clean', () => {});
+        `,
+      );
       const report = join(dir, 'report.json');
       const args = [vitest, 'run', '--root', dir, '--reporter=json', `--outputFile=${report}`];
 
       await expect(run(process.execPath, args)).rejects.toMatchObject({ code: 1 });
-      const results = JSON.parse(await readFile(report, 'utf8')).testResults[0].assertionResults;
+      const files = JSON.parse(await readFile(report, 'utf8')).testResults;
+      const file = (name: string) => files.find((f: { name: string }) => f.name.endsWith(name));
+      expect(file('late.test.js').status).toBe('failed');
+      expect(file('late.test.js').message).toContain('network attempt blocked in tests');
+      const results = file('swallowed.test.js').assertionResults;
       expect(results.map((r: { title: string; status: string }) => [r.title, r.status])).toEqual([
         ['fetch', 'failed'],
         ['http', 'failed'],
