@@ -8,9 +8,10 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | Technical plan | done | architect | 0 | `plan.md`. Key NanoClaw claims checked in source by the lead |
 | User approval | done | user | 0 | "yes to all", 2026-12-26 |
 | Spec update after approval | done | pm | 0 | Diff read by the lead; `plan.md` aligned |
-| T1 | doing | backend-dev | 0 | Sent |
-| T2 | todo | backend-dev | 0 | |
-| T3 | todo | backend-dev | 0 | |
+| T1 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T1b |
+| T1b | todo | backend-dev | 0 | Runs beside T4. Must be done before T7 |
+| T2 | doing | backend-dev | 0 | Sent |
+| T3 | doing | backend-dev | 0 | Sent |
 | T4 | todo | backend-dev | 0 | |
 | T5 | todo | backend-dev | 0 | |
 | T6 | todo | backend-dev | 0 | |
@@ -25,6 +26,15 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T15 | todo | backend-dev | 0 | |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
+
+### T1b: tighten the fakes and the network block
+
+Files: `tests/setup/no-network.ts`, `fakes/calendar.ts`, `src/types.ts`, `tests/fakes.test.ts`.
+
+- The network block catches or records: a custom `lookup` that returns an outside address (TCP and UDP), `dns.promises.resolveTlsa`, a `Worker` with an empty environment, and Node child processes given their own environment (needed before T10).
+- The fake calendar rejects an invalid time zone, an invalid guest address, an unknown `sendUpdates` value, and mixed date and dateTime.
+- `Refusal` includes `cannot_restore` (needed by T9).
+- Tests fail when each behaviour in the T1 review's finding 5 is broken: `sendUpdates: 'none'` on move and cancel, the user left out of invites, etag change on delete, `not_found` for deleted events, the `timeMax` filter, copies from `requests` and `events()`, no `await` after `beforeRequest`, time normalisation, and the guard's `afterAll`.
 
 ## Open for the user
 
@@ -52,3 +62,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: User replied "yes to all": the 15-task plan, technology, NanoClaw patch, separate gate chat (D1), Telegram on Linux or WSL2 (D2), solo cancel becomes "ask" (Q1), `/start` does not reverse "stop", no undo for cancelling someone else's event.
 - 2026-12-26: Telegram check: no shutdown or US block found, from search summaries only. A partial outage was reported on 2026-12-25; blocks exist in some countries. Plan unchanged. Fallback for T15: Discord, then Slack (unverified).
 - 2026-12-26: Spec updated to match the approvals. Lead decided that refusing to undo the cancel of someone else's event is a fixed limit in code (like R7.8), not a policy line, so it cannot be loosened by editing `policy.yaml`.
+- 2026-12-26: T1 built. While building the network block, the developer reported two escaped test attempts: one `fetch` to the reserved name `blocked.example`, refused by this session's proxy, and one packet to the unroutable test address 192.0.2.1. No real service was involved. The proxy cause was fixed in `vitest.config.ts`.
+- 2026-12-26: T1 passed review: 54 tests, also run with networking cut off. Five minor findings became T1b. T2 and T3 started together; their file lists do not overlap.
