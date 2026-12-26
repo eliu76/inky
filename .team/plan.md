@@ -393,7 +393,8 @@ Also covers R3.12: a failed send refuses the action, and a later "yes" with that
 Test: `pnpm vitest run tests/chat.test.ts tests/message.test.ts`.
 
 ### T6. Stop and start (R5.1-R5.7). Depends: T4, T5
-Files: `src/gate/stop.ts`, `src/gate/calendar-guard.ts`, `src/gate/chat.ts`, `src/gate/message.ts`, `src/gate/settings.ts`, `src/gate/gate.ts`, `src/types.ts`, `tests/stop.test.ts`, `tests/chat.test.ts`, `tests/message.test.ts`.
+Files: `src/gate/stop.ts`, `src/gate/calendar-guard.ts`, `src/gate/chat.ts`, `src/gate/message.ts`, `src/gate/settings.ts`, `src/gate/gate.ts`, `src/types.ts`, `tests/stop.test.ts`, `tests/chat.test.ts`, `tests/message.test.ts`, `tests/approvals.test.ts` (setup only).
+Also (lead): `Gate` requires a `CalendarGuard`. There is no way to build one without "stop", and `ChatRoute` always uses the gate's own "stop" and "start".
 From the T5 review: (1) a message whose `text` is not a string is ignored and logged, never an error; (2) messages from strangers cannot flood the log or delay "stop": log the first, then at most one summary entry a minute with a count; (3) settings where `senderId` and `chatId` differ are invalid, because in a private chat they are the same (assumed for Telegram); (4) escape `≫`, `⟫`, blank U+1D159 and similar, and make a typed `\u{200B}` look different from an escaped character; (5) tests fail for: the question in the wrong time zone, a fixed overlap title, a fixed busy or calendar line, missing `forwarded` or `edited` flags accepted, and a "not run" reply that says "Done".
 Also (lead, a gap found in T5): "stop" must work when `settings.yaml` has become invalid while the gate runs. Keep the last valid `user` in memory and use it for "stop" only, never for answers or "start".
 Also (lead, 2026-12-26, a gap found in T4b): add `stopped` to `Failure`. If "stop" arrives inside `send` before the write itself goes out, for example during a token refresh, the result is failed `stopped`, and the message says nothing was changed.
@@ -421,6 +422,7 @@ Test: `pnpm vitest run tests/undo.test.ts`.
 ### T10. Assistant operations and access limits (R2.2, R2.3, R2.6, R4.2, R6.4, R12.1). Depends: T8, T9
 Files: `src/server/mcp.ts`, `src/gate/connect.ts`, `src/gate/gate.ts`, `src/main.ts`, `nanoclaw/relay.js`, `nanoclaw/mounts.json`, `nanoclaw/mount-allowlist.example.json`, `package.json` (scripts `gate`, `init`), `tests/server.test.ts`, `tests/access.test.ts`.
 From the T1b review: `main.ts` creates one `ActionLog` with one fixed path. When the log cannot be written, the gate tells the owner why on its console (`LogError` and its cause, no entry text), because the assistant only sees `log_unavailable`.
+From T6: `main.ts` calls `route.tick()` on its interval. `init` creates `stop.json` only on first setup (no `state` folder yet), never when it is merely missing, because missing means stopped.
 Steps: sockets mode 0600, folders 0700. `relay.js` pipes stdio to the socket. `main.ts init` creates folders, copies the policy, example settings and `relay.js` (into `run/`), writes `stop.json`; never overwrites. Gate refuses to start if `INKY_HOME` is inside the repository (except `local/`). `access.test.ts` asserts the mounts are exactly `run` (RO) and `config` (RO), neither containing `state` or `control`, and that no `stop.sock` is in `run`.
 Test: `pnpm vitest run tests/server.test.ts tests/access.test.ts`.
 
@@ -440,6 +442,7 @@ Test: `pnpm vitest run tests/e2e`.
 
 ### T14. Google connection (R12.2, plus a time limit on every request, so an action cannot stay "sent and unfinished" forever; a write that times out is `unknown_result`). Depends: T9 (parallel with T10-T13; wiring step needs T10)
 Files: `src/calendar/google.ts`, `fakes/google-api.ts`, `tests/calendar-contract.test.ts`, `tests/google.test.ts`, `src/gate/connect.ts`, `.env.example` (add `GOOGLE_REFRESH_TOKEN`).
+From T6: call `beforeRequest('token_refresh')` before a token refresh and `beforeRequest()` before every other request. Only a refresh may use that name, because the gate uses the count to decide whether it can say "nothing was changed". Test both.
 Steps: `fetch` only; base and token URLs are constructor arguments (never settings or requests). One contract suite runs against the fake and against `google.ts` talking to a loopback imitation backed by the fake. Off unless `calendar.provider: google`.
 Test: `pnpm vitest run tests/calendar-contract.test.ts tests/google.test.ts`.
 

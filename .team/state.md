@@ -15,7 +15,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4 | done | backend-dev | 0 | Reviewer PASS, findings moved to T4b |
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
-| T6 | doing | backend-dev | 0 | Sent |
+| T6 | blocked | user | 2 | Second review FAIL on one narrow case (below). Waiting for the user's choice |
 | T7 | todo | backend-dev | 0 | |
 | T8 | todo | backend-dev | 0 | |
 | T9 | todo | backend-dev | 0 | |
@@ -51,6 +51,12 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 - Tests fail if the code range shrinks, the limit of 5 changes, the monotonic rollback check goes, or a code or raw error text reaches a response.
 
 ## Open for the user
+
+- **T6, failed review twice.** Remaining blocker (R5.6): if the disk holding the state folder is attached after the gate started, then lost, a "stop" sent meanwhile is reported as saved but is not. After the disk returns and the gate restarts, it runs. Reviewer: unlikely.
+  - Option A (lead recommends): one more small fix. The state folder is fixed at startup. If it is missing then, the gate does not start. If it changes while running, Inky stays stopped until a restart. Also settle the two minor findings below.
+  - Option B: accept the case as a known limit, document it and move on.
+  - Minor M1: requests made through an outer operation are not counted for `send`, so "Nothing was changed" could be false. No current caller does this. Settle before T8.
+  - Minor M2: a "start" delayed longer than the gap between the two clocks can pass after a "stop". After a relay "stop", 5 seconds is enough.
 
 - Q2: may Inky undo a cancelled solo event by recreating it? Not covered by the approval, so it stays refused.
 
@@ -90,3 +96,6 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T1b passed its second review. Left as is: no test covers the link and pipe flags on the log's retry path; the plan's single fixed log path and single-gate lock (T10) cover the other two notes.
 - 2026-12-26: Two gaps found in T5 were settled by the lead. "stop" must work even if the settings file has become invalid (T6). A long stored description is shortened, and marked as shortened, in move and cancel questions, because those do not change it (T8).
 - 2026-12-26: T5 passed review. Findings that could delay or lose a "stop" are fixed in T6.
+- 2026-12-26: T6 left the gate's "stop" guard optional because the lead's file list did not include `tests/approvals.test.ts`. The list was widened. This is a planning gap, not a failed review.
+- 2026-12-26: T6 failed review once, on R5.6 and on "stop" with invalid settings. Six minor findings go back with it.
+- 2026-12-26: T6 failed its second review, so work on it stopped and the user was asked. T7 to T13 and T15 depend on T6, and T14 depends on T9, so nothing else can start. The unfinished T6 code was committed as work in progress only so that it is not lost with this temporary environment. It has not passed review.
