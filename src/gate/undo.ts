@@ -1,6 +1,7 @@
 // Undo (R8): the records of what Inky changed, and reversing one of them. A record is on disk before
-// its change is sent, and the claim of an undo before the undo is sent. So a record whose outcome
-// was never learned stays in the way: nothing older is ever taken for the latest action.
+// its change is sent, or the change is not sent, and the claim of an undo before the undo is sent. So
+// a record whose outcome was never learned stays in the way: nothing older is ever taken for the
+// latest action. Only a damaged file lets a change go unrecorded, and it refuses every undo.
 //
 // What a record holds of an event is outside text. It goes to the calendar and to the question, and
 // never into the log, a message or a response.
@@ -103,6 +104,9 @@ export type UndoRecord = z.infer<typeof record>;
 /** Thrown for a file that is there and cannot be read as records. It is then left as it is. */
 export class UndoDamaged extends Error {}
 
+/** Errors of opening the file that last until someone repairs it. Others may pass by themselves. */
+const LASTING = new Set(['EACCES', 'EPERM', 'ELOOP', 'EISDIR']);
+
 /** What became of a change that was being recorded. */
 export type Outcome = { sent: 'nothing' | 'unknown' } | { sent: 'done'; written?: CalEvent };
 
@@ -165,6 +169,8 @@ export class UndoStore {
   #clock: Clock;
   /** Changes that could not be saved. They are kept in their place until a save succeeds. */
   #unsaved: UndoRecord[] = [];
+  /** Changes that were never made. Their records are left out, also while the file keeps them. */
+  #unsent = new Set<string>();
 
   constructor(path: string, clock: Clock) {
     this.#path = path;
@@ -174,6 +180,7 @@ export class UndoStore {
 
   /** Oldest first, in the order the changes were sent. */
   read(): UndoRecord[] {
+    const made = (all: UndoRecord[]) => all.filter(({ actionId }) => !this.#unsent.has(actionId));
     let source: string;
     try {
       source = withFile(this.#file(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
@@ -181,18 +188,21 @@ export class UndoStore {
         return readFileSync(fd, 'utf8');
       });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [...this.#unsaved];
-      throw new UndoDamaged();
+      const { code = '' } = error as NodeJS.ErrnoException;
+      if (code === 'ENOENT') return made(this.#unsaved);
+      if (error instanceof UndoDamaged || LASTING.has(code)) throw new UndoDamaged();
+      throw error;
     }
     try {
-      return [...records.parse(JSON.parse(source)).records, ...this.#unsaved];
+      return made([...records.parse(JSON.parse(source)).records, ...this.#unsaved]);
     } catch {
       throw new UndoDamaged();
     }
   }
 
   /**
-   * Records a change that is about to be sent. The result must be told what became of it; it
+   * Records a change that is about to be sent. Nothing means that the record could not be saved, and
+   * the change must then not be sent. Otherwise the result must be told what became of it; it
    * answers false if a change that was made cannot be undone. Neither ever throws.
    */
   begin(
@@ -200,7 +210,7 @@ export class UndoStore {
     proposal: FrozenProposal,
     before: CalEvent | undefined,
     userZone: string,
-  ): (outcome: Outcome) => boolean {
+  ): ((outcome: Outcome) => boolean) | undefined {
     const kind =
       proposal.action === 'create_event'
         ? 'create'
@@ -224,34 +234,36 @@ export class UndoStore {
       entry.before = before ? snapshotOf(before, userZone) : null;
       this.#change((all) => void all.push(entry));
       saved = true;
-    } catch {
-      // Said by the outcome.
+    } catch (error) {
+      // A damaged file refuses every undo, so the change may go on and be said to stay.
+      if (!(error instanceof UndoDamaged)) {
+        // The file may have been replaced all the same.
+        this.#discard(actionId);
+        return undefined;
+      }
     }
     return (outcome) => {
-      try {
-        if (outcome.sent === 'nothing') {
-          if (saved) {
-            this.#change((all) => {
-              const index = all.findIndex((one) => one.actionId === actionId);
-              if (index >= 0) all.splice(index, 1);
-            });
-          }
-          return true;
-        }
-        if (saved && outcome.sent === 'done') {
-          const { written } = outcome;
-          const after = written ? fingerprint(written, userZone) : null;
-          return this.#update(actionId, (one) => {
-            one.state = 'done';
-            one.after = after;
-            one.involvedOthers ||= written !== undefined && !isSolo(written);
-          });
-        }
-      } catch {
-        // Said below. What is on disk still says "unknown", or is not there.
+      if (outcome.sent === 'nothing') {
+        if (saved) this.#discard(actionId);
+        return true;
       }
-      if (!saved) this.#remember({ ...entry, state: 'unrecorded', before: null });
-      return false;
+      if (!saved) {
+        this.#remember({ ...entry, state: 'unrecorded', before: null });
+        return false;
+      }
+      if (outcome.sent !== 'done') return false;
+      try {
+        const { written } = outcome;
+        const after = written ? fingerprint(written, userZone) : null;
+        return this.#update(actionId, (one) => {
+          one.state = 'done';
+          one.after = after;
+          one.involvedOthers ||= written !== undefined && !isSolo(written);
+        });
+      } catch {
+        // The file may have been replaced all the same. If not, it still says "unknown".
+        return this.#saysDone(actionId);
+      }
     };
   }
 
@@ -270,16 +282,23 @@ export class UndoStore {
       );
     }
     const now = this.#clock.now().getTime();
-    if (all.some(({ at }) => at > now)) {
-      return refused(
-        'internal_error',
-        `The computer's clock reads earlier than the time of a change Inky made, so Inky cannot tell how old that is and undoes nothing. Check the clock. ${UNCHANGED}`,
-      );
-    }
     const found =
       actionId === undefined
         ? all.findLast(({ state }) => state !== 'undone')
         : all.find((one) => one.actionId === actionId);
+    // Without a name, any such record puts in doubt which change is the latest.
+    const ahead = ({ at }: UndoRecord) => at > now;
+    if (actionId === undefined ? all.some(ahead) : found && ahead(found)) {
+      const what = actionId === undefined ? 'A change Inky made' : 'That change';
+      const so =
+        actionId === undefined
+          ? 'Inky cannot tell what is recent and undoes nothing without the ID of a change'
+          : 'Inky cannot tell how old it is and does not undo it';
+      return refused(
+        'internal_error',
+        `${what} is dated later than the computer's clock now reads: either the clock is wrong now, or it was wrong when the change was made. So ${so}. Check the clock. ${UNCHANGED}`,
+      );
+    }
     if (!found) {
       const none =
         actionId === undefined
@@ -303,7 +322,7 @@ export class UndoStore {
       case 'undoing':
         return refused(
           'already_undone',
-          `An undo of ${which} was already sent, and Inky has not learned its result. Check your calendar. ${UNCHANGED}`,
+          `An undo of ${which} was already started, and Inky has not learned its result. Check your calendar. ${UNCHANGED}`,
         );
       case 'unknown':
         return refused(
@@ -349,6 +368,23 @@ export class UndoStore {
       this.#update(actionId, (one) => void (one.state = state));
     } catch {
       // As above.
+    }
+  }
+
+  #saysDone(actionId: string): boolean {
+    try {
+      return this.read().some((one) => one.actionId === actionId && one.state === 'done');
+    } catch {
+      return false;
+    }
+  }
+
+  #discard(actionId: string): void {
+    this.#unsent.add(actionId);
+    try {
+      this.#change(() => {});
+    } catch {
+      // Left out in memory. After a restart it says "unknown", which blocks an unnamed undo.
     }
   }
 

@@ -64,6 +64,7 @@ const ID_LETTERS = '0123456789abcdefghijklmnopqrstuv';
 
 export const UNCHANGED = 'Nothing was changed.';
 const NOT_UNDOABLE = 'Inky could not save what is needed to undo this, so it cannot be undone.';
+const NOT_SAVED = `Inky could not save what it needs for undo. ${UNCHANGED} Check the disk.`;
 /** A connection keeps the calendar it was made for, so a changed setting needs a new one. */
 export const WRONG_CALENDAR =
   'The settings name another calendar than the one Inky is connected to. Restart Inky.';
@@ -371,7 +372,7 @@ export const withNote = (response: GateResponse, note: string): GateResponse => 
 
 /**
  * `perform` with the record for undo around it. `before` is the event as just read, for a move or a
- * cancel.
+ * cancel. If the record cannot be saved, nothing is sent (R8.1).
  */
 async function performRecorded(
   recorder: UndoStore | undefined,
@@ -382,6 +383,8 @@ async function performRecorded(
   actionId: string,
 ): Promise<GateResponse> {
   const record = recorder?.begin(actionId, proposal, before, timeZone);
+  // "failed": after `send`, the gate takes no answer that says "refused".
+  if (recorder && !record) return { actionId, ...failed('internal_error', NOT_SAVED) };
   let written: CalEvent | undefined;
   let response: GateResponse;
   try {

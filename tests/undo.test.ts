@@ -27,8 +27,16 @@ import { StopState } from '../src/gate/stop.ts';
 import { UndoStore } from '../src/gate/undo.ts';
 import type { GateResponse } from '../src/types.ts';
 
-/** Makes the rename that puts a new `undo.json` in place fail, after `after` good ones. */
-const disk = vi.hoisted(() => ({ after: Number.POSITIVE_INFINITY }));
+/**
+ * Faults of `undo.json`: the rename that puts a new one in place fails after `after` good ones, the
+ * folder sync after a rename fails, or it cannot be opened for reading.
+ */
+const disk = vi.hoisted(() => ({
+  after: Number.POSITIVE_INFINITY,
+  unsynced: false,
+  renamed: false,
+  open: '',
+}));
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof import('node:fs')>();
   return {
@@ -36,6 +44,20 @@ vi.mock('node:fs', async (original) => {
     renameSync: (from: string, to: string) => {
       if (to.endsWith('undo.json') && disk.after-- <= 0) throw new Error('disk full');
       real.renameSync(from, to);
+      disk.renamed = to.endsWith('undo.json');
+    },
+    fsyncSync: (fd: number) => {
+      if (disk.unsynced && disk.renamed && real.fstatSync(fd).isDirectory()) {
+        disk.renamed = false;
+        throw new Error('input/output error');
+      }
+      real.fsyncSync(fd);
+    },
+    openSync: (path: string, flags: number, mode?: number) => {
+      if (disk.open && path.endsWith('undo.json')) {
+        throw Object.assign(new Error('cannot open'), { code: disk.open });
+      }
+      return real.openSync(path, flags, mode);
     },
   };
 });
@@ -75,7 +97,12 @@ function boot(parts: { undoPath?: string } = { undoPath }): void {
 }
 
 beforeEach(() => {
-  disk.after = Number.POSITIVE_INFINITY;
+  Object.assign(disk, {
+    after: Number.POSITIVE_INFINITY,
+    unsynced: false,
+    renamed: false,
+    open: '',
+  });
   folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-undo-')));
   policyPath = join(folder, 'policy.yaml');
   settingsPath = join(folder, 'settings.yaml');
@@ -835,30 +862,6 @@ describe('the records', () => {
     expect(logged().at(-1)).toBe('undo:refuse:not_set_up:');
   });
 
-  test('a change that cannot be saved is made, said, and blocks the older one', async () => {
-    const older = await create({ start: at('11:00'), end: at('11:30') });
-    disk.after = 0;
-    expect(await create()).toMatchObject({
-      status: 'ok',
-      note: 'Inky could not save what is needed to undo this, so it cannot be undone.',
-    });
-    await refuses(undo(), 'cannot_restore', 'could not save');
-    disk.after = Number.POSITIVE_INFINITY;
-    // Saved with the next write, so a restart knows of it.
-    const newer = await create({ start: at('16:00'), end: at('16:30') });
-    boot();
-    expect(await undo()).toMatchObject({ result: { undone: newer.actionId } });
-    await refuses(undo(), 'cannot_restore', 'could not save');
-    expect(await undo(older.actionId)).toMatchObject({ status: 'ok' });
-  });
-
-  test('an approved change that cannot be saved says so in the chat', async () => {
-    await create({ guests: ['Sam'] });
-    disk.after = 0;
-    await yes();
-    expect(reply()).toContain('so it cannot be undone.');
-  });
-
   test('saved before the send but not after: said, and not undone', async () => {
     disk.after = 1;
     expect(await create()).toMatchObject({
@@ -876,5 +879,214 @@ describe('the records', () => {
     await refuses(undo(), 'internal_error', 'could not save its undo records');
     disk.after = Number.POSITIVE_INFINITY;
     expect(await undo()).toMatchObject({ status: 'ok' });
+  });
+
+  test('a folder sync that fails after the claim sends nothing and keeps it usable', async () => {
+    await create();
+    disk.unsynced = true;
+    await refuses(undo(), 'internal_error', 'so the undo was not sent');
+    disk.unsynced = false;
+    boot();
+    expect(await undo()).toMatchObject({ status: 'ok' });
+  });
+
+  test('a folder sync that fails after the change leaves a record, and says nothing false', async () => {
+    const hold = calendar.holdReply('insertEvent');
+    const creating = create();
+    await hold.received;
+    disk.unsynced = true;
+    hold.release();
+    const made = await creating;
+    expect(made).not.toHaveProperty('note');
+    disk.unsynced = false;
+    boot();
+    expect(await undo()).toMatchObject({ result: { undone: made.actionId } });
+  });
+});
+
+describe('a record that cannot be saved before the change (R8.1)', () => {
+  const NOT_SAVED =
+    'Inky could not save what it needs for undo. Nothing was changed. Check the disk.';
+
+  test.each(['create', 'move', 'cancel'])('a solo or asked %s is not sent', async (kind) => {
+    for (const asked of [false, true]) {
+      // A solo cancel is asked about too.
+      if (kind === 'cancel' && !asked) continue;
+      const id = `meeting${asked}`;
+      seed(id, asked ? withSam : {});
+      const request = () =>
+        ({
+          create: () => create(asked ? { guests: ['Sam'] } : {}),
+          move: () => move(id),
+          cancel: () => cancel(id),
+        })[kind]!();
+      disk.after = 0;
+      const before = calendar.events();
+      const response = await request();
+      if (asked) {
+        await yes();
+        expect(reply()).toContain(`${NOT_SAVED} Its approval is used up.`);
+        expect(logged().at(-1)).toContain(':result:failed:internal_error');
+        const code = codeIn(question());
+        disk.after = Number.POSITIVE_INFINITY;
+        await say(`yes ${code}`);
+      } else {
+        expect(response).toMatchObject({
+          status: 'failed',
+          reason: 'internal_error',
+          message: NOT_SAVED,
+        });
+        expect(logged().at(-1)).toContain(':result:failed:internal_error');
+      }
+      expect(calendar.events()).toEqual(before);
+      expect(writes()).toEqual([]);
+      disk.after = Number.POSITIVE_INFINITY;
+    }
+  });
+
+  test('also if the log cannot take the refusal', async () => {
+    disk.after = 0;
+    logFails = (entry) => entry.decision === 'result';
+    expect(await create()).toMatchObject({ message: expect.stringContaining(NOT_SAVED) });
+    expect(writes()).toEqual([]);
+  });
+
+  test('space freed and a restart: the older change is the latest, as nothing came after', async () => {
+    const older = await create({ start: at('11:00'), end: at('11:30') });
+    disk.after = 0;
+    expect(await create()).toMatchObject({ status: 'failed' });
+    expect(live().map((e) => e.id)).toEqual([idOf(older)]);
+    disk.after = Number.POSITIVE_INFINITY;
+    boot();
+    expect(await undo()).toMatchObject({ result: { undone: older.actionId } });
+    expect(live()).toEqual([]);
+  });
+
+  test('a folder sync that fails: nothing is sent and no record stays', async () => {
+    const older = await create({ start: at('11:00'), end: at('11:30') });
+    disk.unsynced = true;
+    expect(await create()).toMatchObject({ status: 'failed', message: NOT_SAVED });
+    expect(changed()).toHaveLength(1);
+    expect(records().map((r) => r.actionId)).toEqual([older.actionId]);
+    disk.unsynced = false;
+    boot();
+    expect(await undo()).toMatchObject({ result: { undone: older.actionId } });
+  });
+
+  test('a record that cannot be taken out again is left out, and blocks after a restart', async () => {
+    const older = await create({ start: at('11:00'), end: at('11:30') });
+    // The record reaches the file, its sync fails, and so does the rename that would remove it.
+    Object.assign(disk, { unsynced: true, after: 1 });
+    expect(await create()).toMatchObject({ status: 'failed' });
+    expect(records()).toHaveLength(2);
+    expect(new UndoStore(undoPath, clock).choose(undefined)).toMatchObject({
+      reason: 'cannot_restore',
+    });
+    Object.assign(disk, { unsynced: false, after: Number.POSITIVE_INFINITY });
+    expect(await undo()).toMatchObject({ result: { undone: older.actionId } });
+  });
+
+  test.each(['EMFILE', 'EIO'])('a passing failure to read (%s) sends nothing', async (code) => {
+    await create({ start: at('11:00'), end: at('11:30') });
+    disk.open = code;
+    expect(await create()).toMatchObject({ status: 'failed', message: NOT_SAVED });
+    await refuses(undo(), 'internal_error', 'cannot be read');
+    expect(changed()).toHaveLength(1);
+  });
+
+  test('a file without permission to read it lets the change run, and says so', async () => {
+    await create({ start: at('11:00'), end: at('11:30') });
+    disk.open = 'EACCES';
+    expect(await create()).toMatchObject({
+      status: 'ok',
+      note: expect.stringContaining('cannot be undone'),
+    });
+    await refuses(undo(), 'internal_error', 'damaged or cannot be read');
+    // Readable again in the same run: the change that could not be saved is still the latest.
+    disk.open = '';
+    await refuses(undo(), 'cannot_restore', 'could not save');
+  });
+});
+
+describe('a save that fails after the change (R8.1)', () => {
+  test('the record stays unknown, and a new store refuses an unnamed undo', async () => {
+    await create({ start: at('11:00'), end: at('11:30') });
+    disk.after = 1;
+    expect(await create()).toMatchObject({
+      status: 'ok',
+      note: expect.stringContaining('cannot be undone'),
+    });
+    expect(records().map((r) => r.state)).toEqual(['done', 'unknown']);
+    disk.after = Number.POSITIVE_INFINITY;
+    expect(new UndoStore(undoPath, clock).choose(undefined)).toMatchObject({
+      reason: 'cannot_restore',
+    });
+  });
+});
+
+describe('a record dated later than the clock reads', () => {
+  test('refuses an unnamed undo and its own, but not another named one, and is kept', async () => {
+    const other = await create({ start: at('11:00'), end: at('11:30') });
+    const now = clock.now().getTime();
+    clock.advance(12 * HOUR);
+    const ahead = await create({ start: at('15:00', '20'), end: at('15:30', '20') });
+    clock.setWallClock(new Date(now + HOUR).toISOString());
+    const causes = 'either the clock is wrong now, or it was wrong when the change was made';
+    await refuses(undo(), 'internal_error', causes);
+    await refuses(undo(ahead.actionId), 'internal_error', causes);
+    expect(await undo(other.actionId)).toMatchObject({ status: 'ok' });
+    expect(records().map((r) => r.actionId)).toContain(ahead.actionId);
+  });
+});
+
+describe('what the review found untested', () => {
+  test('an unexpected error during a change leaves it unknown', async () => {
+    await create({ start: at('11:00'), end: at('11:30') });
+    calendar.insertEvent = () => Promise.reject(new Error(SECRET));
+    expect(await create()).toMatchObject({ reason: 'unknown_result' });
+    expect(records().map((r) => r.state)).toEqual(['done', 'unknown']);
+    await refuses(undo(), 'cannot_restore', 'does not know whether');
+  });
+
+  test('an unexpected error during an undo keeps the claim', async () => {
+    await create();
+    calendar.deleteEvent = () => Promise.reject(new Error(SECRET));
+    expect(await undo()).toMatchObject({ reason: 'unknown_result' });
+    expect(records()[0]!.state).toBe('undoing');
+    await refuses(undo(), 'already_undone', 'has not learned its result');
+  });
+
+  test("guests in the calendar's reply to the change count as others", async () => {
+    const insert = calendar.insertEvent.bind(calendar);
+    calendar.insertEvent = async (event, options) => ({
+      ...(await insert(event, options)),
+      attendees: [{ email: 'owner@example.com' }],
+    });
+    const made = await create();
+    // The same address, so the event counts as unchanged, and now it is solo.
+    calendar.externalEdit(idOf(made), {
+      attendees: [{ email: 'owner@example.com', self: true }],
+    });
+    expect(await undo()).toMatchObject({ status: 'pending_approval' });
+  });
+
+  test('a restored event marks guests who are not in the list, and leaves the user out', async () => {
+    seed('meeting', {
+      attendees: [
+        { email: 'owner@example.com', self: true },
+        { email: 'sam@example.com' },
+        { email: 'stranger@example.net' },
+      ],
+    });
+    await done(cancel('meeting'));
+    await undo();
+    expect(question()).toContain('Guest: «stranger@example.net» (not in your list)\n');
+    expect(question()).toContain('Guest: «sam@example.com»\n');
+    expect(question()).not.toContain('owner@example.com');
+    await yes();
+    expect(live()[0]!.attendees!.map((guest) => guest.email)).toEqual([
+      'sam@example.com',
+      'stranger@example.net',
+    ]);
   });
 });
