@@ -21,12 +21,12 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
 | T9b | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T10 and T15 |
-| T10 | doing | backend-dev | 2 | User chose A: limit the cost of each message. Third build sent |
+| T10 | review | reviewer | 2 | Cost of each message limited, scope clean. Lead's run: 1693 pass, 1 skipped (root). Third review |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
 | T13 | todo | backend-dev | 0 | |
-| T14 | doing | backend-dev | 0 | T14a: reviewer PASS. T14c (send exactly once) sent; T14b waits for T10 |
+| T14 | doing | backend-dev | 0 | T14a and T14c: reviewer PASS. T14b (wiring) waits for T10 |
 | T15 | todo | backend-dev | 0 | |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
@@ -138,3 +138,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T14a built. From Google's public API description (revision 20261216): list parameters, event ID format, visibility, event types and omitted guests confirmed. Still unconfirmed: `If-Match`, status codes, rate limit reasons, the token address, zero-length events. A cancelled event whose visibility is not known comes back as private, and the user is told.
 - 2026-12-26: User on T10: "do A". Not included: permission to keep fixing without asking, so another failed review of T10 goes back to the user.
 - 2026-12-26: T14a passed review. T14c fixes its minor findings before any wiring, above all a hidden resend in Node's `fetch` after a 421. The user asked which integrations are planned; answered from BRIEF.md (Google Calendar and Telegram now, Vapi and Stripe Link in later phases) and asked for further wishes.
+- 2026-12-26: T14c passed review: at most one request per call for 41 replies and faults, and nothing sent to a server with an untrusted certificate.
