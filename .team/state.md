@@ -15,7 +15,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4 | done | backend-dev | 0 | Reviewer PASS, findings moved to T4b |
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
-| T6 | rework | backend-dev | 2 | User chose option A on 2026-12-26. Third attempt sent |
+| T6 | blocked | user | 3 | Third review FAIL on one low-likelihood case of R5.7 (below). Everything else passes. Waiting for the user |
 | T7 | todo | backend-dev | 0 | |
 | T8 | todo | backend-dev | 0 | |
 | T9 | todo | backend-dev | 0 | |
@@ -25,7 +25,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T13 | todo | backend-dev | 0 | |
 | T14 | todo | backend-dev | 0 | |
 | T15 | todo | backend-dev | 0 | |
-| D1 | blocked | user | 0 | Three concepts ready. Waiting for the user to pick one. Reviewer checks the final choice |
+| D1 | doing | frontend-dev | 0 | User chose concept 2, The Lookout. Small version being redrawn and the set finalised |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
@@ -54,6 +54,9 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
+- **T6, third review.** The order of "stop" and "start" is lost at a restart. An old "start" that arrives late after a "stop" from the assistant chat and a restart can start Inky, if the gate's clock runs behind the chat's.
+  - Option A (lead recommends): while Inky is stopped, the first "start" after a restart is always answered with "send it again", and only a later one counts. Also retry a failed `id` read briefly and word that message correctly (minor finding 2).
+  - Option B: accept it as a known limit.
 - Q2: may Inky undo a cancelled solo event by recreating it? Not covered by the approval, so it stays refused.
 
 ## D1: logo and visual style
@@ -105,3 +108,7 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T6 failed its second review, so work on it stopped and the user was asked. T7 to T13 and T15 depend on T6, and T14 depends on T9, so nothing else can start. The unfinished T6 code was committed as work in progress only so that it is not lost with this temporary environment. It has not passed review.
 - 2026-12-26: User chose option A for T6, asked for a logo and design by agents now, and wants a web UI later. Q2 was not answered, so undo of a solo cancel stays refused.
 - 2026-12-26: D1 delivered three concepts; the designer recommends 1, The Gate. Known: concept 2's small version resembles a ghost, a risk given Pac-Man's Inky. No trademark search was done. Committed as concepts so the user can view them.
+- 2026-12-26: Lead chose an `id` file to recognise the state folder. It implements option A ("Inky won't start if its state folder is missing") for an empty mount point too, and needs no folder held open. Accepted limit: after a "stop" from the assistant chat, two old "start" messages delivered late, one after the other, could still start Inky.
+- 2026-12-26: User chose logo concept 2, The Lookout. Its small version must stop looking like a ghost, given Pac-Man's Inky.
+- 2026-12-26: Accepted limits for T6: swapping in a copy of the state folder, or another Inky's, between a "stop" and a restart can bring back a running state. It needs the owner to keep two state folders. Goes into the setup steps.
+- 2026-12-26: T6 failed its third review. The earlier findings are fixed and confirmed. No fourth attempt without the user's answer. The code was saved again as work in progress.
