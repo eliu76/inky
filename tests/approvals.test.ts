@@ -4,17 +4,21 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeClock } from '../fakes/clock.ts';
 import { MAX_OPEN_APPROVALS, type Proposal } from '../src/gate/approvals.ts';
-import { ApprovalError, Gate, type Approved, type AskRequest } from '../src/gate/gate.ts';
+import { Gate, type Approved, type AskRequest, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogDecision, type LogEntry } from '../src/gate/log.ts';
 import type { GateResponse } from '../src/types.ts';
 
-// Lets a test choose the next codes drawn.
+// Lets a test choose the next codes drawn, and see the range asked for.
 const draws = vi.hoisted(() => [] as number[]);
+const ranges = vi.hoisted(() => [] as unknown[][]);
 vi.mock('node:crypto', async (importOriginal) => {
   const crypto = await importOriginal<typeof import('node:crypto')>();
   return {
     ...crypto,
-    randomInt: (max: number) => draws.shift() ?? crypto.randomInt(max),
+    randomInt: (max: number, ...rest: []) => {
+      ranges.push([max, ...rest]);
+      return draws.shift() ?? crypto.randomInt(max, ...rest);
+    },
   };
 });
 
@@ -27,16 +31,27 @@ let failing: Set<LogDecision>;
 let log: { write(entry: LogEntry): void };
 /** What the stand-in for the calendar was told to change. */
 let changes: Approved['proposal'][];
-let execute: (approved: Approved) => Promise<GateResponse>;
+let execute: (approved: Approved) => Promise<Prepared>;
 let gate: Gate;
 
 const ok = (actionId: string): GateResponse => ({ status: 'ok', actionId, result: {} });
 
-async function write({ actionId, proposal, check }: Approved): Promise<GateResponse> {
+const sendWith = (send: () => Promise<GateResponse>): Prepared => ({ kind: 'send', send });
+
+/** Reads, then hands the gate the one write. */
+async function write({ actionId, proposal }: Approved): Promise<Prepared> {
   await Promise.resolve();
-  check();
-  changes.push(proposal);
-  return ok(actionId);
+  return sendWith(async () => {
+    changes.push(proposal);
+    return ok(actionId);
+  });
+}
+
+/** A promise the test resolves itself. */
+function held<T = void>() {
+  let release!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => (release = resolve));
+  return { promise, release };
 }
 
 const newGate = () => new Gate({ clock, log, execute: (approved) => execute(approved) });
@@ -55,6 +70,7 @@ beforeEach(() => {
   changes = [];
   execute = write;
   draws.length = 0;
+  ranges.length = 0;
   gate = newGate();
 });
 
@@ -196,6 +212,17 @@ describe('exact binding (R3.3)', () => {
     expect(gate.openApprovals()).toEqual([]);
   });
 
+  const guest = { email: 'sam@example.com', flagged: false };
+  test.each([
+    ['a hole', Object.assign(new Array(2), { 1: guest })],
+    ['only holes', new Array(1)],
+    ['an extra property', Object.assign([guest], { bcc: 'eve@example.com' })],
+    ['a hole made up by an extra property', Object.assign(new Array(1), { bcc: 'eve' })],
+  ])('a guest list with %s is refused', (_, guests) => {
+    expect(() => gate.ask(request({ proposal: proposal({ guests }) }))).toThrow(TypeError);
+    expect(gate.openApprovals()).toEqual([]);
+  });
+
   test('a yes for one event never touches another', async () => {
     const first = ask();
     ask({ proposal: proposal({ eventId: 'otherevent' }) });
@@ -262,17 +289,17 @@ describe('15 minutes (R3.5)', () => {
       reason: 'approval_ended',
     });
     expect(changes).toEqual([]);
-    expect(decisions().at(-1)).toBe('expired:expired');
+    expect(decisions()).toEqual(['ask:create_event.others', 'approved:user', 'expired:expired']);
   });
 
   test('a tick while a started action is slow does not report it as expired', async () => {
-    execute = async (approved) => {
-      approved.check();
-      changes.push(approved.proposal);
-      clock.advance(MINUTES_15);
-      gate.tick();
-      return ok(approved.actionId);
-    };
+    execute = async (approved) =>
+      sendWith(async () => {
+        changes.push(approved.proposal);
+        clock.advance(MINUTES_15);
+        gate.tick();
+        return ok(approved.actionId);
+      });
     expect(await gate.answer(ask().code, 'yes')).toMatchObject({ outcome: 'ran' });
     expect(decisions()).toEqual(['ask:create_event.others', 'approved:user', 'result:ok']);
   });
@@ -305,6 +332,18 @@ describe('clock going back (R3.6)', () => {
     };
     expect(await gate.answer(ask().code, 'yes')).toMatchObject({ outcome: 'not_run' });
     expect(changes).toEqual([]);
+    expect(decisions().slice(2)).toEqual(['expired:clock_rollback']);
+  });
+
+  test('the monotonic clock alone going back makes it invalid', async () => {
+    let back = 0;
+    const mine = { now: () => clock.now(), monotonicMs: () => clock.monotonicMs() - back };
+    gate = new Gate({ clock: mine, log, execute: (approved) => execute(approved) });
+    const { code } = ask();
+    back = 1;
+    expect(await gate.answer(code, 'yes')).toEqual({ outcome: 'not_open' });
+    expect(changes).toEqual([]);
+    expect(decisions()).toContain('expired:clock_rollback');
   });
 });
 
@@ -317,58 +356,134 @@ describe('single use (R3.7, R3.8)', () => {
   });
 
   test('two yes at the same moment make exactly one change', async () => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
+    const ready = held();
     execute = async (approved) => {
-      await held;
+      await ready.promise;
       return write(approved);
     };
     const { code } = ask();
     const both = Promise.all([gate.answer(code, 'yes'), gate.answer(code, 'yes')]);
-    release();
+    ready.release();
     expect((await both).map((result) => result.outcome)).toEqual(['ran', 'not_open']);
     expect(changes).toHaveLength(1);
   });
 
-  test('a check kept after the action no longer passes', async () => {
-    let kept = () => {};
-    execute = async (approved) => {
-      kept = approved.check;
-      return write(approved);
-    };
-    await gate.answer(ask().code, 'yes');
-    expect(kept).toThrow(ApprovalError);
+  test('send is called exactly once, also when it answers with a failure', async () => {
+    const send = vi.fn(async (): Promise<GateResponse> => unreachable);
+    execute = async () => sendWith(send);
+    const { code } = ask();
+    await gate.answer(code, 'yes');
+    await gate.answer(code, 'yes');
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
-  test.each([
-    [
-      'throws',
-      async (): Promise<GateResponse> => {
-        throw new Error('secret detail');
-      },
-      'internal_error',
-    ],
-    [
-      'reports a failure',
-      async (): Promise<GateResponse> => ({
-        status: 'failed',
-        actionId: 'x',
-        reason: 'unreachable',
-        message: 'The calendar is unreachable.',
-      }),
-      'unreachable',
-    ],
-  ])('an action that %s uses up its approval', async (_, failure, reason) => {
-    execute = failure;
+  const unreachable: GateResponse = {
+    status: 'failed',
+    actionId: 'x',
+    reason: 'unreachable',
+    message: 'The calendar is unreachable.',
+  };
+  const secret = () => {
+    throw new Error('secret detail');
+  };
+  const fine = { status: 'ok', actionId: 'x', result: {} };
+  const refused = { status: 'refused', actionId: 'x', reason: 'policy', message: 'No.' };
+  const asked = { status: 'pending_approval', actionId: 'x', expiresAt: START, message: 'Again?' };
+
+  /** Every one is a failure that uses up its approval, with one result entry. */
+  async function failsAs(outcome: 'ran' | 'not_sent', reason: string) {
     const { code } = ask();
-    expect(await gate.answer(code, 'yes')).toMatchObject({
-      outcome: 'ran',
-      response: { status: 'failed', reason },
-    });
+    const result = await gate.answer(code, 'yes');
+    expect(result).toMatchObject({ outcome, response: { status: 'failed', reason }, logged: true });
+    expect(entries().at(-1)).toMatchObject({ decision: 'result', result: reason });
     execute = write;
     expect(await gate.answer(code, 'yes')).toEqual({ outcome: 'not_open' });
     expect(changes).toEqual([]);
-    expect(logText()).not.toContain('secret detail');
+    expect(JSON.stringify(result) + logText()).not.toContain('secret detail');
+    return result;
+  }
+
+  test.each<[string, () => unknown]>([
+    ['throws', secret],
+    ['returns nothing', () => undefined],
+    ['returns null', () => null],
+    ['returns a response', () => fine],
+    ['returns an unknown kind', () => ({ kind: 'write' })],
+    ['returns a send that is no function', () => ({ kind: 'send', send: 'secret detail' })],
+    ['stops with no response', () => ({ kind: 'stop' })],
+    ['stops but says ok', () => ({ kind: 'stop', response: fine })],
+    [
+      'stops with a raw reason',
+      () => ({ kind: 'stop', response: { ...refused, reason: 'secret detail' } }),
+    ],
+    [
+      'stops with an extra field',
+      () => ({ kind: 'stop', response: { ...refused, error: 'secret detail' } }),
+    ],
+  ])('an executor that %s fails with nothing sent', async (_, returns) => {
+    execute = async () => returns() as Prepared;
+    const result = await failsAs('not_sent', 'internal_error');
+    expect(result).toMatchObject({
+      response: { message: 'The action failed and nothing was sent. Its approval is used up.' },
+    });
+  });
+
+  test.each<[string, () => unknown]>([
+    ['throws', secret],
+    ['rejects', () => Promise.reject(new Error('secret detail'))],
+    ['returns nothing', () => undefined],
+    ['returns a malformed response', () => ({ status: 'ok' })],
+    ['returns a raw reason', () => ({ ...unreachable, reason: 'secret detail' })],
+    ['says refused', () => refused],
+    ['says it needs input', () => ({ status: 'needs_input', actionId: 'x', message: 'Who?' })],
+    ['asks again', () => asked],
+  ])('a send that %s gives an unknown result', async (_, returns) => {
+    execute = async () => sendWith((() => returns()) as () => Promise<GateResponse>);
+    const result = await failsAs('ran', 'unknown_result');
+    expect(result).toMatchObject({
+      response: {
+        message:
+          'The action was sent but its result is unknown. Check your calendar. Its approval is used up.',
+      },
+    });
+    expect(JSON.stringify(result)).not.toMatch(/nothing|not run|did not/i);
+  });
+
+  test('a failure that send reports is passed on', async () => {
+    execute = async () => sendWith(async () => unreachable);
+    await failsAs('ran', 'unreachable');
+  });
+
+  test.each([
+    ['refused', refused],
+    ['asking again', asked],
+    ['a failure', unreachable],
+  ])('an executor that stops, %s, sends nothing', async (_, response) => {
+    execute = async () => ({ kind: 'stop', response: response as GateResponse });
+    const { code } = ask();
+    expect(await gate.answer(code, 'yes')).toEqual({
+      outcome: 'not_sent',
+      actionId: expect.any(String),
+      response,
+      logged: true,
+    });
+    expect(entries().at(-1)).toMatchObject({ decision: 'result', rule: response.status });
+    expect(await gate.answer(code, 'yes')).toEqual({ outcome: 'not_open' });
+  });
+
+  test('the executor is given nothing that could skip or repeat the check', async () => {
+    let given: Approved | undefined;
+    execute = async (approved) => {
+      given = approved;
+      return write(approved);
+    };
+    await gate.answer(ask().code, 'yes');
+    expect(Object.keys(given!).sort()).toEqual([
+      'actionId',
+      'conversation',
+      'proposal',
+      'shownOverlapIds',
+    ]);
   });
 });
 
@@ -399,7 +514,7 @@ describe('invalidate', () => {
 
   test('all of them, including one claimed but not yet written', async () => {
     execute = async (approved) => {
-      gate.invalidateAll('stopped');
+      expect(gate.invalidateAll('stopped')).toEqual([]);
       return write(approved);
     };
     const running = ask();
@@ -408,6 +523,64 @@ describe('invalidate', () => {
     expect(await gate.answer(open.code, 'yes')).toEqual({ outcome: 'not_open' });
     expect(changes).toEqual([]);
     expect(decisions().filter((line) => line === 'refuse:stopped')).toHaveLength(2);
+  });
+
+  test.each([
+    ['expired:expired', () => (clock.advance(MINUTES_15), gate.tick())],
+    ['refuse:stopped', () => gate.invalidateAll('stopped')],
+  ])('%s is logged at once, even if the executor never finishes', async (line, end) => {
+    execute = () => new Promise(() => {});
+    void gate.answer(ask().code, 'yes');
+    end();
+    gate.tick();
+    gate.invalidateAll('stopped');
+    expect(decisions()).toEqual(['ask:create_event.others', 'approved:user', line]);
+  });
+
+  test('an ending that was logged is not logged again when the executor finishes', async () => {
+    const ready = held();
+    execute = async (approved) => {
+      await ready.promise;
+      return write(approved);
+    };
+    const answer = gate.answer(ask().code, 'yes');
+    gate.invalidateAll('stopped');
+    ready.release();
+    expect(await answer).toMatchObject({ outcome: 'not_run', reason: 'approval_ended' });
+    expect(decisions().slice(2)).toEqual(['refuse:stopped']);
+    expect(changes).toEqual([]);
+  });
+
+  test('what was sent is reported until it finishes, not logged as refused', async () => {
+    const reply = held<GateResponse>();
+    const sending = held();
+    execute = async () => sendWith(() => (sending.release(), reply.promise));
+    const approval = ask();
+    const answer = gate.answer(approval.code, 'yes');
+    await sending.promise;
+    expect(gate.invalidateAll('stopped')).toEqual([approval]);
+    expect(gate.invalidate(approval.actionId, 'chat_unavailable')).toEqual([approval]);
+    clock.advance(MINUTES_15);
+    gate.tick();
+    expect(decisions()).toEqual(['ask:create_event.others', 'approved:user']);
+    reply.release(ok(approval.actionId));
+    expect(await answer).toMatchObject({ outcome: 'ran', response: { status: 'ok' } });
+    expect(decisions().slice(2)).toEqual(['result:ok']);
+    expect(gate.invalidateAll('stopped')).toEqual([]);
+    // For one action the caller must still learn that it happened.
+    expect(gate.invalidate(approval.actionId, 'chat_unavailable')).toEqual([approval]);
+  });
+
+  test('a send that stops everything is itself reported as sent', async () => {
+    let reported: unknown;
+    execute = async (approved) =>
+      sendWith(async () => {
+        reported = gate.invalidateAll('stopped');
+        return ok(approved.actionId);
+      });
+    const approval = ask();
+    await gate.answer(approval.code, 'yes');
+    expect(reported).toEqual([approval]);
   });
 
   test('takes effect even if the log cannot be written', async () => {
@@ -420,6 +593,42 @@ describe('invalidate', () => {
 });
 
 describe('codes and the limit', () => {
+  test('a code is drawn from all million six-digit numbers', () => {
+    ask();
+    expect(ranges).toEqual([[1_000_000]]);
+    draws.push(999_999);
+    expect(ask().code).toBe('999999');
+  });
+
+  test('five questions can be open and a sixth cannot', () => {
+    for (let count = 0; count < 5; count++) ask();
+    expect(gate.ask(request())).toEqual({ ok: false, reason: 'too_many_open' });
+    expect(MAX_OPEN_APPROVALS).toBe(5);
+  });
+
+  test('no answer to a yes or no holds the code', async () => {
+    const results: unknown[] = [];
+    let code = 424_242;
+    const run = async (prepare: typeof execute, verdict: 'yes' | 'no' = 'yes') => {
+      execute = prepare;
+      draws.push(code++);
+      const approval = ask();
+      results.push(await gate.answer(approval.code, verdict));
+      results.push(await gate.answer(approval.code, verdict));
+    };
+    const fail = async (): Promise<never> => {
+      throw new Error('boom');
+    };
+    await run(write);
+    await run(write, 'no');
+    await run(fail);
+    await run(async () => sendWith(fail));
+    await run(async (approved) => (gate.invalidateAll('stopped'), write(approved)));
+    await run(async (approved) => (clock.advance(MINUTES_15), write(approved)));
+    expect(results).toHaveLength(12);
+    expect(JSON.stringify(results) + logText()).not.toMatch(/42424\d|boom/);
+  });
+
   test('a code is six digits and is never issued twice', async () => {
     draws.push(7, 7, 8, 7, 8, 9);
     const first = ask();

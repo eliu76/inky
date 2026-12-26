@@ -53,6 +53,7 @@ export type Refusal =
   | 'already_undone'
   | 'event_changed'
   | 'chat_unavailable'
+  | 'cannot_restore'
   | 'internal_error';
 
 export type Failure =

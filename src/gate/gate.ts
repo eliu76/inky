@@ -2,7 +2,8 @@
 // entries (R6). The action itself is injected.
 
 import { randomUUID } from 'node:crypto';
-import type { Clock, GateResponse } from '../types.ts';
+import { z } from 'zod';
+import type { Clock, Failure, GateResponse, Refusal } from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
 import type { ActionLog, LogEntry } from './log.ts';
 
@@ -11,16 +12,14 @@ export type Approved = Readonly<{
   conversation?: string;
   proposal: FrozenProposal;
   shownOverlapIds: readonly string[];
-  /**
-   * Call synchronously right before the write, with no `await` between. Throws `ApprovalError` if
-   * the approval no longer covers it. Let that error through.
-   */
-  check: () => void;
 }>;
 
-export type Executor = (approved: Approved) => Promise<GateResponse>;
+/** `send` makes exactly one write and answers `ok` or `failed`. `stop` says nothing was sent. */
+export type Prepared =
+  { kind: 'send'; send: () => Promise<GateResponse> } | { kind: 'stop'; response: GateResponse };
 
-export class ApprovalError extends Error {}
+/** May only read. The gate checks the approval and calls `send` itself. */
+export type Executor = (approved: Approved) => Promise<Prepared>;
 
 export type AskRequest = NewApproval & {
   /** The policy rule that said "ask". */
@@ -31,11 +30,74 @@ export type AskResult =
   { ok: true; approval: Approval } | { ok: false; reason: 'too_many_open' | 'log_unavailable' };
 
 export type AnswerResult =
-  /** `logged` is false if the action ran but its result could not be written. */
-  | { outcome: 'ran'; actionId: string; response: GateResponse; logged: boolean }
+  /**
+   * `ran`: `send` was called, so the calendar may have changed. `not_sent`: the executor stopped or
+   * failed before that. `logged` is false if the result could not be written.
+   */
+  | { outcome: 'ran' | 'not_sent'; actionId: string; response: GateResponse; logged: boolean }
   | { outcome: 'declined' | 'expired'; actionId: string }
   | { outcome: 'not_run'; actionId: string; reason: 'log_unavailable' | 'approval_ended' }
   | { outcome: 'not_open' };
+
+// What an executor or `send` returns is checked, so that nothing else reaches a response.
+const failures: Record<Failure, true> = {
+  unreachable: true,
+  auth_expired: true,
+  not_found: true,
+  conflict: true,
+  duplicate: true,
+  unknown_result: true,
+  not_connected: true,
+  internal_error: true,
+};
+const refusals: Record<Refusal, true> = {
+  unknown_action: true,
+  invalid_request: true,
+  policy: true,
+  policy_invalid: true,
+  stopped: true,
+  log_unavailable: true,
+  recurring: true,
+  all_day: true,
+  wrong_calendar: true,
+  unsupported_event: true,
+  nothing_to_undo: true,
+  already_undone: true,
+  event_changed: true,
+  chat_unavailable: true,
+  cannot_restore: true,
+  internal_error: true,
+};
+const keyOf = <K extends string>(keys: Record<K, true>) =>
+  z.custom<K>((value) => typeof value === 'string' && Object.hasOwn(keys, value));
+
+const base = { actionId: z.string() };
+const said = { ...base, message: z.string() };
+const ok = z.strictObject({
+  ...base,
+  status: z.literal('ok'),
+  result: z.record(z.string(), z.unknown()),
+  note: z.string().optional(),
+});
+const failed = z.strictObject({ ...said, status: z.literal('failed'), reason: keyOf(failures) });
+/** After `send`, no answer may say that the action did not run. */
+const sentResponse = z.discriminatedUnion('status', [ok, failed]);
+/** Before it, none may say that it did. */
+const unsentResponse = z.discriminatedUnion('status', [
+  failed,
+  z.strictObject({ ...said, status: z.literal('refused'), reason: keyOf(refusals) }),
+  z.strictObject({ ...said, status: z.literal('needs_input') }),
+  z.strictObject({ ...said, status: z.literal('pending_approval'), expiresAt: z.string() }),
+]);
+const prepared = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('send'),
+    send: z.custom<() => Promise<GateResponse>>((value) => typeof value === 'function'),
+  }),
+  z.strictObject({ kind: z.literal('stop'), response: unsentResponse }),
+]);
+
+type Done = { outcome: 'ran' | 'not_sent'; response: GateResponse };
 
 export class Gate {
   #approvals: Approvals;
@@ -99,30 +161,34 @@ export class Gate {
       if (!this.#tryWrite(entryFor(approval, 'approved', 'user'))) {
         return { outcome: 'not_run', actionId, reason: 'log_unavailable' };
       }
-      const response = await this.#run(approval);
-      if (response === null) return { outcome: 'not_run', actionId, reason: 'approval_ended' };
+      const done = await this.#run(approval);
+      if (done === null) return { outcome: 'not_run', actionId, reason: 'approval_ended' };
+      const { outcome, response } = done;
       const result = 'reason' in response ? response.reason : response.status;
       const logged = this.#tryWrite({ ...entryFor(approval, 'result', response.status), result });
-      return { outcome: 'ran', actionId, response, logged };
+      return { outcome, actionId, response, logged };
     } finally {
       this.#approvals.finish(code);
     }
   }
 
-  /** Ends the approval of one action, for example when its question was not delivered. */
-  invalidate(actionId: string, reason: string): void {
-    this.#logEnded(this.#approvals.invalidate(actionId), reason);
+  /**
+   * Ends the approval of one action, for example when its question was not delivered. Returns it
+   * if it was already sent, finished or not: the caller must then not say that nothing happened.
+   */
+  invalidate(actionId: string, reason: string): Approval[] {
+    return this.#end(reason, actionId);
   }
 
-  invalidateAll(reason: string): void {
-    this.#logEnded(this.#approvals.invalidate(), reason);
+  /** Returns the actions already sent and not yet finished, which the caller must name (R5.5). */
+  invalidateAll(reason: string): Approval[] {
+    return this.#end(reason);
   }
 
   /** Expires what is due and logs it. */
   tick(): void {
-    for (const { approval, why, wasOpen } of this.#approvals.sweep()) {
-      // A claimed one is logged by its `check`, since its action may already have started.
-      if (wasOpen) this.#tryWrite(entryFor(approval, 'expired', why));
+    for (const { approval, why } of this.#approvals.sweep()) {
+      this.#tryWrite(entryFor(approval, 'expired', why));
     }
   }
 
@@ -131,35 +197,45 @@ export class Gate {
     return this.#approvals.open();
   }
 
-  /** Null if `check` stopped the action. A failure still uses the approval up (R3.8). */
-  async #run(approval: Approval): Promise<GateResponse | null> {
+  /**
+   * Null if the approval ended before `send`, which whatever ended it has logged. A failure still
+   * uses the approval up (R3.8).
+   */
+  async #run(approval: Approval): Promise<Done | null> {
     const { actionId, conversation, proposal, shownOverlapIds, code } = approval;
-    const check = () => {
-      this.tick();
-      if (this.#approvals.mayStart(code)) return;
-      this.#tryWrite(
-        this.#approvals.find(code)?.state === 'expired'
-          ? entryFor(approval, 'expired', 'expired')
-          : entryFor(approval, 'refuse', 'approval_ended'),
-      );
-      throw new ApprovalError('the approval no longer covers this action');
-    };
+    // Errors are not repeated: they may hold calendar text or credentials.
+    const failure = (reason: Failure, message: string): GateResponse => ({
+      status: 'failed',
+      actionId,
+      reason,
+      message: `${message} Its approval is used up.`,
+    });
+    let send: () => Promise<GateResponse>;
     try {
-      return await this.#execute({ actionId, conversation, proposal, shownOverlapIds, check });
-    } catch (error) {
-      if (error instanceof ApprovalError) return null;
-      // The error is not repeated: it may hold calendar text or credentials.
-      return {
-        status: 'failed',
-        actionId,
-        reason: 'internal_error',
-        message: 'The action failed. Its approval is used up.',
-      };
+      const next = prepared.parse(
+        await this.#execute({ actionId, conversation, proposal, shownOverlapIds }),
+      );
+      if (next.kind === 'stop') return { outcome: 'not_sent', response: next.response };
+      send = next.send;
+      // The last check. No `await` from here to the call of `send` (R3.5, R3.7).
+      this.tick();
+      if (!this.#approvals.markSent(code)) return null;
+    } catch {
+      const response = failure('internal_error', 'The action failed and nothing was sent.');
+      return { outcome: 'not_sent', response };
+    }
+    try {
+      return { outcome: 'ran', response: sentResponse.parse(await send()) };
+    } catch {
+      const message = 'The action was sent but its result is unknown. Check your calendar.';
+      return { outcome: 'ran', response: failure('unknown_result', message) };
     }
   }
 
-  #logEnded(approvals: Approval[], reason: string): void {
-    for (const approval of approvals) this.#tryWrite(entryFor(approval, 'refuse', reason));
+  #end(reason: string, actionId?: string): Approval[] {
+    const { ended, sent } = this.#approvals.invalidate(actionId);
+    for (const approval of ended) this.#tryWrite(entryFor(approval, 'refuse', reason));
+    return sent;
   }
 
   /** False if the entry is not on disk. Whatever would run on it must then not run (R6.3). */

@@ -70,10 +70,10 @@ export type NewApproval = {
   shownOverlapIds?: readonly string[];
 };
 
-export type Lapse = { approval: Approval; why: 'expired' | 'clock_rollback'; wasOpen: boolean };
+export type Lapse = { approval: Approval; why: 'expired' | 'clock_rollback' };
 
-/** `running` is true from the claim until the action has finished. */
-type Entry = { approval: Approval; state: ApprovalState; running: boolean };
+/** `running` is true from the claim until the action has finished; `sent` once it was sent. */
+type Entry = { approval: Approval; state: ApprovalState; running: boolean; sent: boolean };
 
 /** JSON with sorted keys. Throws on anything JSON would change or freezing would not protect. */
 function canonical(value: unknown): string {
@@ -81,7 +81,13 @@ function canonical(value: unknown): string {
     return JSON.stringify(value);
   }
   if (typeof value === 'number' && Number.isFinite(value)) return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (Array.isArray(value)) {
+    // `map` skips holes and extra properties, so two different arrays could get one digest.
+    const keys = Object.keys(value);
+    if (keys.length === value.length && keys.every((key, index) => key === String(index))) {
+      return `[${value.map(canonical).join(',')}]`;
+    }
+  }
   if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
     const fields = Object.keys(value)
       .sort()
@@ -128,7 +134,7 @@ export class Approvals {
   }
 
   add(approval: Approval): void {
-    this.#entries.set(approval.code, { approval, state: 'open', running: false });
+    this.#entries.set(approval.code, { approval, state: 'open', running: false, sent: false });
   }
 
   find(code: string): Readonly<{ approval: Approval; state: ApprovalState }> | undefined {
@@ -157,11 +163,7 @@ export class Approvals {
       // Stated as what is valid, so that an unreadable clock (NaN) is not.
       if (age >= 0 && age < APPROVAL_TTL_MS && monoAge >= 0 && monoAge < APPROVAL_TTL_MS) continue;
       const why = age >= APPROVAL_TTL_MS || monoAge >= APPROVAL_TTL_MS;
-      lapses.push({
-        approval,
-        why: why ? 'expired' : 'clock_rollback',
-        wasOpen: entry.state === 'open',
-      });
+      lapses.push({ approval, why: why ? 'expired' : 'clock_rollback' });
       entry.state = why ? 'expired' : 'invalid';
     }
     return lapses;
@@ -183,10 +185,15 @@ export class Approvals {
     return true;
   }
 
-  /** Whether a claimed approval still allows its action to start. Call `sweep` first. */
-  mayStart(code: string): boolean {
+  /**
+   * True once, if a claimed approval still allows sending; it then counts as sent. Call `sweep`
+   * first, and send at once.
+   */
+  markSent(code: string): boolean {
     const entry = this.#entries.get(code);
-    return entry?.state === 'used' && entry.running;
+    if (!entry || entry.state !== 'used' || !isLive(entry)) return false;
+    entry.sent = true;
+    return true;
   }
 
   finish(code: string): void {
@@ -194,16 +201,24 @@ export class Approvals {
     if (entry) entry.running = false;
   }
 
-  /** Ends the open and running approvals of one action, or all of them, and returns them. */
-  invalidate(actionId?: string): Approval[] {
+  /**
+   * Ends the live approvals of one action, or all of them, and returns them as `ended`. What was
+   * sent cannot be ended and is returned as `sent`: for one action even if it has finished, for
+   * all only while it has not.
+   */
+  invalidate(actionId?: string): { ended: Approval[]; sent: Approval[] } {
     const ended: Approval[] = [];
+    const sent: Approval[] = [];
     for (const entry of this.#entries.values()) {
-      if (!isLive(entry)) continue;
       if (actionId !== undefined && entry.approval.actionId !== actionId) continue;
-      entry.state = 'invalid';
-      ended.push(entry.approval);
+      if (isLive(entry)) {
+        entry.state = 'invalid';
+        ended.push(entry.approval);
+      } else if (entry.sent && (actionId !== undefined || entry.running)) {
+        sent.push(entry.approval);
+      }
     }
-    return ended;
+    return { ended, sent };
   }
 
   /** Six digits. Fails rather than loops if unused codes become hard to find. */
@@ -217,5 +232,5 @@ export class Approvals {
 }
 
 function isLive(entry: Entry): boolean {
-  return entry.state === 'open' || (entry.state === 'used' && entry.running);
+  return entry.state === 'open' || (entry.state === 'used' && entry.running && !entry.sent);
 }
