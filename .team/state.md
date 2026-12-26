@@ -15,7 +15,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4 | done | backend-dev | 0 | Reviewer PASS, findings moved to T4b |
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
-| T6 | blocked | user | 3 | Third review FAIL on one low-likelihood case of R5.7 (below). Everything else passes. Waiting for the user |
+| T6 | rework | backend-dev | 3 | User chose option A for the restart case. Sent |
+| Personality (R13, proposed T16) | blocked | user | 0 | Drafted by `pm`, only additions to `spec.md`. Waiting for approval and for Q3 and Q4 |
 | T7 | todo | backend-dev | 0 | |
 | T8 | todo | backend-dev | 0 | |
 | T9 | todo | backend-dev | 0 | |
@@ -54,9 +55,7 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- **T6, third review.** The order of "stop" and "start" is lost at a restart. An old "start" that arrives late after a "stop" from the assistant chat and a restart can start Inky, if the gate's clock runs behind the chat's.
-  - Option A (lead recommends): while Inky is stopped, the first "start" after a restart is always answered with "send it again", and only a later one counts. Also retry a failed `id` read briefly and word that message correctly (minor finding 2).
-  - Option B: accept it as a known limit.
+- R13 (friendly and proactive): approve Part A as new task T16? Q3: may Inky change solo events unasked (recommended: no)? Q4: may unasked messages wait until after Phase 1 (recommended: yes)?
 - Q2: may Inky undo a cancelled solo event by recreating it? Not covered by the approval, so it stays refused.
 
 ## D1: logo and visual style
@@ -115,3 +114,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: Accepted limits for T6: swapping in a copy of the state folder, or another Inky's, between a "stop" and a restart can bring back a running state. It needs the owner to keep two state folders. Goes into the setup steps.
 - 2026-12-26: T6 failed its third review. The earlier findings are fixed and confirmed. No fourth attempt without the user's answer. The code was saved again as work in progress.
 - 2026-12-26: D1 passed review. Concepts 1 and 3 are kept in `design/concepts/`.
+- 2026-12-26: User chose option A for the third T6 finding. They did not answer whether the lead may accept further very unlikely cases, so another failed T6 review goes back to them.
+- 2026-12-26: User wants the assistant to be friendly and proactive. `pm` drafts requirements for approval.
