@@ -11,7 +11,7 @@ import {
 } from '../src/calendar/types.ts';
 import { formatRfc3339, parseRfc3339, startOfDay } from '../src/time.ts';
 
-export type Method = keyof CalendarConnection;
+export type Method = Exclude<keyof CalendarConnection, 'calendarId'>;
 type WriteMethod = 'insertEvent' | 'patchEventTime' | 'deleteEvent';
 
 export type FakeRequest = {
@@ -58,6 +58,7 @@ export class FakeCalendar implements CalendarConnection {
   /** Access has expired: requests fail and nothing changes. */
   authExpired = false;
   pageSize: number;
+  readonly calendarId: string;
   readonly userEmail: string;
   readonly timeZone: string;
 
@@ -70,12 +71,14 @@ export class FakeCalendar implements CalendarConnection {
     options: {
       beforeRequest?: () => void;
       pageSize?: number;
+      calendarId?: string;
       userEmail?: string;
       timeZone?: string;
     } = {},
   ) {
     this.beforeRequest = options.beforeRequest ?? (() => {});
     this.pageSize = options.pageSize ?? 250;
+    this.calendarId = options.calendarId ?? 'primary';
     this.userEmail = options.userEmail ?? 'owner@example.com';
     this.timeZone = options.timeZone ?? 'America/Los_Angeles';
   }

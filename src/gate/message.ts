@@ -22,13 +22,29 @@ export type StoredEvent = {
   organizer?: string;
 };
 
-export type Overlap = { title: string; start: string; end: string };
+/** The times are missing if the calendar's could not be read. */
+export type Overlap = { title: string; start?: string; end?: string };
 
 /**
  * `event` is required for a move, a cancel and an undo of a create or move. Every time is
  * RFC 3339 with an offset, also for an all-day event that overlaps.
  */
-export type QuestionContext = { overlaps: readonly Overlap[]; event?: StoredEvent };
+export type QuestionContext = {
+  overlaps: readonly Overlap[];
+  event?: StoredEvent;
+  /** Set when the user is asked a second time, and why (R3.4). */
+  again?: 'changed' | 'busy';
+};
+
+/** More than this are counted, not listed. */
+const MAX_OVERLAPS = 5;
+/** Of an outside title where several are listed. */
+const MAX_SHORT = 100;
+
+const ASKED_AGAIN = {
+  changed: 'the event was changed after you were asked',
+  busy: 'another event now takes that time',
+};
 
 const actions: Record<FrozenProposal['action'], string> = {
   create_event: 'Create an event',
@@ -72,16 +88,41 @@ export function shown(value: string): string {
 
 const optional = (value: string) => (value === '' ? 'none' : shown(value));
 
+/** As `shown`, cut so that it takes at most `max` characters, and said to be cut. */
+export function shortened(value: string, max: number = MAX_SHORT): string {
+  if (value.length <= max && shown(value).length <= max) return shown(value);
+  const characters = [...value.slice(0, 2 * max)];
+  while (shown(characters.join('')).length > max) characters.pop();
+  return `${shown(characters.join(''))} (shortened)`;
+}
+
 /** Everything but printable ASCII is spelled out, so that a look-alike letter stands out. */
 const address = (value: string) => `«${value.replace(/[^\x21-\x7e]|[«»\\]/gu, escaped)}»`;
 
-function when(value: string, timeZone: string): string {
+export function when(value: string, timeZone: string): string {
   const instant = parseRfc3339(value);
   if (!instant) throw new Error('not a time');
   const local = formatRfc3339(instant, timeZone);
+  // A year past 9999 cannot be written: rather no time than a wrong one.
+  if (!parseRfc3339(local)) throw new Error('not a time');
   const date = local.slice(0, 10);
   const time = local.slice(11, 19).replace(/:00$/, '');
   return `${weekdays[weekdayOf(date)]} ${date} ${time} (UTC${local.slice(19)})`;
+}
+
+/** The time of an overlapping event. It never throws: others decide what these hold. */
+export function span(start: string | undefined, end: string | undefined, timeZone: string): string {
+  try {
+    if (start && end) return `${when(start, timeZone)} to ${when(end, timeZone)}`;
+  } catch {
+    // Said below.
+  }
+  return 'at an unreadable time';
+}
+
+/** For a question that did not fit. In gate words only. */
+export function tooLongNotice(action: FrozenProposal['action']): string {
+  return `Inky could not ask you about an action, because the question is too long for this chat. Action: ${actions[action]}. Nothing was changed. You can make this change in your calendar yourself.`;
 }
 
 function stored(context: QuestionContext): StoredEvent {
@@ -115,53 +156,93 @@ export function writeQuestion(
   const incomplete = !creates && stored(context).guestsIncomplete === true;
   const organizer = creates ? undefined : stored(context).organizer;
 
-  const lines = [
+  const before = [
     'Inky asks for your approval. Text between « and » is not from Inky.',
+    ...(context.again
+      ? [
+          `Your earlier approval was not used, because ${ASKED_AGAIN[context.again]}. Nothing was changed. This is a new question.`,
+        ]
+      : []),
     `Action: ${actions[proposal.action]}`,
     `Title: ${optional(event.title)}`,
     ...guests.map(
       (guest) => `Guest: ${address(guest.email)}${guest.flagged ? ' (not in your list)' : ''}`,
     ),
   ];
-  if (incomplete) lines.push('Guests: the full list is not available. There may be more.');
-  else if (guests.length === 0) lines.push('Guests: none');
-  lines.push(
+  if (incomplete) before.push('Guests: the full list is not available. There may be more.');
+  else if (guests.length === 0) before.push('Guests: none');
+  before.push(
     `Start: ${when(times.start, zone)}`,
     `End: ${when(times.end, zone)}`,
     `Time zone: ${zone}`,
   );
   if (moves) {
-    lines.push(
+    before.push(
       `Old start: ${when(proposal.oldStart, zone)}`,
       `Old end: ${when(proposal.oldEnd, zone)}`,
     );
   }
-  lines.push(
-    `Description: ${optional(event.description)}`,
-    `Location: ${optional(event.location)}`,
-    ...(context.overlaps.length === 0
-      ? ['Overlaps: none']
-      : context.overlaps.map(
-          (other) =>
-            `Overlap: ${when(other.start, zone)} to ${when(other.end, zone)}, ${optional(other.title)}`,
-        )),
-  );
+
+  const overlapLines = (listed: number) => {
+    if (context.overlaps.length === 0) return ['Overlaps: none'];
+    const lines = context.overlaps.slice(0, listed).map((other) => {
+      const time = span(other.start, other.end, zone);
+      const title = other.title === '' ? 'none' : shortened(other.title);
+      return `Overlap: ${time}, ${title}`;
+    });
+    const more = context.overlaps.length - lines.length;
+    if (more > 0) lines.push(`Overlaps: ${more} more, not listed`);
+    return lines;
+  };
+
+  const after: string[] = [];
   if (organizer !== undefined) {
-    lines.push(`Organizer (not you): ${organizer === '' ? 'unknown' : address(organizer)}`);
+    after.push(`Organizer (not you): ${organizer === '' ? 'unknown' : address(organizer)}`);
   }
   if (creates) {
-    lines.push(`Shown as: ${proposal.transparency === 'opaque' ? 'busy' : 'free'}`);
+    after.push(`Shown as: ${proposal.transparency === 'opaque' ? 'busy' : 'free'}`);
   }
-  lines.push(
+  after.push(
     `Calendar: ${shown(proposal.calendarId)}`,
     `Messages to guests: ${proposal.sendUpdates === 'all' ? 'sent' : 'not sent'}`,
   );
   if (proposal.action === 'undo_cancel') {
-    lines.push(
+    after.push(
       'This makes a new copy of the event. Guest responses, reminders and similar extras are not restored.',
     );
   }
-  if (proposal.action.startsWith('undo_')) lines.push('Guests may be notified again.');
-  lines.push(`Reply "yes ${code}" or "no ${code}" within 15 minutes.`);
-  return lines.join('\n');
+  if (proposal.action.startsWith('undo_')) after.push('Guests may be notified again.');
+  after.push(`Reply "yes ${code}" or "no ${code}" within 15 minutes.`);
+
+  const assemble = (description: string, listed: number) =>
+    [
+      ...before,
+      `Description: ${description}`,
+      `Location: ${optional(event.location)}`,
+      ...overlapLines(listed),
+      ...after,
+    ].join('\n');
+
+  // Others can add overlapping events, so these give way first.
+  let listed = Math.min(context.overlaps.length, MAX_OVERLAPS);
+  let text = assemble(optional(event.description), listed);
+  while (text.length > MAX_MESSAGE_LENGTH && listed > 0) {
+    text = assemble(optional(event.description), --listed);
+  }
+  // A stored description is not sent again, so its start is enough. One to be sent is not cut.
+  if (text.length <= MAX_MESSAGE_LENGTH || creates) return text;
+  const characters = [...event.description];
+  const cut = (kept: number) =>
+    assemble(
+      `${shown(characters.slice(0, kept).join(''))} (${characters.length - kept} more characters left out)`,
+      listed,
+    );
+  let fits = 0;
+  let over = Math.min(characters.length, MAX_MESSAGE_LENGTH);
+  while (over - fits > 1) {
+    const middle = Math.floor((fits + over) / 2);
+    if (cut(middle).length <= MAX_MESSAGE_LENGTH) fits = middle;
+    else over = middle;
+  }
+  return cut(fits);
 }

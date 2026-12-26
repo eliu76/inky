@@ -46,6 +46,8 @@ export type TimeChange = { start: string; end: string; timeZone: string };
  * in its constructor and calls it synchronously immediately before every request.
  */
 export interface CalendarConnection {
+  /** The calendar every request goes to, fixed when the connection is made. */
+  readonly calendarId: string;
   listEvents(query: ListQuery): Promise<ListPage>;
   getEvent(id: string): Promise<CalEvent | null>;
   insertEvent(event: NewEvent, options: { sendUpdates: SendUpdates }): Promise<CalEvent>;

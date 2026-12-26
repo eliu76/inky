@@ -8,7 +8,13 @@ import type { ChatMessage, ChatPort, Clock } from '../types.ts';
 import type { AnswerResult, AskRequest, AskUserResult, Gate } from './gate.ts';
 import { Undeliverable } from './gate.ts';
 import type { ActionLog, LogDecision } from './log.ts';
-import { MAX_MESSAGE_LENGTH, summarise, writeQuestion, type QuestionContext } from './message.ts';
+import {
+  MAX_MESSAGE_LENGTH,
+  summarise,
+  tooLongNotice,
+  writeQuestion,
+  type QuestionContext,
+} from './message.ts';
 import { lastValidUser, loadSettings, type Settings } from './settings.ts';
 
 /** How long a send may take before the question counts as not delivered (R3.12). */
@@ -16,6 +22,9 @@ export const DELIVERY_TIMEOUT_MS = 30_000;
 
 /** How often ignored messages from strangers get a new log entry at most. */
 export const STRANGER_SUMMARY_MS = 60_000;
+
+/** How often the user is told that a kind of question was too long, at most. */
+export const TOO_LONG_NOTICE_MS = 15 * 60_000;
 
 const ANSWER = /^(yes|no) (\d{6})$/i;
 const EDGES = /^[\s\p{P}]+|[\s\p{P}]+$/gu;
@@ -53,6 +62,8 @@ export class ChatRoute {
   #restarted: boolean;
   #strangersLoggedAt?: number;
   #strangersUnlogged = 0;
+  /** By action: when the user was last told that its question was too long. */
+  #tooLongAt = new Map<string, number>();
   /** By code: what each question is about, in gate words only. */
   #summaries = new Map<string, string>();
   #running = new Set<Promise<unknown>>();
@@ -68,6 +79,10 @@ export class ChatRoute {
     this.#port = parts.port;
     this.#log = parts.log;
     this.#settingsPath = parts.settingsPath;
+    parts.gate.connectChat({
+      ask: (request, context) => this.ask(request, context),
+      tell: (text) => this.#start(this.say(text)),
+    });
     parts.gate.onLateResult((what, response) => {
       // A failure may mean that it was never sent, so it gets no claim of its own.
       const text =
@@ -96,6 +111,7 @@ export class ChatRoute {
     }
     const { timezone } = loaded.settings;
     let sent = false;
+    let tooLong = false;
     const result = await this.#gate.askUser(request, async (approval) => {
       let question: string;
       try {
@@ -104,7 +120,10 @@ export class ChatRoute {
       } catch {
         throw new Undeliverable('message_not_written');
       }
-      if (question.length > MAX_MESSAGE_LENGTH) throw new Undeliverable('message_too_long');
+      if (question.length > MAX_MESSAGE_LENGTH) {
+        tooLong = true;
+        throw new Undeliverable('message_too_long');
+      }
       await this.#deliver(question);
       sent = true;
     });
@@ -112,7 +131,23 @@ export class ChatRoute {
     if (sent && !result.ok && this.#gate.stopped) {
       await this.say('Inky is stopped, so the question just sent can no longer be answered.');
     }
-    return result;
+    if (!tooLong) return result;
+    this.#tellTooLong(request.proposal.action);
+    return { ok: false, reason: 'message_too_long' };
+  }
+
+  /** The assistant can cause this again and again, so it is not said each time. */
+  #tellTooLong(action: AskRequest['proposal']['action']): void {
+    const now = this.#clock.monotonicMs();
+    const last = this.#tooLongAt.get(action);
+    if (last !== undefined && now - last < TOO_LONG_NOTICE_MS) return;
+    this.#tooLongAt.set(action, now);
+    this.#start(
+      this.say(tooLongNotice(action)).then((delivered) => {
+        // Not told, so the next one is.
+        if (!delivered) this.#tooLongAt.delete(action);
+      }),
+    );
   }
 
   /**

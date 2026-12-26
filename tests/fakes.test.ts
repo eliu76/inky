@@ -46,6 +46,11 @@ describe('fake calendar (R9.1)', () => {
     calendar = new FakeCalendar();
   });
 
+  test('is made for one calendar', () => {
+    expect(calendar.calendarId).toBe('primary');
+    expect(new FakeCalendar({ calendarId: 'other' }).calendarId).toBe('other');
+  });
+
   test('creates, lists, reads, moves and cancels, recording each request and invite', async () => {
     const created = await calendar.insertEvent(withSam(), { sendUpdates: 'all' });
     expect(created.organizer).toEqual({ email: 'owner@example.com', self: true });

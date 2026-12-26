@@ -112,7 +112,7 @@ function boot(): void {
   state = new StopState(stopPath, clock);
   guard = new CalendarGuard(state);
   calendar.beforeRequest = guard.beforeRequest;
-  gate = new Gate({ clock, log, guard, execute: (approved) => execute(approved) });
+  gate = new Gate({ clock, log, guard, execute: (approved, reads) => execute(approved, reads) });
   route = new ChatRoute({ gate, port: chat, clock, log, settingsPath });
 }
 

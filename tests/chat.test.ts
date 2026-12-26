@@ -14,6 +14,7 @@ import { FakeClock } from '../fakes/clock.ts';
 import type { Proposal } from '../src/gate/approvals.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { ChatRoute, DELIVERY_TIMEOUT_MS } from '../src/gate/chat.ts';
+import { tooLongNotice } from '../src/gate/message.ts';
 import { Gate, type AskRequest, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
 import { loadSettings, parseSettings } from '../src/gate/settings.ts';
@@ -527,8 +528,12 @@ describe('a question that is not delivered (R3.12)', () => {
       flagged: true,
     }));
     const long = request({ guests, description: 'd'.repeat(1000) });
-    expect(await route.ask(long, { overlaps: [] })).toEqual(refused);
-    expect(chat.sent).toEqual([]);
+    expect(await route.ask(long, { overlaps: [] })).toEqual({
+      ok: false,
+      reason: 'message_too_long',
+    });
+    await route.idle();
+    expect(chat.sent).toEqual([tooLongNotice('create_event')]);
     expect(entries().at(-1)).toMatchObject({ rule: 'message_too_long' });
     await nothingOpen();
   });

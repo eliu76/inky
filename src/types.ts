@@ -54,6 +54,8 @@ export type Refusal =
   | 'event_changed'
   | 'chat_unavailable'
   | 'cannot_restore'
+  | 'too_many_open'
+  | 'settings_invalid'
   | 'internal_error';
 
 export type Failure =

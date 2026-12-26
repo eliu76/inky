@@ -1,7 +1,7 @@
 // Reading the calendar and finding free time (R7.1-R7.5). Nothing here decides whether it may:
 // the gate does that first. Every request goes through the guard operation it is given (R5.4).
 
-import type { CalendarConnection, CalEvent, EventTime } from '../calendar/types.ts';
+import type { CalEvent, EventTime } from '../calendar/types.ts';
 import type { EventView } from '../types.ts';
 import {
   addDays,
@@ -17,6 +17,7 @@ import {
 import type { Operation } from './calendar-guard.ts';
 import { schemas, type OperationRequest } from './requests.ts';
 import type { Settings } from './settings.ts';
+import type { ReadOnlyCalendar } from './write.ts';
 
 /** More pages than this is refused: part of a calendar must never pass for all of it. */
 export const MAX_PAGES = 20;
@@ -35,7 +36,7 @@ export class TooManyEvents extends Error {}
 
 export type ReadRequest = Extract<OperationRequest, { name: 'list_events' | 'find_free_time' }>;
 export type Reading = { result: Record<string, unknown>; note?: string };
-type Source = { calendar: CalendarConnection; operation: Operation };
+type Source = { calendar: ReadOnlyCalendar; operation: Operation };
 
 /** All events that overlap the range. Throws rather than return only some of them. */
 export async function readAll(
@@ -58,7 +59,7 @@ export async function readAll(
 }
 
 /** Milliseconds, or nothing if the time cannot be read. An all-day date is in the user's zone. */
-function instant(time: EventTime | undefined, timeZone: string): number | undefined {
+export function instant(time: EventTime | undefined, timeZone: string): number | undefined {
   try {
     const { dateTime, date } = time ?? {};
     if (dateTime === undefined) {
@@ -77,16 +78,15 @@ function instant(time: EventTime | undefined, timeZone: string): number | undefi
   }
 }
 
-const isAllDay = (event: CalEvent) =>
+export const isAllDay = (event: CalEvent) =>
   event.start?.dateTime === undefined && event.start?.date !== undefined;
 
 /** Free events, cancelled ones and declined invitations do not block; all else does (R7.5). */
 export function isBusy(event: CalEvent): boolean {
-  return (
-    event.status !== 'cancelled' &&
-    event.transparency !== 'transparent' &&
-    !event.attendees?.some((guest) => guest.self === true && guest.responseStatus === 'declined')
-  );
+  // Listed twice and not declined each time counts as not declined.
+  const mine = event.attendees?.filter((guest) => guest.self === true) ?? [];
+  const declined = mine.length > 0 && mine.every((guest) => guest.responseStatus === 'declined');
+  return event.status !== 'cancelled' && event.transparency !== 'transparent' && !declined;
 }
 
 /** Only the user's own event with nobody else in it. Anything missing means with others. */
@@ -101,7 +101,7 @@ export function isSolo(event: CalEvent): boolean {
 type Interval = { from: number; to: number; unreadable: boolean };
 
 /** The time an event takes. Where that is in doubt, the larger reading. */
-function interval(event: CalEvent, timeZone: string): Interval {
+export function interval(event: CalEvent, timeZone: string): Interval {
   const from = instant(event.start, timeZone);
   let to = instant(event.end, timeZone);
   if (from === undefined || to === undefined) {
@@ -124,9 +124,10 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
 function view(event: CalEvent, timeZone: string): EventView {
   const allDay = isAllDay(event);
   const written = (time: EventTime | undefined) => {
+    // Only a real date: the field could hold any text beside a valid time.
+    if (allDay) return time?.date !== undefined && isDate(time.date) ? time.date : '';
     const ms = instant(time, timeZone);
-    if (ms === undefined) return '';
-    return allDay ? time!.date! : formatRfc3339(new Date(ms), timeZone);
+    return ms === undefined ? '' : formatRfc3339(new Date(ms), timeZone);
   };
   const guests = (event.attendees ?? []).filter((guest) => guest.self !== true);
   return {

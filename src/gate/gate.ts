@@ -1,6 +1,6 @@
-// The gate. So far: the operations that read (R7), asking for approval, delivering the question and
-// running an approved action (R3), "stop" and "start" (R5), with their log entries (R6). The
-// approved action itself is injected.
+// The gate. The operations that read and write (R7), asking for approval, delivering the question
+// and running an approved action (R3), "stop" and "start" (R5), with their log entries (R6). It
+// alone holds the calendar connection.
 
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -10,10 +10,19 @@ import { Approvals, type Approval, type FrozenProposal, type NewApproval } from 
 import { CalendarGuard, StoppedError, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import type { ActionLog, LogEntry } from './log.ts';
+import type { QuestionContext } from './message.ts';
 import { loadPolicy } from './policy.ts';
 import { read, TooManyEvents, type ReadRequest, type Reading } from './read.ts';
-import { parseRequest } from './requests.ts';
+import { parseRequest, whyInvalid } from './requests.ts';
 import { loadSettings, type Settings } from './settings.ts';
+import {
+  runWrite,
+  writeExecutor,
+  WRONG_CALENDAR,
+  type OneWrite,
+  type ReadOnlyCalendar,
+  type WriteContext,
+} from './write.ts';
 
 export type Approved = Readonly<{
   actionId: string;
@@ -22,12 +31,23 @@ export type Approved = Readonly<{
   shownOverlapIds: readonly string[];
 }>;
 
-/** `send` makes exactly one write and answers `ok` or `failed`. `stop` says nothing was sent. */
+/**
+ * `send` makes exactly one write, with the writer it is given, and answers `ok` or `failed`.
+ * `stop` says nothing was sent.
+ */
 export type Prepared =
-  { kind: 'send'; send: () => Promise<GateResponse> } | { kind: 'stop'; response: GateResponse };
+  | { kind: 'send'; send: (writer: OneWrite) => Promise<GateResponse> }
+  | { kind: 'stop'; response: GateResponse };
 
 /** May only read. The gate checks the approval and calls `send` itself. */
-export type Executor = (approved: Approved) => Promise<Prepared>;
+export type Executor = (approved: Approved, calendar: ReadOnlyCalendar) => Promise<Prepared>;
+
+/** How the gate reaches the user; the chat route provides it. */
+export type ChatHooks = {
+  ask(request: AskRequest, context: QuestionContext): Promise<AskUserResult>;
+  /** Sends a message of the gate's own, without waiting for it. */
+  tell(text: string): void;
+};
 
 export type AskRequest = NewApproval & {
   /** The policy rule that said "ask". */
@@ -41,7 +61,7 @@ export type AskResult =
 export type AskUserResult =
   | AskResult
   /** `approval_ended`: delivered, but ended meanwhile, for example by "stop". */
-  | { ok: false; reason: 'chat_unavailable' | 'approval_ended' };
+  | { ok: false; reason: 'chat_unavailable' | 'message_too_long' | 'approval_ended' };
 
 /** Thrown by a delivery to give the log a more exact reason than `chat_unavailable`. */
 export class Undeliverable extends Error {
@@ -117,6 +137,8 @@ const refusals: Record<Refusal, true> = {
   event_changed: true,
   chat_unavailable: true,
   cannot_restore: true,
+  too_many_open: true,
+  settings_invalid: true,
   internal_error: true,
 };
 const keyOf = <K extends string>(keys: Record<K, true>) =>
@@ -143,12 +165,49 @@ const unsentResponse = z.discriminatedUnion('status', [
 const prepared = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('send'),
-    send: z.custom<() => Promise<GateResponse>>((value) => typeof value === 'function'),
+    send: z.custom<(writer: OneWrite) => Promise<GateResponse>>(
+      (value) => typeof value === 'function',
+    ),
   }),
   z.strictObject({ kind: z.literal('stop'), response: unsentResponse }),
 ]);
 
 type Done = { outcome: 'ran' | 'not_sent'; response: GateResponse };
+
+/** Notices kept for one conversation; the oldest give way. */
+const MAX_NOTICES = 5;
+
+function connected(calendar: CalendarConnection | undefined): CalendarConnection {
+  if (!calendar) throw new Error('no calendar is connected');
+  return calendar;
+}
+
+/** It has no way to write, also not by a cast. */
+function readOnly(calendar: CalendarConnection | undefined): ReadOnlyCalendar {
+  return Object.freeze({
+    getEvent: (id) => connected(calendar).getEvent(id),
+    listEvents: (query) => connected(calendar).listEvents(query),
+  } satisfies ReadOnlyCalendar);
+}
+
+/** A writer for one write. After that write, or once closed, it refuses. */
+function oneWrite(calendar: CalendarConnection | undefined) {
+  let spent = false;
+  const take = () => {
+    if (spent) throw new Error('only one write is allowed');
+    spent = true;
+    return connected(calendar);
+  };
+  const writer: OneWrite = Object.freeze({
+    insertEvent: (event, options) => take().insertEvent(event, options),
+    patchEventTime: (id, time, options) => take().patchEventTime(id, time, options),
+    deleteEvent: (id, options) => take().deleteEvent(id, options),
+  } satisfies OneWrite);
+  const close = () => {
+    spent = true;
+  };
+  return { writer, close };
+}
 
 /** The owner's two files. They are read again for every request. */
 export type ConfigPaths = { policyPath: string; settingsPath: string };
@@ -163,6 +222,7 @@ const REFUSALS = {
   policy_invalid: `The policy file is missing or invalid, so everything is refused. ${NOT_DONE}`,
   settings_invalid: `The settings file is missing or invalid, so everything is refused. ${NOT_DONE}`,
   stopped: `Inky is stopped. ${NOT_DONE}`,
+  wrong_calendar: `${WRONG_CALENDAR} ${NOT_DONE}`,
   log_unavailable: `The action log cannot be written, so this is refused. ${NOT_DONE}`,
   internal_error: 'Something went wrong inside Inky, so this is refused. Nothing was changed.',
 };
@@ -186,11 +246,15 @@ export class Gate {
   #clock: Clock;
   #config?: ConfigPaths;
   #calendar?: CalendarConnection;
+  #chat?: ChatHooks;
+  /** By conversation: what the assistant learns with its next response. */
+  #notices = new Map<string, string[]>();
 
   constructor(parts: {
     clock: Clock;
     log: Pick<ActionLog, 'write'>;
-    execute: Executor;
+    /** Only tests give their own: without it, approved actions are the gate's. */
+    execute?: Executor;
     guard: CalendarGuard;
     /** Without these, `handle` refuses everything. */
     config?: ConfigPaths;
@@ -201,11 +265,24 @@ export class Gate {
     if (!(parts.guard instanceof CalendarGuard)) throw new Error('a gate needs a calendar guard');
     this.#approvals = new Approvals(parts.clock);
     this.#log = parts.log;
-    this.#execute = parts.execute;
+    this.#execute =
+      parts.execute ??
+      writeExecutor({
+        clock: parts.clock,
+        guard: parts.guard,
+        config: parts.config,
+        calendarId: parts.calendar?.calendarId,
+        ask: (request, context) => this.#askInChat(request, context),
+        tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
+      });
     this.#guard = parts.guard;
     this.#clock = parts.clock;
     this.#config = parts.config;
     this.#calendar = parts.calendar;
+  }
+
+  connectChat(chat: ChatHooks): void {
+    this.#chat = chat;
   }
 
   /**
@@ -215,6 +292,24 @@ export class Gate {
   async handle(name: string, args: unknown, ctx: { conversation: string }): Promise<GateResponse> {
     const actionId = randomUUID();
     const entry = { action: 'unknown', actionId, conversation: undefined as string | undefined };
+    const response = await this.#handle(name, args, ctx, entry);
+    const notices = entry.conversation === undefined ? [] : this.#notices.get(entry.conversation);
+    if (!notices?.length) return response;
+    this.#notices.delete(entry.conversation!);
+    const notice = notices.join(' ');
+    if (response.status !== 'ok') {
+      return { ...response, message: `${response.message} ${notice}` };
+    }
+    return { ...response, note: response.note ? `${response.note} ${notice}` : notice };
+  }
+
+  async #handle(
+    name: string,
+    args: unknown,
+    ctx: { conversation: string },
+    entry: { action: string; actionId: string; conversation: string | undefined },
+  ): Promise<GateResponse> {
+    const { actionId } = entry;
     const refuse = (
       reason: Refusal,
       rule: string = reason,
@@ -230,27 +325,59 @@ export class Gate {
 
       entry.conversation = ctx.conversation;
       const parsed = parseRequest(name, args);
-      if (!parsed.ok) return refuse(parsed.reason);
+      if (!parsed.ok) {
+        if (parsed.reason !== 'invalid_request') return refuse(parsed.reason);
+        return refuse(parsed.reason, parsed.reason, `${whyInvalid(name, args)} ${NOT_DONE}`);
+      }
       const { request } = parsed;
       if (request.name === 'list_events') entry.action = 'read_calendar';
 
       if (!this.#config) return refuse('internal_error', 'not_set_up');
+      // The guest list is the owner's own file, not an outside action: neither the policy nor
+      // "stop" is about it.
+      if (request.name === 'list_guests') return this.#listGuests(entry, refuse);
       const policy = loadPolicy(this.#config.policyPath);
       if (!policy.ok) return refuse('policy_invalid', `policy_invalid:${policy.reason}`);
       const loaded = loadSettings(this.#config.settingsPath);
-      if (!loaded.ok) {
-        const rule = `settings_invalid:${loaded.reason}`;
-        return refuse('internal_error', rule, REFUSALS.settings_invalid);
-      }
+      if (!loaded.ok) return refuse('settings_invalid', `settings_invalid:${loaded.reason}`);
 
       if (this.stopped) {
         this.invalidateAll('stopped');
         return refuse('stopped');
       }
 
-      // Writes, undo and the two local reads come with later tasks.
-      if (request.name !== 'list_events' && request.name !== 'find_free_time') {
+      // Undo and the policy read come with later tasks.
+      if (request.name === 'get_policy' || request.name === 'undo') {
         return refuse('unknown_action', 'not_built', REFUSALS.not_built);
+      }
+
+      // Every calendar operation, reads too: none may reach another calendar than the one named.
+      const { provider, id } = loaded.settings.calendar;
+      if (provider !== 'none' && this.#calendar && this.#calendar.calendarId !== id) {
+        return refuse('wrong_calendar');
+      }
+
+      if (
+        request.name === 'create_event' ||
+        request.name === 'move_event' ||
+        request.name === 'cancel_event'
+      ) {
+        // Begun before the first `await`, so that any later "stop" ends it (R5.4).
+        const operation = this.#guard.operation();
+        const context: WriteContext = {
+          clock: this.#clock,
+          policy: policy.policy,
+          settings: loaded.settings,
+          source: this.#calendar && { calendar: readOnly(this.#calendar), operation },
+          actionId,
+          conversation: entry.conversation,
+          log: (more) => this.#tryWrite({ ...entry, ...more }),
+          ask: (question, about) => this.#askInChat(question, about),
+          tell: (text) => this.#chat?.tell(text),
+          send: (what, send) => this.sendDirect(operation, { actionId, what }, send),
+          stopped: () => this.stopped,
+        };
+        return await runWrite(context, request);
       }
 
       const action = request.name === 'list_events' ? 'read_calendar' : 'find_free_time';
@@ -282,6 +409,32 @@ export class Gate {
     }
   }
 
+  #listGuests(
+    entry: { action: string; actionId: string; conversation: string | undefined },
+    refuse: (reason: Refusal, rule?: string) => GateResponse,
+  ): GateResponse {
+    const loaded = loadSettings(this.#config!.settingsPath);
+    if (!loaded.ok) return refuse('settings_invalid', `settings_invalid:${loaded.reason}`);
+    if (!this.#tryWrite({ ...entry, decision: 'allow', rule: 'local' })) {
+      return refuse('log_unavailable');
+    }
+    const guests = loaded.settings.guests.map(({ name, email }) => ({ name, email }));
+    return { status: 'ok', actionId: entry.actionId, result: { guests } };
+  }
+
+  async #askInChat(
+    request: AskRequest,
+    context: QuestionContext,
+  ): Promise<AskUserResult | undefined> {
+    return this.#chat?.ask(request, context);
+  }
+
+  #keepNotice(conversation: string | undefined, text: string): void {
+    if (conversation === undefined) return;
+    const notices = [...(this.#notices.get(conversation) ?? []), text];
+    this.#notices.set(conversation, notices.slice(-MAX_NOTICES));
+  }
+
   get stopped(): boolean {
     return this.#guard.state.stopped;
   }
@@ -304,7 +457,8 @@ export class Gate {
     const operation = this.#guard.operation();
     let reading: Reading;
     try {
-      reading = await read(request, { calendar, operation }, settings, this.#clock.now());
+      const source = { calendar: readOnly(calendar), operation };
+      reading = await read(request, source, settings, this.#clock.now());
       operation.assertLive();
     } catch (error) {
       // Errors are not repeated: they may hold calendar text or credentials.
@@ -394,7 +548,7 @@ export class Gate {
   async sendDirect(
     operation: Operation,
     write: DirectWrite,
-    send: () => Promise<GateResponse>,
+    send: (writer: OneWrite) => Promise<GateResponse>,
   ): Promise<GateResponse> {
     const state = this.#guard.state;
     const { actionId, what } = write;
@@ -572,15 +726,22 @@ export class Gate {
     const { actionId, conversation, proposal, shownOverlapIds, code } = approval;
     // Errors are not repeated: they may hold calendar text or credentials.
     const usedUp = ' Its approval is used up.';
-    let send: () => Promise<GateResponse>;
+    let send: (writer: OneWrite) => Promise<GateResponse>;
     try {
-      const execute = () => this.#execute({ actionId, conversation, proposal, shownOverlapIds });
+      const approved = { actionId, conversation, proposal, shownOverlapIds };
+      const execute = () => this.#execute(approved, readOnly(this.#calendar));
       const next = prepared.parse(await operation.run(execute));
       if (next.kind === 'stop') {
         if (next.response.actionId !== actionId) throw new Error('another action');
         return { outcome: 'not_sent', response: next.response };
       }
       send = next.send;
+      // The question named the proposal's calendar: nothing is written to another one.
+      if (this.#calendar && this.#calendar.calendarId !== proposal.calendarId) {
+        const message = `${WRONG_CALENDAR} Nothing was changed.${usedUp}`;
+        const reason = 'wrong_calendar';
+        return { outcome: 'not_sent', response: { status: 'refused', actionId, reason, message } };
+      }
       // The last check. No `await` from here to the call of `send` (R3.5, R3.7, R5.4).
       if (!operation.live) this.invalidate(actionId, 'stopped');
       this.tick();
@@ -602,12 +763,13 @@ export class Gate {
   async #send(
     actionId: string,
     operation: Operation,
-    send: () => Promise<GateResponse>,
+    send: (writer: OneWrite) => Promise<GateResponse>,
     after: string,
   ): Promise<Done> {
     const before = this.#guard.requests;
+    const { writer, close } = oneWrite(this.#calendar);
     try {
-      const response = sentResponse.parse(await operation.run(send));
+      const response = sentResponse.parse(await operation.run(() => send(writer)));
       if (response.actionId !== actionId) throw new Error('another action');
       return { outcome: 'ran', response };
     } catch (error) {
@@ -626,6 +788,8 @@ export class Gate {
           message: `${message}${after}`,
         },
       };
+    } finally {
+      close();
     }
   }
 

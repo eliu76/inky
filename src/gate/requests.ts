@@ -91,3 +91,25 @@ export function parseRequest(name: string, args: unknown): ParseResult {
     return { ok: false, reason: 'internal_error' };
   }
 }
+
+const INVALID = 'The request is not valid.';
+
+/** A reason in gate words for arguments that `parseRequest` found invalid (R7.7). Never throws. */
+export function whyInvalid(name: string, args: unknown): string {
+  try {
+    if (name !== 'create_event' && name !== 'move_event') return INVALID;
+    const issue = schemas[name].safeParse(args).error?.issues[0];
+    if (!issue) return INVALID;
+    // With no path and no other kind of fault, it is the comparison of the two times.
+    if (issue.path.length === 0) {
+      return issue.code === 'custom' ? 'The end must be after the start.' : INVALID;
+    }
+    const [field] = issue.path;
+    if (field === 'start' || field === 'end') {
+      return `The ${field} is not a real date and time with an offset.`;
+    }
+    return field === 'guests' ? 'A guest is not a valid address or name.' : INVALID;
+  } catch {
+    return INVALID;
+  }
+}

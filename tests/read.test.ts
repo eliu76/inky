@@ -243,8 +243,6 @@ describe('what refuses (R1.2, R1.4, R2.4, R1.7)', () => {
 
   test.each([
     ['get_policy', {}],
-    ['list_guests', {}],
-    ['cancel_event', { eventId: 'abc' }],
     ['undo', {}],
   ])('%s, which is not built yet', async (name, args) => {
     const response = await refused('unknown_action', 'not_built', name, args);
@@ -278,7 +276,7 @@ describe('what refuses (R1.2, R1.4, R2.4, R1.7)', () => {
 
   test('settings that became invalid', async () => {
     writeFileSync(settingsPath, 'x: 1');
-    await refused('internal_error', 'settings_invalid:bad_structure');
+    await refused('settings_invalid', 'settings_invalid:bad_structure');
   });
 
   test('a gate given no policy', async () => {
@@ -415,5 +413,68 @@ describe('"stop" while reading (R5.4)', () => {
     const response = await reading;
     expect(response).toMatchObject({ status: 'failed', reason: 'stopped' });
     expect(response).not.toHaveProperty('result');
+  });
+});
+
+describe('gaps found in the T7 review', () => {
+  test.each([
+    ['declined', 'accepted'],
+    ['accepted', 'declined'],
+    ['declined', 'declined'],
+  ] as const)('the user listed as %s and as %s', async (first, second) => {
+    const self = (responseStatus: 'accepted' | 'declined') => ({
+      email: 'owner@example.com',
+      self: true,
+      responseStatus,
+    });
+    seed('twice', 10, { attendees: [self(first), self(second)] });
+    expect(events(await list())[0].busy).toBe(first !== second);
+  });
+
+  test.each(['date', 'end'])(
+    'other text in an all-day %s stays under "untrusted"',
+    async (part) => {
+      calendar.seed({
+        id: 'offsite',
+        start: { date: '2026-03-09' },
+        end:
+          part === 'date'
+            ? { date: SECRET, dateTime: '2026-03-10T00:00:00-07:00' }
+            : { dateTime: '2026-03-10T00:00:00-07:00' },
+      });
+      const listEvents = async () => ({ events: calendar.events() });
+      gate = build({ calendar: Object.assign(Object.create(calendar), { listEvents }) });
+      const response = await list();
+      expect(events(response)[0]).toMatchObject({ allDay: true, start: '2026-03-09', end: '' });
+      expect(JSON.stringify(response)).not.toContain(SECRET);
+    },
+  );
+});
+
+describe('the guest list (R7.9)', () => {
+  const guests = () => gate.handle('list_guests', {}, ctx);
+
+  test('can be read, also while stopped and with no valid policy, and is logged', async () => {
+    gate.stop('user');
+    writeFileSync(policyPath, 'x: [');
+    expect(await guests()).toMatchObject({
+      status: 'ok',
+      result: { guests: [{ name: 'Sam Rivera', email: 'sam@example.com' }] },
+    });
+    expect(logged().at(-1)).toBe('list_guests:allow:local:');
+    expect(calendar.requests).toEqual([]);
+  });
+
+  test('takes no field, so it cannot be written', async () => {
+    const response = await gate.handle('list_guests', { guests: [] }, ctx);
+    expect(response).toMatchObject({ status: 'refused', reason: 'invalid_request' });
+  });
+
+  test('is not given without its entry, or without valid settings', async () => {
+    logFails = () => true;
+    expect(await guests()).toMatchObject({ status: 'refused', reason: 'log_unavailable' });
+    logFails = () => false;
+    writeFileSync(settingsPath, 'x: 1');
+    expect(await guests()).toMatchObject({ status: 'refused', reason: 'settings_invalid' });
   });
 });

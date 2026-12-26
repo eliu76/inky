@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import type { Proposal } from '../src/gate/approvals.ts';
 import {
+  MAX_MESSAGE_LENGTH,
+  shortened,
   shown,
   summarise,
   writeQuestion,
@@ -311,4 +313,83 @@ describe('gaps found in the T5 review', () => {
     expect(text).toContain('\nShown as: free\n');
     expect(text).toContain('\nCalendar: «work@example.com»\n');
   });
+});
+
+describe('long texts', () => {
+  const at = { start: '2026-03-09T10:00:00-07:00', end: '2026-03-09T10:30:00-07:00' };
+  const many = (count: number, title: string) =>
+    Array.from({ length: count }, () => ({ title, ...at }));
+  const overlapLines = (text: string) => text.split('\n').filter((l) => l.startsWith('Overlap'));
+
+  test('at most 5 overlaps are listed, then how many more', () => {
+    const lines = overlapLines(write(create(), { overlaps: many(8, 'Busy') }));
+    expect(lines).toHaveLength(6);
+    expect(lines.at(-1)).toBe('Overlaps: 3 more, not listed');
+  });
+
+  test.each(['x', '\u200B', '»', '\u{E0041}'])(
+    'overlaps with huge titles of %j cannot make a full create too long',
+    (character) => {
+      const proposal = create({ description: 'd'.repeat(1000), location: 'l'.repeat(200) });
+      const text = write(proposal, { overlaps: many(50, character.repeat(5000)) });
+      expect(text.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+      expect(text).toContain('(shortened)');
+      expect(text).toContain(`Description: «${'d'.repeat(1000)}»\n`);
+    },
+  );
+
+  test('a create near the limit lists fewer overlaps rather than being too long', () => {
+    const proposal = create({ description: 'd'.repeat(3500) });
+    const text = write(proposal, { overlaps: many(5, 't'.repeat(90)) });
+    expect(text.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+    expect(text).toMatch(/\nOverlaps: \d more, not listed\n/);
+  });
+
+  test('a shortened title keeps within its length, also when escaped', () => {
+    expect(shortened('a'.repeat(98))).toBe(`«${'a'.repeat(98)}»`);
+    expect(shortened('a'.repeat(99))).toBe(`«${'a'.repeat(98)}» (shortened)`);
+    expect(shortened('\u200B'.repeat(50)).length).toBeLessThanOrEqual(115);
+  });
+
+  test.each([move, cancel])(
+    '$action shows the start of a long stored description and counts the rest',
+    (proposal) => {
+      for (const character of ['d', '\u200B']) {
+        const description = character.repeat(9000);
+        const text = write(proposal, { overlaps: [], event: stored({ description }) });
+        expect(text.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+        expect(text.length).toBeGreaterThan(MAX_MESSAGE_LENGTH - 10);
+        const [, kept, left] = /Description: «(.*)» \((\d+) more characters left out\)/.exec(text)!;
+        const count = character === 'd' ? kept!.length : kept!.length / '\\u{200B}'.length;
+        expect(count + Number(left)).toBe(9000);
+        expect(text).toMatch(/\nReply "yes 123456" or "no 123456" within 15 minutes\.$/);
+      }
+    },
+  );
+
+  test.each(['create_event', 'undo_cancel'] as const)(
+    'a description that %s would send is never cut',
+    (action) => {
+      const description = 'd'.repeat(9000);
+      expect(write(create({ action, description }))).toContain(`«${description}»`);
+    },
+  );
+
+  test('an overlap with unreadable times, and a second question, say so', () => {
+    const text = write(create(), { overlaps: [{ title: '' }], again: 'busy' });
+    expect(text).toContain('\nOverlap: at an unreadable time, none\n');
+    expect(text.split('\n')[1]).toBe(
+      'Your earlier approval was not used, because another event now takes that time. Nothing was changed. This is a new question.',
+    );
+  });
+});
+
+describe('a time past what can be written', () => {
+  test.each(['9999-12-31T23:00:00-12:00', 'soon'])(
+    'an overlap ending %j is unreadable, not an error',
+    (end) => {
+      const overlaps = [{ title: 'Trip', start: '2026-03-09T10:00:00-07:00', end }];
+      expect(write(create(), { overlaps })).toContain('Overlap: at an unreadable time, «Trip»');
+    },
+  );
 });

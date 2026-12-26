@@ -442,3 +442,32 @@ describe('a full calendar (R7.13)', () => {
     expect(found.slots).toHaveLength(0);
   });
 });
+
+describe('gaps found in the T7 review', () => {
+  test("next week is the user's, not that of UTC", async () => {
+    // Sunday evening for the user, already Monday in UTC.
+    boot('2026-03-08T20:00:00-07:00');
+    expect(await find({ type: 'next_week' })).toMatchObject({ from: '2026-03-09' });
+  });
+
+  test("today is the user's, not that of UTC", async () => {
+    boot('2026-03-02T20:00:00-08:00');
+    writeFileSync(settingsPath, example.replace("end: '17:00'", "end: '23:00'"));
+    expect(short(await find(onDates('2026-03-02')))).toEqual(['03-02 20:00-23:00']);
+  });
+
+  test('an all-day event that the calendar places after the range still blocks', async () => {
+    // The calendar's Monday begins after the user's Monday working hours have ended.
+    boot(undefined, 'Pacific/Pago_Pago');
+    writeFileSync(settingsPath, example.replace('America/Los_Angeles', 'Pacific/Kiritimati'));
+    allDay('2026-03-09', '2026-03-10');
+    expect((await find(MONDAY)).slots).toEqual([]);
+  });
+
+  test('a cancelled event that the calendar lists does not block', async () => {
+    event('10:00', '11:00', { status: 'cancelled' });
+    // The fake leaves cancelled events out, so they are handed over directly.
+    calendar.listEvents = async () => ({ events: calendar.events() });
+    expect(await monday()).toEqual(['03-09 09:00-17:00']);
+  });
+});
