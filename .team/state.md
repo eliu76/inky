@@ -25,11 +25,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
-| T12 | done | backend-dev | 1 | PASS (2nd review). T12b (test gaps) built; lead's run in a clean copy: 2354 pass, 29 of 29 blocked. T12b review 1 FAIL (two test gaps, no product bug); rework 1 built and simplified, lead's run: 2443 pass, 29 of 29 blocked. T12b review 2 FAIL, rarer (tests only, product correct); rework 2 built and simplified, lead's run without tests/telegram.test.ts: 2270 pass, 29 of 29 blocked. Third review sent |
+| T12 | done | backend-dev | 1 | PASS (2nd review). T12b (test gaps): PASS (3rd review); 2448 pass in 10 of 10 runs, five under load; 29 of 29 blocked in about 12 s |
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | done | backend-dev | 3 | PASS (4th review of T14b). "stop" at most 91 ms near idle, 111 with 8 requests at once, 99 under load; 2409 pass; 29 of 29 blocked |
-| T15 | rework | backend-dev | 3 | T15a review 3 FAIL on delays: long messages 9 to 16 s, 100 oversized spread among 1,000 small 48 s. All else passes but small points. Rework 3 sent. T15b starts when it passes |
+| T15 | rework | backend-dev | 3 | T15a (adapter): rework 3 running after review 3. T15b (wiring in `main.ts`, stop socket, `gate/chat.ts`): started, it uses only the fixed interface of T15a. T15c (NanoClaw files, setup guide): after T15b |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | todo | simplifier | 0 | New: cleanup of the existing code, one part at a time, behaviour unchanged, each part reviewed. After T14, T15 and T16, before the final review |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
@@ -200,3 +200,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T15a review 3 FAIL. The shapes of review 2 now meet the target; the new ones need a longer and cleverer flood, so the work goes on under the user's permission. The 48 s shape was not measured before. The lead closed the list of shapes and set three targets for new ones; the user is told.
 - 2026-12-27: T12b rework 2 built, scope clean. `pnpm attacks` takes about 12 s (was 9). The developer saw 3 failures in one file once, names not captured, while the Telegram files were being changed; the rerun passed and so did the lead's run. The third review runs the suite several times on a fixed copy to rule out a test that fails sometimes.
 - 2026-12-27: T12b rework 2 simplified, 14 lines shorter; the simplifier found the same result before and after on 54 breaks. For T18: A25 in `tests/attacks/a14-a29.test.ts` does several jobs in one long function and could be split.
+- 2026-12-27: T12b done, review 3 PASS; no product bug. The developer's three failures did not come back; their cause is not known. For T18: `staysDead` misses a "stop" that reopens approvals if "start" fails as well (needs two faults; `stop.test.ts` finds the second); the scan misses a public field on `TelegramChat`, methods on `TelegramSendError` and a re-export from `main.ts`; `tests/write.test.ts`, "a new one among thousands is noticed", timed out once at 5 s under very heavy load (0.7 s normally).
+- 2026-12-27: T15b split in two (T15b, T15c) and T15b started beside T15a rework 3: the plan fixes the interface and the file lists do not overlap.
