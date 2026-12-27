@@ -29,7 +29,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | review | reviewer | 2 | T14b rework 2, simplified; third review sent. Lead's run: 2397 pass, 1 skipped; 29 of 29 blocked |
-| T15 | review | reviewer | 1 | T15a rework 1, simplified. Second review sent, with both checks the user approved. T15b waits for T14 |
+| T15 | rework | backend-dev | 2 | T15a review 2 FAIL, smaller: seven huge messages 0.06 s (was 98 s), but hundreds of messages still add up (1,000 small: 16.5 s). Rework 2 sent. T15b waits for T14 |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | todo | simplifier | 0 | New: cleanup of the existing code, one part at a time, behaviour unchanged, each part reviewed. After T14, T15 and T16, before the final review |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
@@ -186,3 +186,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: The agent type `simplifier` is available now. First simplify step (T15a, done by `backend-dev` under its rules): clearer polling loop, product file not shorter (710 lines), tests and fake 18 lines less. For T18: one place such as `src/net/` for `hasTooManyMarks` and the request code that `google.ts` and `telegram.ts` both hold; `STOP_EDGES` is twice in `gate/chat.ts` and `telegram.ts`.
 - 2026-12-27: T14b rework 2 built. Developer's times for "stop": up to 845 ms before, up to 52 after. Limits: a title, description or location of 100,000 characters, 2,000 guests, 100,000 events and guests or 16 million characters in one read, 8 MiB for one list; more is refused with a hint, never skipped. New failure `too_large`: accepted by the lead, a technical detail.
 - 2026-12-27: First run of the `simplifier` agent itself (T14b): bounds moved to `src/gate/bounds.ts`, `read.ts` 399 to 323 lines, two double tests merged. For T18: the two-day margin, `LAST_MS` and the sort by start are repeated in `write.ts` and `read.ts`; `nextTurn` in `google.ts` repeats `ownTurn` with a queue of its own; `perTurn` is in two test files.
+- 2026-12-27: T15a review 2 FAIL. The findings are smaller and rarer than in review 1 (a deliberate flood of hundreds of messages, or a Telegram that writes replies differently), so the work goes on under the user's permission. The lead made the target exact in `plan.md`; the user is told. Both checks that had been denied were run by the reviewer.
