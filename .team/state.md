@@ -25,9 +25,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
-| T12 | rework | backend-dev | 1 | Review 1 FAIL: no attack got through, but A25 and A28 are too weak and the source scan can be fooled. Rework 1 waits for T8b |
+| T12 | rework | backend-dev | 1 | Review 1 FAIL: no attack got through, but A25 and A28 are too weak and the source scan can be fooled. Rework 1 sent, on top of T8b's code |
 | T8b | review | reviewer | 0 | Built, scope clean. Lead's run without T13's files: 2112 pass, 1 skipped; 29 of 29 attacks blocked |
-| T13 | review | reviewer | 0 | Built, scope clean. Lead's run: 2117 pass, 1 skipped; also in UTC and Tokyo time |
+| T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | blocked | user | 2 | T14b review 2 FAIL: abnormal, huge replies still delay "stop" (up to 1.7 s, 3.2 s under load); three folder syncs without a test. Waiting for the user's choice |
 | T15 | todo | backend-dev | 0 | |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
@@ -168,3 +168,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T14b review 2 FAIL. Shutdown, single notice and the counter pass. Left: (1) cancelling an event with a 5 MB text of line breaks and hidden characters 0.9 s, a list of 20 pages of 8 MB 1.7 s; a realistic 5,000 events 32 ms. (2) No test for the folder syncs at `limit.ts:96`, `stop.ts:117`, `stop.ts:287`. (3) Minor: a refused page of 250 events with about 90 guests each is told as "could not be reached". (4) Minor: up to four questions still go out after the shutdown signal. Second failed review, so the user decides.
 - 2026-12-27: T8b built: the policy is read again in `Gate.#send`, the one place every write goes through, right before the send. Sent to review.
 - 2026-12-27: T13 built: from "find 30 minutes with Sam next week" to one approved invite, with a scripted model. Sent to review.
+- 2026-12-27: T13 PASS, 14 of 19 tasks done (T8b was added). Its three minor notes go along with T12 rework 1: the notice is checked against fixed words, the guest's address comes from changed settings, the "stop" case checks the log.
