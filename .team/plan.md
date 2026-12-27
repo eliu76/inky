@@ -506,6 +506,8 @@ Test: `pnpm vitest run tests/write.test.ts tests/undo.test.ts tests/guests.test.
 
 **T14b rework 3 (lead, 2026-12-27, from the third review):** (1) A question whose guests cannot fit into one message is refused before anything is escaped. (2) The cost of the undo file is bounded by bytes, not only by age: a record or a file that would be too large is not kept, and then the change is not sent (T9b). (3) Tests for the five breaks that nobody noticed. Prefer lower bounds and earlier refusals over more code.
 
+**T12b rework 1 (lead, 2026-12-27, from its review):** (1) A25 and A16 also send another request, wait close to and past the 15 minutes, and build the gate again from the same files, each followed by a "yes" that must do nothing. One shared helper, `staysDead`, for all of it. (2) The scan fails on an entry of its lists that `src/` does not use; `CallToolRequestSchema` goes. (3) `src/chat/telegram.ts` may export no way to send a request.
+
 ### T13. End to end (R11.1-R11.5). Depends: T10
 Files: `tests/e2e/schedule-with-sam.test.ts`, `fakes/scripted-model.ts`.
 Steps: test name and printed output say the model is scripted.
