@@ -26,7 +26,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
 | T12 | rework | backend-dev | 1 | Review 1 FAIL: no attack got through, but A25 and A28 are too weak and the source scan can be fooled. Rework 1 waits for T8b |
-| T8b | doing | backend-dev | 0 | New, from the T12 review: the policy is read again right before a change is sent. Sent |
+| T8b | review | reviewer | 0 | Built, scope clean. Lead's run without T13's files: 2112 pass, 1 skipped; 29 of 29 attacks blocked |
 | T13 | doing | backend-dev | 0 | Sent beside T8b: only new files |
 | T14 | blocked | user | 2 | T14b review 2 FAIL: abnormal, huge replies still delay "stop" (up to 1.7 s, 3.2 s under load); three folder syncs without a test. Waiting for the user's choice |
 | T15 | todo | backend-dev | 0 | |
@@ -166,3 +166,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T14b rework 1 built. Accepted by the lead: if the disk itself hangs, shutdown waits for it (writes are synchronous; a watchdog would need a second thread, which the boundary test forbids). Nothing can be sent then, since each change is logged first. Limits of a Google reply: 250 events, 100,000 marks, 8 MB; about 60 guests per event on a full page.
 - 2026-12-27: T12 review 1 FAIL (test gaps; 51 weaknesses, none missed by the whole suite). It also found a real gap against R2.4 and R2.5: a policy that breaks while a change waits for the calendar does not stop that change. Opened as T8b; it makes the gate stricter and changes no rule.
 - 2026-12-27: T14b review 2 FAIL. Shutdown, single notice and the counter pass. Left: (1) cancelling an event with a 5 MB text of line breaks and hidden characters 0.9 s, a list of 20 pages of 8 MB 1.7 s; a realistic 5,000 events 32 ms. (2) No test for the folder syncs at `limit.ts:96`, `stop.ts:117`, `stop.ts:287`. (3) Minor: a refused page of 250 events with about 90 guests each is told as "could not be reached". (4) Minor: up to four questions still go out after the shutdown signal. Second failed review, so the user decides.
+- 2026-12-27: T8b built: the policy is read again in `Gate.#send`, the one place every write goes through, right before the send. Sent to review.
