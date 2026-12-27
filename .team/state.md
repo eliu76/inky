@@ -29,7 +29,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | blocked | user | 2 | T14b review 2 FAIL: abnormal, huge replies still delay "stop" (up to 1.7 s, 3.2 s under load); three folder syncs without a test. Waiting for the user's choice |
-| T15 | review | reviewer | 0 | T15a (Telegram adapter) built, scope clean. Lead's run: 2274 pass, 1 skipped; its 108 tests 3 of 3. T15b waits for T14 |
+| T15 | rework | backend-dev | 1 | T15a review 1 FAIL: seven huge messages from a stranger delay "stop" by 98 s. No way found for anyone else to approve. Rework 1 sent. T15b waits for T14 |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
@@ -172,3 +172,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T8b PASS, 15 of 19 tasks done. Follow-ups, together with the next change in `src/gate` (T14b): `limit.ts` `#within` must ask when the clock was set back during the wait (R1A.6) and refuse at a limit of 0; the new `refuse` entry of an approved change needs `approvalDigest`; tests for the surviving mutations. T15 split: T15a started beside T12 rework 1.
 - 2026-12-27: T12 rework 1 built. The source scan now forbids the global object, `Function`, `Reflect` and the like in `src/`, and lists every computed name that is allowed; new code (T15) may need an entry there. Second review started; a second FAIL goes to the user.
 - 2026-12-27: T15a built against a fake server; no request reached Telegram, and its documentation is blocked here, so facts come second-hand from `@grammyjs/types` 5.2.0. For the setup check with a real bot (U3): error codes, a second poller, 24 hours of keeping messages, the token's format, how 4096 is counted. For T15b: `gate/chat.ts` trims with slow patterns (the adapter bounds the length), and the list of open questions could be longer than one message and then go unsent.
+- 2026-12-27: T15a review 1 FAIL. (1) Passing over an oversized update never resets the pause. (2) A "stop" can be skipped silently with a wrong offset file. (3) 213 to 243 ms for a crafted text of the user's own. (4) Scheduled, business and guest messages are not marked. (5) A timing test fails under load. Dangerous if Telegram behaves otherwise than assumed: how a reply begins, ascending numbers, 24 hours of keeping, 4xx meaning unsent; for the check with a real bot.
