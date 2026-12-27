@@ -11,7 +11,23 @@ const source = fileURLToPath(new URL('../src', import.meta.url));
 /** The only files that may use the network. */
 const NETWORK = ['calendar/google.ts', 'chat/telegram.ts'];
 /** Modules that reach the network, or load others by a text. */
-const MODULES = /^(node:)?(http|https|http2|tls|child_process|module|vm|worker_threads)$/;
+const MODULES =
+  /^(node:)?(http|https|http2|tls|net|dgram|dns|dns\/promises|child_process|module|vm|worker_threads)$/;
+/** Globals that reach the network, or hand out any module. */
+const GLOBALS = ['fetch', 'WebSocket', 'EventSource', 'getBuiltinModule'];
+/** The server listens for the assistant: of `node:net` it may have only what that takes. */
+const LISTENS = 'server/mcp.ts';
+
+/** True for an import of `createServer`, and of the type `Socket`, and of nothing else. */
+function onlyListens(node: ts.ImportDeclaration): boolean {
+  const clause = node.importClause;
+  const bindings = clause?.namedBindings;
+  if (!clause || clause.name || !bindings || !ts.isNamedImports(bindings)) return false;
+  return bindings.elements.every((one) => {
+    const name = (one.propertyName ?? one.name).text;
+    return name === 'createServer' || (name === 'Socket' && (one.isTypeOnly || clause.isTypeOnly));
+  });
+}
 
 const isCalendar = (path: string) => path.split(sep).join('/').startsWith('calendar/');
 
@@ -84,13 +100,14 @@ function violations(root: string): string[] {
       if (!/^[./]/.test(specifier)) return undefined;
       return relative(root, resolve(dirname(path), specifier));
     };
-    const imports = (specifier: ts.Node | undefined): boolean => {
+    const imports = (specifier: ts.Node | undefined, listening = false): boolean => {
       if (!specifier) return false;
       if (!ts.isStringLiteralLike(specifier)) {
         report('an import that is not a literal');
         return false;
       }
-      if (MODULES.test(specifier.text) && !NETWORK.includes(file)) {
+      const listens = listening && /^(node:)?net$/.test(specifier.text);
+      if (MODULES.test(specifier.text) && !NETWORK.includes(file) && !listens) {
         report(`imports ${specifier.text}`);
       }
       const to = target(specifier.text);
@@ -105,7 +122,8 @@ function violations(root: string): string[] {
     const visit = (node: ts.Node): void => {
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause;
-        if (imports(node.moduleSpecifier) && gate && clause && !clause.isTypeOnly) {
+        const listening = file === LISTENS && onlyListens(node);
+        if (imports(node.moduleSpecifier, listening) && gate && clause && !clause.isTypeOnly) {
           if (clause.name) values.add(clause.name.text);
           const bindings = clause.namedBindings;
           if (bindings && ts.isNamespaceImport(bindings)) values.add(bindings.name.text);
@@ -136,6 +154,17 @@ function violations(root: string): string[] {
         }
       } else if (ts.isStringLiteralLike(node) && node.text === 'sendDirect') {
         if (file !== GATE) report('uses sendDirect');
+      } else if (ts.isStringLiteralLike(node) && GLOBALS.includes(node.text)) {
+        // As in `globalThis['fetch']`.
+        if (!NETWORK.includes(file)) report(`uses ${node.text}`);
+      } else if (
+        ts.isElementAccessExpression(node) &&
+        node.expression.getText() === 'globalThis' &&
+        !ts.isStringLiteralLike(node.argumentExpression)
+      ) {
+        report('takes a global by a name that is not a literal');
+        ts.forEachChild(node, visit);
+        return;
       } else if (ts.isStringLiteralLike(node) && node.text === 'serveAssistant') {
         report('serves more than the assistant interface');
       } else if (ts.isIdentifier(node)) {
@@ -145,7 +174,7 @@ function violations(root: string): string[] {
           report('serves more than the assistant interface');
         }
         if (node.text === 'require' || node.text === 'eval') report(`uses ${node.text}`);
-        if (node.text === 'fetch' && !NETWORK.includes(file)) report('uses fetch');
+        if (GLOBALS.includes(node.text) && !NETWORK.includes(file)) report(`uses ${node.text}`);
       }
       ts.forEachChild(node, visit);
     };
@@ -276,6 +305,23 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['main.ts', 'gate.sendDirect(operation, write, send);'],
     ['server/mcp.ts', "api['sendDirect']();"],
     ['gate/connect.ts', 'export const send = (gate) => gate.sendDirect.bind(gate);'],
+    ['main.ts', "import { connect } from 'node:net';"],
+    ['main.ts', "import { createServer } from 'node:net';"],
+    ['gate/connect.ts', "import net from 'net';"],
+    ['server/mcp.ts', "import { connect as raw } from 'node:net';"],
+    ['server/mcp.ts', "import { createServer, Socket } from 'node:net';"],
+    ['server/mcp.ts', "import * as net from 'node:net';"],
+    ['server/mcp.ts', "export { connect } from 'node:net';"],
+    ['server/mcp.ts', "const net = await import('node:net');"],
+    ['server/mcp.ts', "import tls from 'node:tls';"],
+    ['server/mcp.ts', "import http2 from 'node:http2';"],
+    ['server/mcp.ts', "import { createSocket } from 'node:dgram';"],
+    ['server/mcp.ts', "import { lookup } from 'node:dns/promises';"],
+    ['server/mcp.ts', "await globalThis['fetch']('https://example.com');"],
+    ['server/mcp.ts', "await globalThis['fe' + 'tch']('https://example.com');"],
+    ['server/mcp.ts', "const { 'fetch': send } = globalThis;"],
+    ['server/mcp.ts', "new WebSocket('wss://example.com');"],
+    ['main.ts', "process.getBuiltinModule('node:net');"],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
@@ -296,6 +342,7 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
       "import { CalendarError } from '../calendar/types.ts'; throw new CalendarError();",
     ],
     ['main.ts', 'serveAssistant(assistantApi(gate), path);'],
+    ['server/mcp.ts', "import { createServer, type Socket } from 'node:net';"],
   ])('what is allowed in %s passes: %s', (file, text) => {
     expect(planted(file, text)).toEqual([]);
   });
