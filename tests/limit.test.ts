@@ -826,15 +826,7 @@ describe('an approved change past the limit works as before', () => {
 });
 
 describe('the file of the count is synced', () => {
-  test('when it is first made', () => {
-    const path = join(folder, 'made', 'limit.json');
-    mkdirSync(join(folder, 'made'));
-    disk.steps = [];
-    createCount(path, clock);
-    expect(disk.steps).toContain(`sync ${path}`);
-  });
-
-  test('and then its folder, when it is first made', () => {
+  test('when it is first made, and then its folder', () => {
     const made = join(folder, 'made');
     mkdirSync(made);
     disk.steps = [];

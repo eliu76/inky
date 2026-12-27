@@ -237,9 +237,6 @@ function exchange(
   });
 }
 
-/** A reply with more bytes or values than are read. */
-class TooLarge extends Error {}
-
 /** The bytes of a reply as text. Throws if it is cut off, too long or too slow. */
 async function textOf(response: IncomingMessage, limit: number): Promise<string> {
   const chunks: Buffer[] = [];
@@ -247,7 +244,7 @@ async function textOf(response: IncomingMessage, limit: number): Promise<string>
   // Leaving the loop early drops the connection, and with it the rest of the body.
   for await (const chunk of response as AsyncIterable<Buffer>) {
     length += chunk.byteLength;
-    if (length > limit) throw new TooLarge();
+    if (length > limit) throw new CalendarError('too_large');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -548,8 +545,8 @@ export class GoogleCalendar implements CalendarConnection {
     } catch (error) {
       // The status of an error is known even if its text is not.
       if (!ok) return { status, text: '' };
-      const read = error instanceof TooLarge ? 'too_large' : 'unreachable';
-      throw new CalendarError(writes ? 'unknown_result' : read);
+      if (writes) throw new CalendarError('unknown_result');
+      throw error instanceof CalendarError ? error : new CalendarError('unreachable');
     }
   }
 

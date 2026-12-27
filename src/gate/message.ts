@@ -291,10 +291,10 @@ export function writeQuestion(
   let listed = Math.min(context.overlaps.length, MAX_OVERLAPS);
   // A stored description longer than a message is not escaped as a whole only to be cut.
   const long = !creates && event.description.length > MAX_MESSAGE_LENGTH;
-  const whole = long ? undefined : optional(event.description);
-  let text = assemble(whole ?? '', listed);
+  const whole = long ? '' : optional(event.description);
+  let text = assemble(whole, listed);
   while (text.length > MAX_MESSAGE_LENGTH && listed > 0) {
-    text = assemble(whole ?? '', --listed);
+    text = assemble(whole, --listed);
   }
   // A stored description is not sent again, so its start is enough. One to be sent is not cut.
   if (creates || (!long && text.length <= MAX_MESSAGE_LENGTH)) return text;

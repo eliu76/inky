@@ -9,19 +9,17 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { CalendarError, type CalEvent } from '../src/calendar/types.ts';
-import { CalendarGuard } from '../src/gate/calendar-guard.ts';
-import { Gate } from '../src/gate/gate.ts';
-import { ActionLog, type LogEntry } from '../src/gate/log.ts';
 import {
   MAX_FIELD,
   MAX_GUESTS,
-  MAX_LIST_BYTES,
-  MAX_PAGES,
   MAX_READ_CHARS,
   MAX_READ_ITEMS,
   MAX_TEXT,
-  VIEWS_PER_TURN,
-} from '../src/gate/read.ts';
+} from '../src/gate/bounds.ts';
+import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { Gate } from '../src/gate/gate.ts';
+import { ActionLog, type LogEntry } from '../src/gate/log.ts';
+import { MAX_LIST_BYTES, MAX_PAGES, VIEWS_PER_TURN } from '../src/gate/read.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { EventView, GateResponse } from '../src/types.ts';
 

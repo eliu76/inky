@@ -6,12 +6,12 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
+import { MAX_FIELD, MAX_GUESTS, MAX_TEXT } from '../src/gate/bounds.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { createCount } from '../src/gate/limit.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate, type Executor, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
-import { MAX_FIELD, MAX_GUESTS, MAX_TEXT } from '../src/gate/read.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { GateResponse } from '../src/types.ts';
 

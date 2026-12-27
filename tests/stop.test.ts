@@ -1625,13 +1625,14 @@ describe('the stop state is synced', () => {
     expect(before).toContain(renames[0]!.replace('rename', 'sync'));
   };
 
-  test('when it is first made, with the ID of its folder', () => {
+  test('when it is first made, with the ID of its folder, and then the folder', () => {
     const made = join(folder, 'made');
     mkdirSync(made);
     steps.length = 0;
     createState(join(made, 'stop.json'), clock);
     expect(steps).toContain(`sync ${join(made, 'stop.json')}`);
     expect(steps).toContain(`sync ${join(made, 'id')}`);
+    expect(steps.at(-1)).toBe(`sync ${made}`);
   });
 
   test('before a "stop" takes the place of the old state', () => {
@@ -1658,14 +1659,6 @@ describe('the stop state is synced', () => {
       expect(steps[at + 1]).toBe(`sync ${folder}`);
     },
   );
-
-  test('with its folder when it is first made', () => {
-    const made = join(folder, 'made');
-    mkdirSync(made);
-    steps.length = 0;
-    createState(join(made, 'stop.json'), clock);
-    expect(steps.at(-1)).toBe(`sync ${made}`);
-  });
 
   test('with its folder where a "stop" can only remove the file', () => {
     broken.add('rename');

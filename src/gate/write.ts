@@ -10,6 +10,15 @@ import { CalendarError, type CalendarConnection, type CalEvent } from '../calend
 import type { Clock, Failure, GateResponse, Refusal } from '../types.ts';
 import { formatRfc3339, parseRfc3339 } from '../time.ts';
 import type { FrozenProposal, Proposal } from './approvals.ts';
+import {
+  cut,
+  inTurns,
+  MAX_FIELD,
+  oversized,
+  ownTurn,
+  TooManyEvents,
+  TooMuchToRead,
+} from './bounds.ts';
 import type { CalendarGuard, Operation } from './calendar-guard.ts';
 import { StoppedError } from './calendar-guard.ts';
 import { decide } from './decide.ts';
@@ -18,21 +27,7 @@ import { limitRule, type Limited, type Place } from './limit.ts';
 import type { LogEntry } from './log.ts';
 import { limitReason, shortened, shown, span, summarise, type QuestionContext } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
-import {
-  cut,
-  inTurns,
-  instant,
-  interval,
-  isAllDay,
-  isBusy,
-  isSolo,
-  MAX_FIELD,
-  oversized,
-  ownTurn,
-  readAll,
-  TooManyEvents,
-  TooMuchToRead,
-} from './read.ts';
+import { instant, interval, isAllDay, isBusy, isSolo, readAll } from './read.ts';
 import type { OperationRequest } from './requests.ts';
 import { loadSettings, type Settings } from './settings.ts';
 import type { UndoStore } from './undo.ts';

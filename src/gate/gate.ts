@@ -15,13 +15,14 @@ import type {
   Subject,
 } from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
+import { TooManyEvents, TooMuchToRead } from './bounds.ts';
 import { CalendarGuard, StoppedError, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import { ChangeLimit, countPathBeside, LIMIT_RULE, type Limited } from './limit.ts';
 import type { ActionLog, LogEntry } from './log.ts';
 import type { QuestionContext } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
-import { read, TooManyEvents, TooMuchToRead, type ReadRequest, type Reading } from './read.ts';
+import { read, type ReadRequest, type Reading } from './read.ts';
 import { parseRequest, schemas, whyInvalid, type OperationName } from './requests.ts';
 import { loadSettings, type Settings } from './settings.ts';
 import { runUndo, undoCheck, UndoStore } from './undo.ts';
