@@ -39,7 +39,7 @@ import {
   visibilityLost,
   type Restoring,
 } from './message.ts';
-import { instant, isSolo, ownTurn } from './read.ts';
+import { instant, isSolo, oversized, ownTurn } from './read.ts';
 import { schemas } from './requests.ts';
 import type { Settings } from './settings.ts';
 import {
@@ -313,7 +313,8 @@ export class UndoStore {
       if (outcome.sent !== 'done') return false;
       try {
         const { written } = outcome;
-        const after = written ? fingerprint(written, userZone) : null;
+        // One too large to compare gets a print that nothing matches.
+        const after = !written ? null : oversized(written) ? '' : fingerprint(written, userZone);
         return this.#update(actionId, (one) => {
           one.state = 'done';
           one.after = after;

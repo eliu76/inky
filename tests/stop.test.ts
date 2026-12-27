@@ -1659,6 +1659,22 @@ describe('the stop state is synced', () => {
     },
   );
 
+  test('with its folder when it is first made', () => {
+    const made = join(folder, 'made');
+    mkdirSync(made);
+    steps.length = 0;
+    createState(join(made, 'stop.json'), clock);
+    expect(steps.at(-1)).toBe(`sync ${made}`);
+  });
+
+  test('with its folder where a "stop" can only remove the file', () => {
+    broken.add('rename');
+    steps.length = 0;
+    expect(state.stop()).toEqual({ saved: true });
+    expect(existsSync(stopPath)).toBe(false);
+    expect(steps.at(-1)).toBe(`sync ${folder}`);
+  });
+
   test('where a "stop" can only empty the file', () => {
     broken.add('rename');
     broken.add('unlink');

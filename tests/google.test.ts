@@ -519,11 +519,12 @@ describe('errors (criterion 4)', () => {
 
   test.each(BROKEN)(
     '%s: a write is unknown, a read failed, one request each',
-    async (_, answer) => {
+    async (broken, answer) => {
       const connection = await ready({ timeoutMs: 500 });
       for (const [kind, calls] of [
         ['unknown_result', WRITES],
-        ['unreachable', READS],
+        // A reply that was refused for its size is not one that never came.
+        [broken === 'a huge reply' ? 'too_large' : 'unreachable', READS],
       ] as const) {
         for (const [name, call] of calls) {
           api.requests.length = 0;
@@ -876,7 +877,23 @@ describe('how much a reply may hold', () => {
     ['values after a backslash', `["\\\\",${'0,'.repeat(MAX_REPLY_MARKS)}0]`],
   ])('too many %s are refused, also in a field that is not used', async (_, value) => {
     const body = `{"kind":"calendar#events","items":[],"x":${value}}`;
-    expect(await failure(listed(body)())).toBe('unreachable');
+    expect(await failure(listed(body)())).toBe('too_large');
+  });
+
+  test('a full page with 200 guests in every event is read', async () => {
+    const attendees = Array.from({ length: 200 }, (_, k) => ({
+      email: `first.last${k}@example.com`,
+      displayName: 'First Last',
+      responseStatus: 'accepted',
+    }));
+    const full = events(PAGE_SIZE).map((one) => ({ ...one, attendees }));
+    expect((await listed(page(full))()).events).toHaveLength(PAGE_SIZE);
+  });
+
+  test('a token for the next page that is too long for an address is not taken', async () => {
+    const next = (length: number) => listed(page([], { nextPageToken: 'n'.repeat(length) }))();
+    expect((await next(8192)).nextPageToken).toHaveLength(8192);
+    expect(await failure(next(8193))).toBe('unreachable');
   });
 
   test('what a text says is not counted', async () => {

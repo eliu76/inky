@@ -108,6 +108,11 @@ export class ChatRoute {
    * open (R3.12).
    */
   async ask(request: AskRequest, context: QuestionContext): Promise<AskUserResult> {
+    // No answer would be taken any more, so nothing is asked.
+    if (this.#closing) {
+      this.#note(request.proposal.action, 'refuse', 'shutting_down', request.actionId);
+      return { ok: false, reason: 'shutting_down' };
+    }
     const loaded = loadSettings(this.#settingsPath);
     if (!loaded.ok) {
       this.#note(request.proposal.action, 'refuse', 'settings_invalid', request.actionId);

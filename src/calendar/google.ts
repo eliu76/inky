@@ -46,9 +46,11 @@ export const PAGE_SIZE = 250;
 /**
  * Commas and opening brackets of a reply, outside strings. It bounds what parsing and checking can
  * cost, however a reply is shaped, so that neither delays "stop" for long. A full page takes about
- * 40 for an event, and 6 more for each of its guests.
+ * 80 for an event, and about 4 more for each of its guests, so 200 guests in each of 250 fit.
  */
-export const MAX_REPLY_MARKS = 100_000;
+export const MAX_REPLY_MARKS = 250_000;
+/** Of the token for the next page: it is written into the next address. */
+const MAX_PAGE_TOKEN = 8192;
 /** A token is renewed this long before it ends. */
 const TOKEN_MARGIN_MS = 60_000;
 
@@ -127,7 +129,7 @@ const page = z.object({
   kind: z.literal('calendar#events'),
   // Counted first: a page that holds more than was asked for is not looked at item by item.
   items: z.array(z.unknown()).max(PAGE_SIZE).pipe(z.array(event)),
-  nextPageToken: z.string().min(1).optional(),
+  nextPageToken: z.string().min(1).max(MAX_PAGE_TOKEN).optional(),
 });
 
 const token = z.object({
@@ -235,6 +237,9 @@ function exchange(
   });
 }
 
+/** A reply with more bytes or values than are read. */
+class TooLarge extends Error {}
+
 /** The bytes of a reply as text. Throws if it is cut off, too long or too slow. */
 async function textOf(response: IncomingMessage, limit: number): Promise<string> {
   const chunks: Buffer[] = [];
@@ -242,7 +247,7 @@ async function textOf(response: IncomingMessage, limit: number): Promise<string>
   // Leaving the loop early drops the connection, and with it the rest of the body.
   for await (const chunk of response as AsyncIterable<Buffer>) {
     length += chunk.byteLength;
-    if (length > limit) throw new Error('too long');
+    if (length > limit) throw new TooLarge();
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -448,8 +453,11 @@ export class GoogleCalendar implements CalendarConnection {
     otherwise: CalendarErrorKind,
   ): Promise<z.infer<T>> {
     await nextTurn();
+    // After a write, which was answered but not confirmed, the result is unknown all the same.
+    if (hasTooManyMarks(text)) {
+      throw new CalendarError(otherwise === 'unreachable' ? 'too_large' : otherwise);
+    }
     try {
-      if (hasTooManyMarks(text)) throw new Error('too many values');
       return schema.parse(JSON.parse(text));
     } catch {
       // Neither error is passed on: both can quote the reply.
@@ -537,10 +545,11 @@ export class GoogleCalendar implements CalendarConnection {
     if (status === 401) this.#access = undefined;
     try {
       return { status, text: await textOf(response, ok ? MAX_REPLY_BYTES : MAX_ERROR_BYTES) };
-    } catch {
+    } catch (error) {
       // The status of an error is known even if its text is not.
       if (!ok) return { status, text: '' };
-      throw new CalendarError(writes ? 'unknown_result' : 'unreachable');
+      const read = error instanceof TooLarge ? 'too_large' : 'unreachable';
+      throw new CalendarError(writes ? 'unknown_result' : read);
     }
   }
 

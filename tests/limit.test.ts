@@ -834,6 +834,14 @@ describe('the file of the count is synced', () => {
     expect(disk.steps).toContain(`sync ${path}`);
   });
 
+  test('and then its folder, when it is first made', () => {
+    const made = join(folder, 'made');
+    mkdirSync(made);
+    disk.steps = [];
+    createCount(join(made, 'limit.json'), clock);
+    expect(disk.steps).toEqual([`sync ${join(made, 'limit.json')}`, `sync ${made}`]);
+  });
+
   test('before it takes the place of the old one, at every save', async () => {
     disk.steps = [];
     await gate.handle(
@@ -1131,6 +1139,81 @@ describe('the last look at the policy', () => {
     const { answer } = await during(soloMove, () => writeFileSync(countPath, 'x'));
     expect(answer).toMatchObject({ reason: 'policy', message: OVER });
     expect(writes()).toEqual([]);
+  });
+
+  test.each<[string, () => void]>([
+    ['the clock is set back', () => clock.setWallClock('2026-03-02T09:59:00-08:00')],
+    [
+      'the limit is 0 and the count was emptied',
+      () => {
+        setLimit(0);
+        writeFileSync(countPath, '{"latest":0,"changes":[],"version":1}\n');
+      },
+    ],
+  ])('if %s during the wait, nothing is sent', async (_, change) => {
+    const { answer } = await during(soloMove, change);
+    expect(answer).toMatchObject({ reason: 'policy', message: OVER });
+    expect(writes()).toEqual([]);
+  });
+
+  /** The refusals logged for one action. */
+  const refusals = (actionId: string) =>
+    entries().filter((e) => e.actionId === actionId && e.decision === 'refuse');
+
+  const others = (action: string, verdict: string) =>
+    setRule(action, `{ solo: allow, others: ${verdict} }`);
+
+  test('a change without a code to an event with a guest is judged as one with others', async () => {
+    others('move_event', 'allow');
+    meeting();
+    const held = { ...soloMove, set: direct(() => move('meeting')) };
+    const { answer } = await during(held, () => others('move_event', 'refuse'));
+    expect(answer).toMatchObject({ status: 'refused', reason: 'policy', message: REFUSED });
+    expect(writes()).toEqual([]);
+  });
+
+  test('and so is its undo without a code', async () => {
+    writeFileSync(
+      policyPath,
+      shipped.replace(/(move_event|undo_move): .*/g, '$1: { solo: allow, others: allow }'),
+    );
+    meeting();
+    expect((await move('meeting')).status).toBe('ok');
+    const held = { ...DIRECT[4]![1], set: direct(() => undo()) };
+    const { before, answer } = await during(held, () => others('undo_move', 'refuse'));
+    expect(answer).toMatchObject({ status: 'refused', reason: 'policy', message: REFUSED });
+    expect(writes()).toHaveLength(before.writes);
+  });
+
+  test.each<[string, () => void, string]>([
+    ['the rule', () => setRule('move_event', 'refuse'), 'move_event'],
+    ['the limit', () => setLimit(0), RULE],
+  ])('refused by %s, it has one entry that names it all', async (_, change, rule) => {
+    const { answer } = await during(soloMove, change);
+    const { actionId } = answer as GateResponse;
+    expect(refusals(actionId)).toEqual([
+      expect.objectContaining({
+        action: 'move_event',
+        actionId,
+        conversation: 'conversation-1',
+        eventId: 'mine',
+        rule,
+      }),
+    ]);
+  });
+
+  test('refused after "yes", the entry has the digest of the approval', async () => {
+    await during(APPROVED[1]![1], () => setRule('move_event', 'refuse'));
+    const approved = entries().find((e) => e.decision === 'approved')!;
+    expect(approved.approvalDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(refusals(approved.actionId)).toEqual([
+      expect.objectContaining({
+        rule: 'move_event',
+        approvalDigest: approved.approvalDigest,
+        eventId: 'meeting',
+        conversation: 'conversation-1',
+      }),
+    ]);
   });
 
   test.each<[string, string, boolean]>([

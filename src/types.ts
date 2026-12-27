@@ -63,6 +63,7 @@ export type Failure =
   | 'auth_expired'
   | 'turned_down'
   | 'try_again'
+  | 'too_large'
   | 'not_found'
   | 'conflict'
   | 'duplicate'

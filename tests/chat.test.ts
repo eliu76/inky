@@ -414,6 +414,19 @@ describe('"stop" and "start" reach the gate', () => {
   });
 });
 
+describe('after the shutdown signal', () => {
+  test('no new question is sent', async () => {
+    route.close();
+    expect(await route.ask(request(), { overlaps: [] })).toEqual({
+      ok: false,
+      reason: 'shutting_down',
+    });
+    expect(chat.sent).toEqual([]);
+    expect(gate.openApprovals()).toEqual([]);
+    expect(entries().at(-1)).toMatchObject({ decision: 'refuse', rule: 'shutting_down' });
+  });
+});
+
 describe('a question that is not delivered (R3.12)', () => {
   const refused = { ok: false, reason: 'chat_unavailable' };
 

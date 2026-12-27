@@ -19,14 +19,19 @@ import type { LogEntry } from './log.ts';
 import { limitReason, shortened, shown, span, summarise, type QuestionContext } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
 import {
+  cut,
+  inTurns,
   instant,
   interval,
   isAllDay,
   isBusy,
   isSolo,
+  MAX_FIELD,
+  oversized,
   ownTurn,
   readAll,
   TooManyEvents,
+  TooMuchToRead,
 } from './read.ts';
 import type { OperationRequest } from './requests.ts';
 import { loadSettings, type Settings } from './settings.ts';
@@ -77,6 +82,8 @@ export type WriteContext = {
 };
 
 const MAX_LISTED = 5;
+/** Of the title of an overlapping event, in a question, a note or a result. */
+const MAX_OVERLAP_TITLE = 200;
 const DAY_MS = 86_400_000;
 /** The last instant that RFC 3339 can write. */
 const LAST_MS = Date.UTC(9999, 11, 31, 23, 59, 59);
@@ -88,11 +95,13 @@ const NOT_SAVED = `Inky could not save what it needs for undo. ${UNCHANGED} Chec
 /** A connection keeps the calendar it was made for, so a changed setting needs a new one. */
 export const WRONG_CALENDAR =
   'The settings name another calendar than the one Inky is connected to. Restart Inky.';
+const TOO_MUCH = `Your calendar holds too much at or around that event or time to read at once, so Inky could not check it. ${UNCHANGED} You can make this change in your calendar yourself.`;
 const CALENDAR_FAILED: Record<Exclude<Failure, 'stopped' | 'internal_error'>, string> = {
   unreachable: `Your calendar could not be reached. ${UNCHANGED}`,
   auth_expired: `Access to your calendar has expired. It has to be connected again. ${UNCHANGED}`,
   turned_down: `Your calendar turned the request down. ${UNCHANGED} Check the settings and your rights to this calendar.`,
   try_again: `Your calendar did not take the request just now. ${UNCHANGED} Try again later.`,
+  too_large: TOO_MUCH,
   not_found: `The event or the calendar was not found. ${UNCHANGED}`,
   conflict: `The event was changed just before, so nothing was changed.`,
   duplicate: `The calendar says this event is there already, so nothing new was created.`,
@@ -125,6 +134,7 @@ export function readProblem(error: unknown, operation: Operation): Problem {
   if (!operation.live || error instanceof StoppedError) {
     return failed('stopped', `"stop" ended this before it was sent. ${UNCHANGED}`);
   }
+  if (error instanceof TooMuchToRead) return failed('internal_error', TOO_MUCH);
   if (error instanceof TooManyEvents) {
     return failed('internal_error', `There are too many events around that time. ${UNCHANGED}`);
   }
@@ -235,6 +245,11 @@ export async function readTarget(
   if (isAllDay(event)) {
     return refused('all_day', `Inky does not change all-day events. ${UNCHANGED}`);
   }
+  // Before any of it is compared, shown or stored.
+  if (oversized(event)) {
+    const message = `This event holds more text or more guests than Inky can compare and show, so Inky does not change it. Change it in your calendar yourself. ${UNCHANGED}`;
+    return refused('unsupported_event', message);
+  }
   const from = instant(event.start, timeZone);
   const to = instant(event.end, timeZone);
   const start = from === undefined ? undefined : writtenTime(from, timeZone);
@@ -292,9 +307,12 @@ export async function findOverlaps(
     new Date(times.from - 2 * DAY_MS).toISOString(),
     new Date(Math.min(times.to + 2 * DAY_MS, LAST_MS)).toISOString(),
   );
-  const overlapping = events
-    .filter((event) => event.id !== except && isBusy(event))
-    .map((event) => ({ event, at: interval(event, timeZone) }))
+  const busy = events.filter((event) => event.id !== except && isBusy(event));
+  const timed = await inTurns(source.operation, busy, (event) => ({
+    event,
+    at: interval(event, timeZone),
+  }));
+  const overlapping = timed
     .filter(({ at }) => at.to > at.from && at.from < times.to && at.to > times.from)
     .sort((a, b) => (a.at.from < b.at.from ? -1 : a.at.from > b.at.from ? 1 : 0));
   return {
@@ -305,7 +323,7 @@ export async function findOverlaps(
       const end = at.unreadable ? undefined : writtenTime(at.to, timeZone);
       return {
         id: event.id,
-        title: typeof event.summary === 'string' ? event.summary : '',
+        title: typeof event.summary === 'string' ? cut(event.summary, MAX_OVERLAP_TITLE) : '',
         ...(start && end ? { start, end } : {}),
       };
     }),
@@ -554,6 +572,10 @@ function notAsked(reason: string, stopped: boolean): Problem {
     return refused('log_unavailable', `The action log cannot be written. ${UNCHANGED}`);
   }
   if (stopped || reason === 'stopped') return refused('stopped', `Inky is stopped. ${UNCHANGED}`);
+  if (reason === 'shutting_down') {
+    const message = `Inky is shutting down, so the question was not sent. ${UNCHANGED}`;
+    return refused('chat_unavailable', message);
+  }
   if (reason === 'message_too_long') {
     const message = `The question is too long for the approval chat, so it was not asked. ${UNCHANGED}`;
     return refused('chat_unavailable', message);
@@ -702,7 +724,8 @@ export async function runDirect(
   // Made before the write: nothing that can throw may come between a write and its reply.
   const overlapping = overlapNote(found, settings.timezone, false);
   const overlaps = found.listed.map(({ id, title, start, end }) => ({
-    eventId: id,
+    // Outside text: a longer one is no ID that could be used.
+    eventId: id.length <= MAX_FIELD ? id : '',
     start,
     end,
     untrusted: { title },

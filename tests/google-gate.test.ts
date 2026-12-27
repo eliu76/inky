@@ -18,6 +18,7 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { asReply, FAKE_CREDENTIALS, FakeGoogleApi, reply } from '../fakes/google-api.ts';
+import { MAX_REPLY_MARKS } from '../src/calendar/google.ts';
 import { init, layout, startGate, type GateOptions, type RunningGate } from '../src/main.ts';
 import type { GateResponse } from '../src/types.ts';
 
@@ -276,6 +277,35 @@ describe('the whole process with Google (criterion 8)', () => {
     await say(`yes ${code()}`);
     expect(chat.sent.at(-1)).toContain(`${LATER_WRITE} Its approval is used up.`);
     expect(written()).toEqual(['POST']);
+  });
+});
+
+describe('a reply that is too large is not called unreachable', () => {
+  const IN_RANGE =
+    'There is too much in your calendar for that range to read at once, so none is shown. Ask for a shorter range.';
+  const AROUND =
+    'Your calendar holds too much at or around that event or time to read at once, so Inky could not check it. Nothing was changed. You can make this change in your calendar yourself.';
+  const huge = (response: ServerResponse) =>
+    reply(response, 200, {
+      kind: 'calendar#events',
+      items: [],
+      x: Array<number>(MAX_REPLY_MARKS).fill(0),
+    });
+
+  test.each([
+    ['list_events', RANGE, IN_RANGE],
+    ['create_event', CREATE, AROUND],
+    ['cancel_event', { eventId: 'meeting' }, AROUND],
+  ])('%s says so, and changes nothing', async (name, args, message) => {
+    await start();
+    api.next(huge);
+    expect(await ask(name, args)).toMatchObject({
+      status: 'failed',
+      reason: 'too_large',
+      message,
+    });
+    expect(written()).toEqual([]);
+    expect(chat.sent).toEqual([]);
   });
 });
 

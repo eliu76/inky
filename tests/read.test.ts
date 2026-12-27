@@ -1,6 +1,10 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import {
+  serializeMessage,
+  STDIO_DEFAULT_MAX_BUFFER_SIZE,
+} from '@modelcontextprotocol/sdk/shared/stdio.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeClock } from '../fakes/clock.ts';
@@ -8,7 +12,16 @@ import { CalendarError, type CalEvent } from '../src/calendar/types.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
-import { MAX_PAGES, VIEWS_PER_TURN } from '../src/gate/read.ts';
+import {
+  MAX_FIELD,
+  MAX_GUESTS,
+  MAX_LIST_BYTES,
+  MAX_PAGES,
+  MAX_READ_CHARS,
+  MAX_READ_ITEMS,
+  MAX_TEXT,
+  VIEWS_PER_TURN,
+} from '../src/gate/read.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { EventView, GateResponse } from '../src/types.ts';
 
@@ -525,5 +538,130 @@ describe('thousands of events do not hold the event loop', () => {
     gate.stop('user');
     expect(await reading).toMatchObject({ status: 'failed', reason: 'stopped' });
     expect(spy.mock.calls.length).toBeLessThan(1000 * 4);
+  });
+});
+
+describe('large calendar data is bounded, so that "stop" is not kept waiting', () => {
+  const TOO_MUCH =
+    'There is too much in your calendar for that range to read at once, so none is shown. Ask for a shorter range.';
+  const long = (character: string) => character.repeat(MAX_TEXT + 1);
+  const guests = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ email: `guest${i}@example.com` }));
+
+  /** The turns of the event loop the gate asks for. */
+  async function turnsOf(work: () => Promise<unknown>): Promise<number> {
+    const turns = vi.spyOn(globalThis, 'setImmediate');
+    await work();
+    const count = turns.mock.calls.length;
+    turns.mockRestore();
+    return count;
+  }
+
+  test('a long text or guest list is shortened, and said to be', async () => {
+    seed('a', 10, {
+      summary: long('t'),
+      description: long('d'),
+      location: long('l'),
+      attendees: [
+        { email: 'x@example.com', displayName: 'n'.repeat(MAX_FIELD + 1) },
+        ...guests(MAX_GUESTS),
+      ],
+    });
+    const response = await list();
+    expect(response).toMatchObject({ note: 'Some long texts or guest lists were shortened.' });
+    const [one] = events(response);
+    for (const [field, character] of [
+      ['title', 't'],
+      ['description', 'd'],
+      ['location', 'l'],
+    ] as const) {
+      expect(one!.untrusted[field]).toBe(`${character.repeat(MAX_TEXT)} (shortened)`);
+    }
+    expect(one!.guestAddresses).toHaveLength(MAX_GUESTS);
+    expect(one!.untrusted.guestNames).toEqual([`${'n'.repeat(MAX_FIELD)} (shortened)`]);
+  });
+
+  test('a text of just the longest length is whole, and nothing is said', async () => {
+    seed('a', 10, { description: 'd'.repeat(MAX_TEXT) });
+    const response = await list();
+    expect(response).not.toHaveProperty('note');
+    expect(events(response)[0]!.untrusted.description).toHaveLength(MAX_TEXT);
+  });
+
+  test('an ID too long to be one is left out', async () => {
+    seed('a'.repeat(MAX_FIELD + 1), 10);
+    expect(events(await list())[0]!.eventId).toBe('');
+  });
+
+  /** `count` events, `perPage` to a page. */
+  function fill(count: number, perPage: number, extra: Partial<CalEvent>): void {
+    calendar.pageSize = perPage;
+    for (let n = 0; n < count; n++) seed(`e${n}`, 10, extra);
+  }
+
+  test.each(OPERATIONS)('%s ends once the texts of all pages are too much', async (name, args) => {
+    const perPage = 10;
+    fill(19 * perPage, perPage, { description: 'd'.repeat(MAX_TEXT) });
+    const response = await gate.handle(name, args, ctx);
+    expect(response).toMatchObject({ reason: 'internal_error', message: TOO_MUCH });
+    expect(response).not.toHaveProperty('result');
+    // No page after the one that passed the bound.
+    expect(calendar.requests).toHaveLength(Math.ceil(MAX_READ_CHARS / (perPage * MAX_TEXT)));
+    expect(entries().at(-1)).toMatchObject({ result: 'too_much_to_read' });
+  });
+
+  test.each(OPERATIONS)('%s ends once the guests of all pages are too many', async (name, args) => {
+    fill(15, 1, { attendees: guests(MAX_READ_ITEMS / 10) });
+    const response = await gate.handle(name, args, ctx);
+    expect(response).toMatchObject({ reason: 'internal_error', message: TOO_MUCH });
+    expect(calendar.requests).toHaveLength(10);
+  });
+
+  test('a list that would be too long to send is refused, though free time is found', async () => {
+    const count = Math.ceil(MAX_LIST_BYTES / MAX_TEXT) + 1;
+    expect(count * MAX_TEXT).toBeLessThan(MAX_READ_CHARS);
+    fill(count, 10, { description: 'd'.repeat(MAX_TEXT) });
+    expect(await list()).toMatchObject({ reason: 'internal_error', message: TOO_MUCH });
+    expect(await gate.handle('find_free_time', FIND, ctx)).toMatchObject({ status: 'ok' });
+  });
+
+  test('the longest list is one that the client of the MCP SDK still takes', async () => {
+    // Control characters take the most room: six bytes each, and seven once escaped again.
+    const description = '\u0001'.repeat(MAX_TEXT);
+    const count = Math.floor(MAX_LIST_BYTES / (7 * MAX_TEXT));
+    fill(count, 5, { description });
+    const response = await list();
+    expect(events(response)).toHaveLength(count);
+    const text = JSON.stringify(response);
+    const message = serializeMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      result: { content: [{ type: 'text', text }], isError: false },
+    });
+    expect(Buffer.byteLength(message)).toBeLessThan(STDIO_DEFAULT_MAX_BUFFER_SIZE);
+    seed('one-more', 11, { description });
+    expect(await list()).toMatchObject({ message: TOO_MUCH });
+  });
+
+  test('large events are written out a few in each turn', async () => {
+    const description = 'd'.repeat(MAX_TEXT);
+    for (let n = 0; n < 40; n++) seed(`e${n}`, 10, { description });
+    // 4 MB, and at most about half a megabyte in one turn.
+    expect(await turnsOf(list)).toBeGreaterThanOrEqual(7);
+  });
+
+  test.each(OPERATIONS)('%s works out many times in several turns', async (name, args) => {
+    for (let n = 0; n < 2000; n++) seed(`e${n}`, 10);
+    const few = await turnsOf(() => gate.handle(name, args, ctx));
+    // One for each 500, besides those there were before.
+    expect(few).toBeGreaterThanOrEqual(name === 'list_events' ? 20 + 3 : 3);
+  });
+
+  test('a time too long to be one is not parsed', async () => {
+    const start = { dateTime: `2026-03-09T10:00:00.${'0'.repeat(100)}-07:00` };
+    seed('a', 10, { start });
+    const listEvents = async () => ({ events: calendar.events() });
+    gate = build({ calendar: Object.assign(Object.create(calendar), { listEvents }) });
+    expect(events(await list())[0]).toMatchObject({ start: '', busy: true });
   });
 });

@@ -56,6 +56,10 @@ const count = z.strictObject({
 
 type Count = z.infer<typeof count>;
 
+/** The latest time the count knows the clock to have read. */
+const latestIn = ({ latest, changes }: Count) =>
+  changes.reduce((most, { at }) => Math.max(most, at), latest);
+
 const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = constants;
 
 /** Where the count is: beside the undo records, in a file of its own. */
@@ -163,10 +167,15 @@ export class ChangeLimit {
     });
   }
 
-  /** False also if the count cannot be told, as the change would then be asked (R1A.6). */
+  /**
+   * False also at a limit of 0, and if the count cannot be told, a clock set back meanwhile
+   * included: the change would then be asked (R1A.6).
+   */
   #within(limit: number): boolean {
     try {
-      return this.#counted(this.#read()).length <= limit;
+      const saved = this.#read();
+      const behind = !(this.#clock.now().getTime() >= latestIn(saved));
+      return limit > 0 && !behind && this.#counted(saved).length <= limit;
     } catch {
       return false;
     }
@@ -177,8 +186,7 @@ export class ChangeLimit {
     let found: Count | 'count_unknown' | 'clock_behind';
     try {
       found = this.#read();
-      const latest = found.changes.reduce((most, { at }) => Math.max(most, at), found.latest);
-      if (!(this.#clock.now().getTime() >= latest)) found = 'clock_behind';
+      if (!(this.#clock.now().getTime() >= latestIn(found))) found = 'clock_behind';
     } catch {
       found = 'count_unknown';
     }

@@ -276,23 +276,28 @@ export function writeQuestion(
   }
   after.push(`Reply "yes ${code}" or "no ${code}" within 15 minutes.`);
 
+  // Written once, not once for each try below: it is outside text and can be long.
+  const location = optional(event.location);
   const assemble = (description: string, listed: number) =>
     [
       ...before,
       `Description: ${description}`,
-      `Location: ${optional(event.location)}`,
+      `Location: ${location}`,
       ...overlapLines(listed),
       ...after,
     ].join('\n');
 
   // Others can add overlapping events, so these give way first.
   let listed = Math.min(context.overlaps.length, MAX_OVERLAPS);
-  let text = assemble(optional(event.description), listed);
+  // A stored description longer than a message is not escaped as a whole only to be cut.
+  const long = !creates && event.description.length > MAX_MESSAGE_LENGTH;
+  const whole = long ? undefined : optional(event.description);
+  let text = assemble(whole ?? '', listed);
   while (text.length > MAX_MESSAGE_LENGTH && listed > 0) {
-    text = assemble(optional(event.description), --listed);
+    text = assemble(whole ?? '', --listed);
   }
   // A stored description is not sent again, so its start is enough. One to be sent is not cut.
-  if (text.length <= MAX_MESSAGE_LENGTH || creates) return text;
+  if (creates || (!long && text.length <= MAX_MESSAGE_LENGTH)) return text;
   const characters = [...event.description];
   const cut = (kept: number) =>
     assemble(

@@ -11,6 +11,7 @@ import { createCount } from '../src/gate/limit.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate, type Executor, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
+import { MAX_FIELD, MAX_GUESTS, MAX_TEXT } from '../src/gate/read.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { GateResponse } from '../src/types.ts';
 
@@ -1359,5 +1360,129 @@ describe('requests at the same moment take turns', () => {
     for (const response of await Promise.all(undoing)) expect(response.status).toBe('ok');
     expect(recorded()).toBe(1);
     expect(results()).toBe(COUNT);
+  });
+});
+
+describe('an event too large to compare and show is never changed', () => {
+  const TOO_BIG =
+    'This event holds more text or more guests than Inky can compare and show, so Inky does not change it. Change it in your calendar yourself. Nothing was changed.';
+  const huge = '\u202e\n'.repeat(MAX_TEXT);
+  const long = 'x'.repeat(MAX_FIELD + 1);
+
+  /** The longest text that is gone through match by match, or written as JSON, during `work`. */
+  async function longestWorked(work: () => Promise<unknown>): Promise<number> {
+    let longest = 0;
+    const replace = String.prototype.replace;
+    const json = JSON.stringify;
+    vi.spyOn(String.prototype, 'replace').mockImplementation(function (this: string, ...args) {
+      longest = Math.max(longest, this.length);
+      return replace.apply(this, args as Parameters<typeof replace>);
+    });
+    vi.spyOn(JSON, 'stringify').mockImplementation((...args) => {
+      const written = json(...(args as Parameters<typeof json>));
+      longest = Math.max(longest, written?.length ?? 0);
+      return written;
+    });
+    await work();
+    vi.restoreAllMocks();
+    return longest;
+  }
+
+  test.each<[string, Partial<CalEvent>]>([
+    ['title', { summary: huge }],
+    ['description', { description: huge }],
+    ['location', { location: huge }],
+    ['kind', { eventType: long }],
+    ['visibility', { visibility: long }],
+    ['organizer address', { organizer: { email: long, self: true } }],
+    ['guest address', { attendees: [{ email: long }] }],
+    ['guest name', { attendees: [{ email: 'a@example.com', displayName: long }] }],
+    [
+      'guest list',
+      { attendees: Array.from({ length: MAX_GUESTS + 1 }, () => ({ email: 'a@example.com' })) },
+    ],
+  ])('by its %s: refused, and not worked through', async (_, extra) => {
+    seed('big', extra);
+    const longest = await longestWorked(async () => {
+      for (const request of [() => move('big'), () => cancel('big')]) {
+        expect(await request()).toMatchObject({
+          status: 'refused',
+          reason: 'unsupported_event',
+          message: TOO_BIG,
+        });
+      }
+    });
+    expect(longest).toBeLessThan(5000);
+    expect(writes()).toEqual([]);
+    expect(chat.sent).toEqual([]);
+  });
+
+  test('the longest text that is taken is compared to its last character', async () => {
+    seed('big', { ...withSam, description: 'd'.repeat(MAX_TEXT) });
+    expect(await cancel('big')).toMatchObject({ status: 'pending_approval' });
+    expect(question()).toContain('more characters left out');
+    calendar.externalEdit('big', { description: `${'d'.repeat(MAX_TEXT - 1)}e` });
+    await yes();
+    expect(writes()).toEqual([]);
+    expect(chat.sent.join('\n')).toContain('the event was changed after you were asked');
+  });
+
+  test('one that grows too long after the question is not changed by "yes"', async () => {
+    seed('big', withSam);
+    expect(await cancel('big')).toMatchObject({ status: 'pending_approval' });
+    calendar.externalEdit('big', { description: huge });
+    await yes();
+    expect(writes()).toEqual([]);
+    expect(reply()).toContain(`${TOO_BIG} Its approval is used up.`);
+  });
+
+  test('an overlap with a huge title is named by its start, and said to be shortened', async () => {
+    seed('busy', {
+      summary: 't'.repeat(MAX_TEXT * 10),
+      start: { dateTime: LATER.start },
+      end: { dateTime: LATER.end },
+    });
+    let response: GateResponse | undefined;
+    const longest = await longestWorked(async () => (response = await create()));
+    expect(longest).toBeLessThan(5000);
+    expect(response).toMatchObject({
+      result: { overlaps: [{ untrusted: { title: `${'t'.repeat(200)} (shortened)` } }] },
+    });
+    await invite();
+    expect(question()).toContain(`«${'t'.repeat(98)}» (shortened)`);
+  });
+
+  test('a move answered with a huge event is not undone as if it were compared', async () => {
+    seed('mine');
+    const patch = calendar.patchEventTime.bind(calendar);
+    vi.spyOn(calendar, 'patchEventTime').mockImplementation(async (...args) => ({
+      ...(await patch(...args)),
+      description: huge,
+    }));
+    let longest = await longestWorked(async () => {
+      expect(await move('mine')).toMatchObject({ status: 'ok' });
+    });
+    expect(longest).toBeLessThan(5000);
+    longest = await longestWorked(async () => {
+      expect(await gate.handle('undo', {}, ctx)).toMatchObject({ reason: 'event_changed' });
+    });
+    expect(longest).toBeLessThan(5000);
+  });
+});
+
+describe('a request under way when the gate is told to shut down', () => {
+  test('asks nothing, and says why', async () => {
+    const hold = calendar.holdReply('listEvents');
+    const asking = invite();
+    await hold.received;
+    route.close();
+    hold.release();
+    expect(await asking).toMatchObject({
+      status: 'refused',
+      reason: 'chat_unavailable',
+      message: 'Inky is shutting down, so the question was not sent. Nothing was changed.',
+    });
+    expect(chat.sent).toEqual([]);
+    expect(writes()).toEqual([]);
   });
 });

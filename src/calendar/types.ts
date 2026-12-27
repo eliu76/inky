@@ -72,14 +72,15 @@ export interface CalendarConnection {
 
 /**
  * `turned_down`: the service will not do this request. `try_again`: it did not do it just now, for
- * an old token or too many requests. Both, like every kind but `unknown_result`, say after a write
- * that nothing changed.
+ * an old token or too many requests. `too_large`: a read was answered with more than is taken in.
+ * All of these, like every kind but `unknown_result`, say after a write that nothing changed.
  */
 export type CalendarErrorKind =
   | 'unreachable'
   | 'auth_expired'
   | 'turned_down'
   | 'try_again'
+  | 'too_large'
   | 'not_found'
   | 'conflict'
   | 'duplicate'

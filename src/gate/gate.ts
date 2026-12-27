@@ -21,7 +21,7 @@ import { ChangeLimit, countPathBeside, LIMIT_RULE, type Limited } from './limit.
 import type { ActionLog, LogEntry } from './log.ts';
 import type { QuestionContext } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
-import { read, TooManyEvents, type ReadRequest, type Reading } from './read.ts';
+import { read, TooManyEvents, TooMuchToRead, type ReadRequest, type Reading } from './read.ts';
 import { parseRequest, schemas, whyInvalid, type OperationName } from './requests.ts';
 import { loadSettings, type Settings } from './settings.ts';
 import { runUndo, undoCheck, UndoStore } from './undo.ts';
@@ -86,7 +86,10 @@ export type AskResult =
 export type AskUserResult =
   | AskResult
   /** `approval_ended`: delivered, but ended meanwhile, for example by "stop". */
-  | { ok: false; reason: 'chat_unavailable' | 'message_too_long' | 'approval_ended' };
+  | {
+      ok: false;
+      reason: 'chat_unavailable' | 'message_too_long' | 'approval_ended' | 'shutting_down';
+    };
 
 /** Thrown by a delivery to give the log a more exact reason than `chat_unavailable`. */
 export class Undeliverable extends Error {
@@ -140,7 +143,11 @@ export type Ruled = {
 };
 
 /** What `#send` looks at before it calls `send`. */
-type LastLook = Partial<Ruled> & { approved: boolean; claim?: () => GateResponse | null };
+type LastLook = Partial<Ruled> & {
+  approved: boolean;
+  approvalDigest?: string;
+  claim?: () => GateResponse | null;
+};
 
 /** `what` is in gate words only: it is shown to the user. */
 export type DirectWrite = {
@@ -168,6 +175,7 @@ const failures: Record<Failure, true> = {
   auth_expired: true,
   turned_down: true,
   try_again: true,
+  too_large: true,
   not_found: true,
   conflict: true,
   duplicate: true,
@@ -282,6 +290,8 @@ const REFUSALS = {
   log_unavailable: `The action log cannot be written, so this is refused. ${NOT_DONE}`,
   internal_error: 'Something went wrong inside Inky, so this is refused. Nothing was changed.',
 };
+const TOO_MUCH_IN_RANGE =
+  'There is too much in your calendar for that range to read at once, so none is shown. Ask for a shorter range.';
 const NOT_READ: Partial<Record<Failure, string>> = {
   unreachable: 'Your calendar could not be reached. Try again later.',
   auth_expired: 'Access to your calendar has expired. It has to be connected again.',
@@ -289,6 +299,7 @@ const NOT_READ: Partial<Record<Failure, string>> = {
     'Your calendar turned the request down. Check the settings and your rights to this calendar.',
   try_again: 'Your calendar did not take the request just now. Try again later.',
   not_found: 'The calendar was not found. Check the settings.',
+  too_large: TOO_MUCH_IN_RANGE,
   not_connected: 'No calendar is connected.',
 };
 
@@ -653,6 +664,9 @@ export class Gate implements GateApi {
       if (!operation.live || error instanceof StoppedError) {
         return failed('stopped', '"stop" ended this read. Nothing was changed.');
       }
+      if (error instanceof TooMuchToRead) {
+        return failed('internal_error', TOO_MUCH_IN_RANGE, 'too_much_to_read');
+      }
       if (error instanceof TooManyEvents) {
         const message =
           'There are too many events in that range to read them all, so none are shown. Ask for a shorter range.';
@@ -924,6 +938,7 @@ export class Gate implements GateApi {
       eventId: proposal.eventId,
       conversation,
       approved: true,
+      approvalDigest: approval.digest,
     };
     try {
       const approved = { actionId, conversation, proposal, shownOverlapIds };
@@ -959,10 +974,10 @@ export class Gate implements GateApi {
   #policyNow(actionId: string, look: LastLook, after: string): GateResponse | undefined {
     // Only a gate that a test gave its own executor or writes has no policy file.
     if (!this.#config) return undefined;
-    const { action, subject, eventId, conversation, approved, within } = look;
+    const { action, subject, eventId, conversation, approved, within, approvalDigest } = look;
     const no = (reason: 'policy' | 'policy_invalid', rule: string, message: string) => {
       const entry = { action: action ?? 'unknown', actionId, conversation, eventId };
-      this.#tryWrite({ ...entry, decision: 'refuse', rule });
+      this.#tryWrite({ ...entry, approvalDigest, decision: 'refuse', rule });
       return { status: 'refused' as const, actionId, reason, message: `${message}${after}` };
     };
     const loaded = loadPolicy(this.#config.policyPath);

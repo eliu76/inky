@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { Proposal } from '../src/gate/approvals.ts';
 import {
   MAX_MESSAGE_LENGTH,
@@ -388,6 +388,30 @@ describe('long texts', () => {
       }
     },
   );
+
+  test('a long stored description is not escaped as a whole only to be cut', () => {
+    const description = '\u202e'.repeat(100_000);
+    const replace = vi.spyOn(String.prototype, 'replace');
+    const text = write(cancel, { overlaps: [], event: stored({ description }) });
+    const longest = Math.max(...replace.mock.contexts.map((value) => String(value).length));
+    replace.mockRestore();
+    expect(longest).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+    expect(text).toContain('more characters left out');
+  });
+
+  test('a long title and location are escaped once, however often the text is tried', () => {
+    const long = '\u202e'.repeat(100_000);
+    const replace = vi.spyOn(String.prototype, 'replace');
+    write(cancel, {
+      overlaps: [],
+      event: stored({ title: long, location: long, description: long }),
+    });
+    const whole = replace.mock.contexts.filter((value) => String(value).length === long.length);
+    replace.mockRestore();
+    // One pass over each for spaces and one for unseen characters. The second pass gets the same
+    // text, as there are no spaces in it.
+    expect(whole).toHaveLength(4);
+  });
 
   test.each(['create_event', 'undo_cancel'] as const)(
     'a description that %s would send is never cut',
