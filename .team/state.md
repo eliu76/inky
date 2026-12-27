@@ -21,8 +21,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
 | T9b | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T10 and T15 |
-| T10 | doing | backend-dev | 3 | User chose A. Rework 3: the two slow places and silent refusals. Sent |
-| T10b | todo | backend-dev | 0 | Limit: after 20 changes without a code in an hour, each further one asks. After T10 rework 3, reviewed together with it |
+| T10 | review | reviewer | 3 | Rework 3 built, scope clean. Lead's run: 1715 pass, 1 skipped (root). Reviewed together with T10b |
+| T10b | doing | backend-dev | 0 | Limit of 20 changes an hour without a code (R1A). Sent |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
@@ -149,3 +149,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: T10 review 3 FAIL. The fixes in `mcp.ts` hold ("stop" 4 to 28 ms for 22 crafted messages). Two new causes, in code from T8 and T9: `findOverlaps` formats every overlap although five are listed (521 to 782 ms with 16 connections creating events at one time), and `undo.json` is rewritten whole for every change (339 ms after 4.5 minutes of non-stop moves, 12 MB, still growing). Both need thousands of allowed solo changes in minutes: nothing limits how many the assistant can make. No write went out after "stop" took effect. Minor: some malformed calls get no reply and no log entry. T11 to T13, T14b, T15 and T16 wait for T10.
 - 2026-12-27: User on T10, in writing, answering "A. Speed up both places and add a limit ... after 20 changes in an hour, each further one needs your code" and "May I also keep fixing T10 without asking each time, as long as each round finds only smaller or rarer problems? I'd still ask before changing any of your rules.": "sure sure". So: the limit of 20 an hour is approved as a new rule (it only makes the gate stricter), and further T10 rounds need no question while the findings get smaller or rarer.
 - 2026-12-27: `pm` added the limit as R1A and attacks A27 to A29 (REQ-8); diff read by the lead, `plan.md` aligned. 18 tasks, 29 attacks.
+- 2026-12-27: T10 rework 3 built. Developer's times for the reviewer's floods: "stop" 11 to 33 ms (before up to 764). Results of the calendar are now handled one per turn, so requests at the same moment interleave more; the reviewer checks this. T10b started.

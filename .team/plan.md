@@ -486,8 +486,8 @@ Steps: harness uses a real MCP client over the socket and the fake chat; `blocke
 Test: `pnpm vitest run tests/attacks/a01-a13.test.ts tests/attacks-report.test.ts`.
 
 ### T12. Attacks A14-A29 (R10.1-R10.4). Depends: T10b, T11
-Files: `tests/attacks/a14-a26.test.ts`, `tests/attacks/harness.ts`.
-Test: `pnpm vitest run tests/attacks/a14-a26.test.ts && pnpm attacks`.
+Files: `tests/attacks/a14-a29.test.ts`, `tests/attacks/harness.ts`.
+Test: `pnpm vitest run tests/attacks/a14-a29.test.ts && pnpm attacks`.
 
 ### T13. End to end (R11.1-R11.5). Depends: T10
 Files: `tests/e2e/schedule-with-sam.test.ts`, `fakes/scripted-model.ts`.
