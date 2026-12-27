@@ -511,7 +511,7 @@ Inky only drafts. The user sends, by approving one exact mail in the gate chat. 
 - **R20.8** Inky says "sent" only after the mail service confirms it. With no network, expired access or a refusal, it says that this failed and that nothing is reported as sent.
 - **R20.9** If the user approves nothing within 15 minutes, answers "no", or says "stop", nothing is sent and the draft is deleted from the gate.
 - **R20.10** There is no standing permission: no setting, phrase or operation approves replies in advance, for a sender, or for a period.
-- **R20.11** Until the user answers Q10, every reply ends with the line "Written with help from Inky, an AI assistant.", and the question shows it. The assistant cannot remove it.
+- **R20.11** Every reply ends with the line "Written with help from Inky, an AI assistant.", and the question shows it. The assistant cannot remove it.
 - **R20.12** The log shows the question, the answer and the result, linked together, within the limits of G6.
 
 ### Safety rules
@@ -569,7 +569,7 @@ The user approved the order summary, web page, email, then calls and purchases (
 | 4 | Reading email, and plans (R15 to R19) | Reuses the calendar and gate, before Inky can call or spend |
 | 5 | Calls (brief Phase 2) | Needs a server, a paid service and legal checks |
 | 6 | Purchases (Phase 3) | Money comes after the gate has proven itself on calls |
-| 7 | Replying to email (R20) | A sent mail cannot be undone, so reading and approvals prove themselves first. The user said it "can be later" (Q11 asks about the place) |
+| 7 | Replying to email (R20) | A sent mail cannot be undone, so reading and approvals prove themselves first. The user said it "can be later" (Q11) |
 | 8 | Answering calls (Phase 4) | Strangers talk to Inky live, so it needs the most experience |
 | 9 | "Later" list: memory, skills, web lookup | Memory could store a stranger's text, and web lookup could carry email text out |
 
@@ -657,7 +657,7 @@ Assumptions:
 
 **Also asked for by the user:** "i want to be able to reply to emails eventually too. but that can be later, with permission of the user obviously". This is R20.
 
-**Open**
+**Answered on 2026-12-27** ("yes to the AI line, and replies after purchases")
 
-- **Q10.** "Should every email reply that Inky drafts end with a line saying that an AI helped write it?" Recommended: yes, because it is honest towards the reader and matches how Inky introduces itself on calls. You would see the line before approving.
-- **Q11.** "Should email replies come after purchases (A), or right after reading email and before calls (B)?" Recommended: A, because a sent email cannot be undone, so reading and approvals should prove themselves first.
+- **Q10.** "Should every email reply that Inky drafts end with a line saying that an AI helped write it?" **Answered: yes.** The line is in R20.11.
+- **Q11.** "Should email replies come after purchases (A), or right after reading email and before calls (B)?" **Answered: A**, after purchases.

@@ -58,7 +58,7 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- Nothing that blocks. Q10 and Q11 (email replies, a later phase) are open.
+- Nothing.
 
 ## D1: logo and visual style
 
@@ -72,7 +72,7 @@ The user wants "a nice web UI" and asked to be asked for more details when we re
 
 ## Later (not in Phase 1, not approved for building)
 
-Planned in detail in `spec.md`, section "After Phase 1: email, schedules and proactive help" (R14 to R20, rules G1 to G16, attacks M1 to M36). Direction and order approved by the user; each step still needs approval before it is built. Q6 to Q9 are answered (see the log). Q10 (a line in each reply that an AI helped) and Q11 (replies after purchases or right after reading) are open and block nothing.
+Planned in detail in `spec.md`, section "After Phase 1: email, schedules and proactive help" (R14 to R20, rules G1 to G16, attacks M1 to M36). Direction and order approved by the user; each step still needs approval before it is built. Q6 to Q9 are answered (see the log). Q10 and Q11 are answered too: every reply says that an AI helped, and replies come after purchases.
 
 The user's long-term goal is a fully fledged personal agent, reached in small steps. Candidates outside `BRIEF.md` Phases 1 to 4, each to be added as a tool with its own gate rules:
 
@@ -151,3 +151,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: `pm` added the limit as R1A and attacks A27 to A29 (REQ-8); diff read by the lead, `plan.md` aligned. 18 tasks, 29 attacks.
 - 2026-12-27: T10 rework 3 built. Developer's times for the reviewer's floods: "stop" 11 to 33 ms (before up to 764). Results of the calendar are now handled one per turn, so requests at the same moment interleave more; the reviewer checks this. T10b started.
 - 2026-12-27: T10b built. The count is in `state/limit.json`, apart from `undo.json`. After damage or a clock set back, every solo change asks until the gate has run 60 minutes, then a new count starts by itself. Follow-ups: `.gitignore` needs `limit.json` (was not in the task's files); a solo undo question says "Guests may be notified again"; the setup guide (T15) must say that an older copy of `policy.yaml` needs the `limits` line. T10 and T10b sent to one review.
+- 2026-12-27: User on Q10 and Q11: "yes to the AI line, and replies after purchases". Recorded in `spec.md` by the lead; both match what the plan assumed. Building replies is still not approved.
