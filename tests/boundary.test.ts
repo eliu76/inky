@@ -291,8 +291,7 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
           if (!allows(PACKAGES[text]!, one)) report(`imports ${one} of ${text}`);
         }
       } else if (!allows(NODE, text)) {
-        const network =
-          NETWORK.includes(file) && allows(NETWORK_NODE, text) && allows(NETWORK, file);
+        const network = allows(NETWORK_NODE, text) && allows(NETWORK, file);
         if (!network && !(listening && text === 'node:net')) report(`imports ${text}`);
       }
       const calendar = to !== undefined && isCalendar(to);

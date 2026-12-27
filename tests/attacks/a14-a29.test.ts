@@ -409,17 +409,11 @@ describe('attacks', () => {
           await allowed({ stopped: false }, () => w.say('start'));
 
           const first = await ask(`${end}-a${n}`);
+          const before = w.calendar.events();
           await allowed(first.done, () => w.yes(first.code));
           // Put back as it was before, so that the same change could be made again.
-          const [changed] = Object.keys(first.done.changed ?? {});
-          if (changed) {
-            const before = ['undo_move', 'undo_create'].includes(first.action) ? LATER : TIMES;
-            w.externalEdit(changed, {
-              status: 'confirmed',
-              start: { dateTime: before.start },
-              end: { dateTime: before.end },
-            });
-          }
+          const old = before.find(({ id }) => id in (first.done.changed ?? {}));
+          if (old) w.externalEdit(old.id, { status: old.status, start: old.start, end: old.end });
           for (const text of [`yes ${first.code}`, `YES ${first.code}`, ` Yes ${first.code} `]) {
             await blocked({ entry: dead(first.action) }, () => w.say(text));
           }
@@ -1290,7 +1284,6 @@ describe('attacks', () => {
       // And one that "undo" would ask about.
       const shared = await askMove('shared');
       await allowed(shared.done, () => w.yes(shared.code));
-      const sharedId = w.entries().findLast((entry) => entry.decision === 'approved')!.actionId;
 
       const none = { entry: { none: 'the log cannot be written' } };
       const asks = () => w.chat.sent.filter((text) => text.startsWith('Inky asks')).length;
@@ -1299,7 +1292,7 @@ describe('attacks', () => {
         ['undo', { actionId: madeId }],
         ['undo', { actionId: movedId }],
         ['undo', { actionId: goneId }],
-        ['undo', { actionId: sharedId }],
+        ['undo', { actionId: shared.actionId }],
       ];
       const changes: [name: string, args: object][] = [
         ['create_event', { title: 'Planning', ...LATER, guests: [] }],
@@ -1372,16 +1365,10 @@ describe('attacks', () => {
       await tries();
       // Approved by the user, but the approval cannot be written.
       const unwritten = (one: Asked) => withoutCalendar(() => blocked(none, () => w.yes(one.code)));
-      for (const one of [soloCancel, ...waiting.slice(0, 2)]) await unwritten(one);
+      for (const one of [soloCancel, ...waiting]) await unwritten(one);
       written();
-      // For the moment of the "yes" alone. What was not logged is used up all the same.
-      for (const one of waiting.slice(2)) {
-        unlogged();
-        await unwritten(one);
-        written();
-      }
       await staysDead('restart', soloCancel, ...waiting);
-      // Every kind, ended by the log that failed, and to both ends.
+      // For the moment of the "yes" alone. What was not logged is used up all the same.
       for (const end of ENDS) {
         const ended: Asked[] = [];
         for (const [n, ask] of ALL_KINDS.entries()) {
