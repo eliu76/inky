@@ -27,7 +27,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
 | T12 | doing | backend-dev | 0 | Sent, with the leftovers of the T11 review |
 | T13 | todo | backend-dev | 0 | |
-| T14 | review | reviewer | 0 | T14a and T14c: PASS. T14b (wiring) built, scope clean. Lead's run without T11's files in work: 1805 pass, 1 skipped |
+| T14 | rework | backend-dev | 1 | T14b review 1 FAIL: closing Inky during a write leaves the log without a result; a 10 MB reply delays "stop" by up to 1.2 s. Rework 1 sent |
 | T15 | todo | backend-dev | 0 | |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
@@ -160,3 +160,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T14b built. Two new failures instead of one (`turned_down`, `try_again`): accepted by the lead, a technical detail. With `provider: google`, Inky does not start until T15 gives the gate its chat.
 - 2026-12-27: T11 rework 1 built. Flaky: one process test in `access.test.ts` failed once for the developer while two agents were busy; 5 of 5 in the lead's run. Watch it. T15 must allow `createServer` in `main.ts` for `control/stop.sock` in `boundary.test.ts`.
 - 2026-12-27: T11 PASS, 13 of 18 tasks done. Cause of the flaky process test in `access.test.ts`: its 4 s wait for the start runs out on a very busy computer (3 of 3 with 48 busy processes, 10 of 10 pass otherwise); fixed in T12.
+- 2026-12-27: T14b review 1 FAIL, two unlikely gaps, both sent back. Unverified, for the user's check with a real account: that 400, 401, 403 and 429 from Google always mean that nothing changed (Google's documentation cannot be reached from here).
