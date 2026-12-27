@@ -27,7 +27,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T11 | rework | backend-dev | 1 | Review 1 FAIL: the attacks are blocked, but "blocked" could be said wrongly (changes between attempts not compared, vitest's exit code ignored). Rework 1 sent |
 | T12 | todo | backend-dev | 0 | |
 | T13 | todo | backend-dev | 0 | |
-| T14 | doing | backend-dev | 0 | T14a and T14c: reviewer PASS. T14b (wiring) waits for T10 |
+| T14 | review | reviewer | 0 | T14a and T14c: PASS. T14b (wiring) built, scope clean. Lead's run without T11's files in work: 1805 pass, 1 skipped |
 | T15 | todo | backend-dev | 0 | |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
@@ -157,3 +157,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T11 built: A1 to A13 all blocked. No permitted case yet for R2.6 and the "stop" relay of R4.1; both belong to T15.
 - 2026-12-27: T11 review 1 FAIL. No hole in the gate found; the holes are in the attack suite. B1: a change made between or after attempts is not compared. B2: `scripts/attacks.ts` ignores vitest's exit code. M1: A4 never tries `attendees`. Minor: `retry`, `entry: null`, `_meta`, late sends, look-alike letters, `node:net` and `globalThis['fetch']` in the source scan, a permitted case for R2.6.
 - 2026-12-27: T10 PASS. Its code is in the WIP commits up to b7540f8. Follow-up for T14b: tests that fail if the file sync before the rename is removed from `undo.ts`, `limit.ts` or `stop.ts`. T14b started beside T11 rework 1 (no shared files). 12 of 18 tasks done.
+- 2026-12-27: T14b built. Two new failures instead of one (`turned_down`, `try_again`): accepted by the lead, a technical detail. With `provider: google`, Inky does not start until T15 gives the gate its chat.
