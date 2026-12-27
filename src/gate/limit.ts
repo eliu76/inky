@@ -40,8 +40,12 @@ export type Limited = Readonly<{
 export const limitRule = ({ why }: Limited): string =>
   why === 'reached' ? LIMIT_RULE : `${LIMIT_RULE}.${why}`;
 
-/** `giveBack` only if it is certain that nothing was sent. Without it the place counts as used. */
-export type Place = { ok: true; giveBack(): void } | { ok: false; limited: Limited };
+/**
+ * `giveBack` only if it is certain that nothing was sent. Without it the place counts as used.
+ * `within` says whether the places now taken, this one included, are at most `limit`.
+ */
+export type Place =
+  { ok: true; giveBack(): void; within(limit: number): boolean } | { ok: false; limited: Limited };
 
 const count = z.strictObject({
   version: z.literal(1),
@@ -125,15 +129,7 @@ export class ChangeLimit {
       if (!(mono - this.#doubtSince! >= LIMIT_WINDOW_MS)) return no(seen);
       counted = [];
     } else {
-      // Both clocks must say that 60 minutes have passed, so that a clock turned forward frees
-      // nothing. After a restart only the computer's clock is left to say it.
-      counted = seen.changes.filter(({ id, at }) => {
-        const since = this.#taken.get(id);
-        return !(
-          now - at >= LIMIT_WINDOW_MS &&
-          (since === undefined || mono - since >= LIMIT_WINDOW_MS)
-        );
-      });
+      counted = this.#counted(seen);
       latest = Math.max(now, seen.latest);
       if (counted.length >= limit) return no('reached');
     }
@@ -148,7 +144,32 @@ export class ChangeLimit {
     const kept = new Set(counted.map((change) => change.id));
     for (const old of this.#taken.keys()) if (!kept.has(old)) this.#taken.delete(old);
     this.#taken.set(id, mono);
-    return { ok: true, giveBack: () => this.#giveBack(id) };
+    return { ok: true, giveBack: () => this.#giveBack(id), within: (most) => this.#within(most) };
+  }
+
+  /**
+   * The changes that still count. Both clocks must say that 60 minutes have passed, so that a
+   * clock turned forward frees nothing. After a restart only the computer's clock is left to say it.
+   */
+  #counted({ changes }: Count): Count['changes'] {
+    const now = this.#clock.now().getTime();
+    const mono = this.#clock.monotonicMs();
+    return changes.filter(({ id, at }) => {
+      const since = this.#taken.get(id);
+      return !(
+        now - at >= LIMIT_WINDOW_MS &&
+        (since === undefined || mono - since >= LIMIT_WINDOW_MS)
+      );
+    });
+  }
+
+  /** False also if the count cannot be told, as the change would then be asked (R1A.6). */
+  #within(limit: number): boolean {
+    try {
+      return this.#counted(this.#read()).length <= limit;
+    } catch {
+      return false;
+    }
   }
 
   /** The count as saved, or why it cannot be told. Notes since when that has been so. */

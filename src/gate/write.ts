@@ -7,13 +7,13 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { CalendarError, type CalendarConnection, type CalEvent } from '../calendar/types.ts';
-import type { Clock, Failure, GateResponse, Refusal, Subject } from '../types.ts';
+import type { Clock, Failure, GateResponse, Refusal } from '../types.ts';
 import { formatRfc3339, parseRfc3339 } from '../time.ts';
 import type { FrozenProposal, Proposal } from './approvals.ts';
 import type { CalendarGuard, Operation } from './calendar-guard.ts';
 import { StoppedError } from './calendar-guard.ts';
 import { decide } from './decide.ts';
-import type { AskRequest, AskUserResult, ConfigPaths, Executor, Prepared } from './gate.ts';
+import type { AskRequest, AskUserResult, ConfigPaths, Executor, Prepared, Ruled } from './gate.ts';
 import { limitRule, type Limited, type Place } from './limit.ts';
 import type { LogEntry } from './log.ts';
 import { limitReason, shortened, shown, span, summarise, type QuestionContext } from './message.ts';
@@ -62,7 +62,11 @@ export type WriteContext = {
   /** Sends the user a message, without waiting for it. */
   tell(text: string): void;
   /** `Gate.sendDirect`. `what` is in gate words only. */
-  send(what: string, send: (writer: OneWrite) => Promise<GateResponse>): Promise<GateResponse>;
+  send(
+    what: string,
+    ruled: Omit<Ruled, 'conversation'>,
+    send: (writer: OneWrite) => Promise<GateResponse>,
+  ): Promise<GateResponse>;
   stopped(): boolean;
   /** `CalendarGuard.requests`. */
   requests(): number;
@@ -246,7 +250,7 @@ export async function readTarget(
   return { event, start, end };
 }
 
-const subjectOf = (event: CalEvent): Subject => (isSolo(event) ? 'solo' : 'others');
+const subjectOf = (event: CalEvent): Ruled['subject'] => (isSolo(event) ? 'solo' : 'others');
 
 /** What must not change between the question and the action (R3.4). Guests' answers may. */
 export function fingerprint(event: CalEvent, timeZone: string): string {
@@ -469,7 +473,7 @@ async function performRecorded(
 }
 
 type Drafted = {
-  subject: Subject;
+  subject: Ruled['subject'];
   times?: Times;
   target?: Target;
   lookup?: Lookup;
@@ -633,10 +637,12 @@ export async function runWrite(
   if (!place) {
     return askFor(context, { action, eventId, rule, proposal, question, found, limited });
   }
-  const { giveBack } = place;
+  const { giveBack, within } = place;
   const before = drafted.target?.event;
   return runDirect(context, {
     action,
+    subject: drafted.subject,
+    within,
     eventId,
     proposal,
     question,
@@ -676,6 +682,9 @@ export async function runDirect(
   context: WriteContext,
   write: {
     action: string;
+    /** Of the event as last read, for the gate's last look at the policy. */
+    subject: Ruled['subject'];
+    within: Ruled['within'];
     eventId: string | undefined;
     proposal: Proposal;
     question: ActionContext;
@@ -699,7 +708,9 @@ export async function runDirect(
     untrusted: { title },
   }));
   let called = false;
-  let response = await context.send(what, (writer) => {
+  const { subject, within } = write;
+  const ruled = { action, subject, eventId, within };
+  let response = await context.send(what, ruled, (writer) => {
     called = true;
     return send(writer);
   });
@@ -798,7 +809,7 @@ export type UndoCheck = (
 ) => Promise<
   | Problem
   | {
-      subject: Subject;
+      subject: Ruled['subject'];
       target?: Target;
       claim: () => Problem | null;
       send: (
@@ -865,7 +876,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
     const source = { calendar, operation };
     let target: Target | undefined;
     let found = NO_OVERLAPS;
-    let subject: Subject;
+    let subject: Ruled['subject'];
     let undo: Exclude<Awaited<ReturnType<UndoCheck>>, Problem> | undefined;
     try {
       if (undoes) {
@@ -902,6 +913,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
       const claim = undo?.claim;
       return {
         kind: 'send',
+        subject,
         // Taken by the gate right before the send, so that a second undo finds it gone (R8.5).
         ...(claim
           ? {

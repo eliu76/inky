@@ -27,9 +27,10 @@ import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { CalEvent } from '../calendar/types.ts';
 import { formatRfc3339, parseRfc3339 } from '../time.ts';
-import type { Clock, GateResponse, Subject } from '../types.ts';
+import type { Clock, GateResponse } from '../types.ts';
 import type { FrozenProposal, Proposal } from './approvals.ts';
 import { decide } from './decide.ts';
+import type { Ruled } from './gate.ts';
 import { limitRule, type Limited, type Place } from './limit.ts';
 import { assertRuntimeLocation } from './log.ts';
 import {
@@ -516,7 +517,7 @@ const changed = (what: string) =>
 const isAddress = (value: string) =>
   value.includes('@') && schemas.create_event.shape.guests.element.safeParse(value).success;
 
-type Inspected = { subject: Subject; target?: Target };
+type Inspected = { subject: Ruled['subject']; target?: Target };
 
 /**
  * Whether the calendar still is as the action left it (R8.4), and who it involves. A fixed limit
@@ -762,7 +763,7 @@ export async function runUndo(
     const asking = { action, eventId, rule, proposal, question, found: overlaps, limited };
     return askFor(context, asking);
   }
-  const { giveBack } = place;
+  const { giveBack, within } = place;
   // No `await` from the claim to the send, so a second undo finds it taken.
   const taken = store.claim(entry.actionId);
   if (taken) {
@@ -773,6 +774,8 @@ export async function runUndo(
   const etag = found.target?.event.etag;
   return runDirect(context, {
     action,
+    subject: found.subject,
+    within,
     eventId,
     proposal,
     question,

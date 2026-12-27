@@ -813,6 +813,20 @@ describe('one write, and only in send (R3.5, R3.7)', () => {
     expect(response).toMatchObject({ reason: 'unknown_result' });
   });
 
+  // The gate's own executor names the subject. One that does not is judged by both rules.
+  test.each([
+    'cancel_event: { solo: refuse, others: allow }',
+    'cancel_event: { solo: allow, others: refuse }',
+  ])('a send of no known subject is held by %s (R2.5)', async (rule) => {
+    const send = vi.fn();
+    const response = await approve(async () => {
+      writeFileSync(policyPath, shipped.replace(/cancel_event: .*/, rule));
+      return { kind: 'send', send };
+    });
+    expect(response).toMatchObject({ status: 'refused', reason: 'policy' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   test('two "yes" at once make one change (R3.7)', async () => {
     seed('meeting', withSam);
     await cancel('meeting');

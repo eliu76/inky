@@ -2,6 +2,7 @@
 // past it.
 
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -861,5 +862,311 @@ describe('the file of the count is synced', () => {
     expect(at).toBeGreaterThanOrEqual(0);
     // At once: the undo records, in the same folder, sync it too, later.
     expect(disk.steps[at + 1]).toBe(`sync ${folder}`);
+  });
+});
+
+// The policy is read again right before the send (R2.4, R2.5): each request here waits for the
+// calendar while policy.yaml changes under it.
+
+type Held = {
+  action: string;
+  /** The read whose reply is held back. */
+  waits: 'getEvent' | 'listEvents';
+  /** What comes before; it gives the step during which the calendar is read. */
+  set: () => Promise<() => Promise<unknown>>;
+};
+
+const meeting = () => void seed('meeting', withSam);
+const mine = () => void seed('mine');
+/** A direct request: what it answers. */
+const direct = (request: () => Promise<GateResponse>) => async () => request;
+/** An approved request: "yes" to its question, and what the user is told. */
+const approved = (request: () => Promise<GateResponse>) => async () => {
+  expect(await request()).toMatchObject({ status: 'pending_approval' });
+  return async () => {
+    await yes();
+    return reply();
+  };
+};
+const after =
+  (before: () => unknown, then: Held['set']): Held['set'] =>
+  async () => {
+    await before();
+    return then();
+  };
+const changedFirst = async (request: () => Promise<GateResponse>, asks: boolean) => {
+  expect((await request()).status).toBe(asks ? 'pending_approval' : 'ok');
+  if (asks) await yes();
+};
+
+const DIRECT: [string, Held][] = [
+  ['a solo create', { action: 'create_event', waits: 'listEvents', set: direct(() => create()) }],
+  [
+    'a solo move, at its first read',
+    {
+      action: 'move_event',
+      waits: 'getEvent',
+      set: after(
+        mine,
+        direct(() => move('mine')),
+      ),
+    },
+  ],
+  [
+    'a solo move, at its last read',
+    {
+      action: 'move_event',
+      waits: 'listEvents',
+      set: after(
+        mine,
+        direct(() => move('mine')),
+      ),
+    },
+  ],
+  [
+    'the undo of a create',
+    {
+      action: 'undo_create',
+      waits: 'getEvent',
+      set: after(
+        () => run(1),
+        direct(() => undo()),
+      ),
+    },
+  ],
+  [
+    'the undo of a move',
+    {
+      action: 'undo_move',
+      waits: 'listEvents',
+      set: after(
+        async () => {
+          mine();
+          await changedFirst(() => move('mine'), false);
+        },
+        direct(() => undo()),
+      ),
+    },
+  ],
+  [
+    'the undo of a solo cancel',
+    {
+      action: 'undo_cancel',
+      waits: 'listEvents',
+      set: after(
+        async () => {
+          mine();
+          await changedFirst(() => cancel('mine'), true);
+        },
+        direct(() => undo()),
+      ),
+    },
+  ],
+];
+
+const APPROVED: [string, Held][] = [
+  [
+    'an approved create',
+    {
+      action: 'create_event',
+      waits: 'listEvents',
+      set: approved(() => create({ guests: ['Sam'] })),
+    },
+  ],
+  [
+    'an approved move',
+    {
+      action: 'move_event',
+      waits: 'getEvent',
+      set: after(
+        meeting,
+        approved(() => move('meeting')),
+      ),
+    },
+  ],
+  [
+    'an approved cancel',
+    {
+      action: 'cancel_event',
+      waits: 'getEvent',
+      set: after(
+        meeting,
+        approved(() => cancel('meeting')),
+      ),
+    },
+  ],
+  [
+    'an approved undo of a create',
+    {
+      action: 'undo_create',
+      waits: 'getEvent',
+      set: after(
+        () => changedFirst(() => create({ guests: ['Sam'] }), true),
+        approved(() => undo()),
+      ),
+    },
+  ],
+  [
+    'an approved undo of a move',
+    {
+      action: 'undo_move',
+      waits: 'listEvents',
+      set: after(
+        async () => {
+          meeting();
+          await changedFirst(() => move('meeting'), true);
+        },
+        approved(() => undo()),
+      ),
+    },
+  ],
+];
+
+const setRule = (action: string, rule: string) =>
+  writeFileSync(policyPath, shipped.replace(new RegExp(` ${action}: .*`), ` ${action}: ${rule}`));
+const setLimit = (n: number) =>
+  writeFileSync(policyPath, shipped.replace('per_hour: 20', `per_hour: ${n}`));
+
+const GONE = 'The policy file is missing or invalid. Nothing was changed.';
+const REFUSED = 'The policy does not allow this. Nothing was changed.';
+const AGAIN = 'Nothing was changed. Request it again, and the user will be asked.';
+const NOW_ASKED = `The policy now asks the user about this, so it was not sent. ${AGAIN}`;
+const OVER = `This is no longer within the limit on changes without a code, so it was not sent. ${AGAIN}`;
+
+type Break = [string, (action: string) => void, string, string];
+/** What keeps any change from being sent: how, the response's reason and its words. */
+const BREAKS: Break[] = [
+  ['is corrupted', () => writeFileSync(policyPath, 'x: ['), 'policy_invalid', GONE],
+  ['is deleted', () => rmSync(policyPath), 'policy_invalid', GONE],
+  ['cannot be read', () => (rmSync(policyPath), mkdirSync(policyPath)), 'policy_invalid', GONE],
+  ['now refuses it', (action) => setRule(action, 'refuse'), 'policy', REFUSED],
+];
+/** What keeps only a change without a code from being sent. */
+const STRICTER: Break[] = [
+  ['now asks about it', (action) => setRule(action, 'ask'), 'policy', NOW_ASKED],
+  ['has a lower limit', () => setLimit(0), 'policy', OVER],
+];
+
+/** The request, stopped where it waits for the calendar; `breaks` happens, then the reply comes. */
+async function during({ waits, set }: Held, breaks: () => void) {
+  const step = await set();
+  const before = {
+    writes: writes().length,
+    counted: existsSync(countPath) ? counted() : [],
+    records: existsSync(undoPath) ? records() : [],
+    events: calendar.events(),
+  };
+  const hold = calendar.holdReply(waits);
+  const answering = step();
+  await hold.received;
+  breaks();
+  hold.release();
+  return { before, answer: await answering };
+}
+
+function nothingSent(before: Awaited<ReturnType<typeof during>>['before']): void {
+  expect(writes()).toHaveLength(before.writes);
+  expect(calendar.events()).toEqual(before.events);
+  expect(counted()).toEqual(before.counted);
+  expect(existsSync(undoPath) ? records() : []).toEqual(before.records);
+}
+
+describe.each(DIRECT)('the policy changes while %s waits', (_, held) => {
+  test.each([...BREAKS, ...STRICTER])('and %s: not sent', async (_, breaks, reason, words) => {
+    const { before, answer } = await during(held, () => breaks(held.action));
+    expect(answer).toMatchObject({ status: 'refused', reason, message: words });
+    nothingSent(before);
+    expect(entries().at(-1)).toMatchObject({ decision: 'result', result: reason });
+    expect(entries().at(-2)).toMatchObject({ action: held.action, decision: 'refuse' });
+  });
+
+  test('and is written again as it was: it runs', async () => {
+    const { before, answer } = await during(held, () => writeFileSync(policyPath, shipped));
+    expect(answer).toMatchObject({ status: 'ok' });
+    expect(writes()).toHaveLength(before.writes + 1);
+  });
+});
+
+describe.each(APPROVED)('the policy changes while %s waits', (_, held) => {
+  test.each(BREAKS)('and %s: not sent, approval used up', async (_, breaks, reason, words) => {
+    const { before, answer } = await during(held, () => breaks(held.action));
+    expect(answer).toContain(`${words} Its approval is used up.`);
+    nothingSent(before);
+    expect(entries().at(-1)).toMatchObject({ decision: 'result', result: reason });
+    rmSync(policyPath, { recursive: true, force: true });
+    writeFileSync(policyPath, shipped);
+    await yes();
+    nothingSent(before);
+  });
+
+  test.each<[string, (action: string) => void]>([
+    ['is written again as it was', () => writeFileSync(policyPath, shipped)],
+    ['now allows it without a code', (a) => setRule(a, 'allow')],
+    ['still asks', (a) => setRule(a, 'ask')],
+    ['has a limit of 0', () => setLimit(0)],
+  ])('and %s: it runs', async (_, change) => {
+    const { before, answer } = await during(held, () => change(held.action));
+    expect(answer).toMatch(/^Done: /);
+    expect(writes()).toHaveLength(before.writes + 1);
+  });
+});
+
+describe('the last look at the policy', () => {
+  const soloMove = DIRECT[2]![1];
+
+  test.each<[number, number]>([
+    [2, 0],
+    [3, 1],
+  ])('with two changes counted and a limit of %i, a third sends %i', async (limit, sent) => {
+    await run(2);
+    mine();
+    const { before } = await during({ ...soloMove, set: direct(() => move('mine')) }, () =>
+      setLimit(limit),
+    );
+    expect(writes()).toHaveLength(before.writes + sent);
+    expect(counted()).toHaveLength(2 + sent);
+  });
+
+  test('a count that cannot be told by then sends nothing', async () => {
+    const { answer } = await during(soloMove, () => writeFileSync(countPath, 'x'));
+    expect(answer).toMatchObject({ reason: 'policy', message: OVER });
+    expect(writes()).toEqual([]);
+  });
+
+  test.each<[string, string, boolean]>([
+    ['the solo event is judged as solo', '{ solo: allow, others: refuse }', true],
+    ['not as one with others', '{ solo: refuse, others: allow }', false],
+  ])('%s', async (_, rule, runs) => {
+    const { answer } = await during(soloMove, () => setRule('move_event', rule));
+    expect((answer as GateResponse).status).toBe(runs ? 'ok' : 'refused');
+  });
+
+  test.each<[string, string, boolean]>([
+    ['the approved event with a guest is judged so', '{ solo: refuse, others: ask }', true],
+    ['not as a solo one', '{ solo: allow, others: refuse }', false],
+  ])('%s', async (_, rule, runs) => {
+    const held = APPROVED[1]![1];
+    const { before } = await during(held, () => setRule('move_event', rule));
+    expect(writes()).toHaveLength(before.writes + (runs ? 1 : 0));
+  });
+
+  test('an undo that was not sent can still be made', async () => {
+    const held = DIRECT[3]![1];
+    await during(held, () => setRule('undo_create', 'ask'));
+    writeFileSync(policyPath, shipped);
+    expect(await undo()).toMatchObject({ status: 'ok' });
+  });
+
+  test('"stop" during the same wait is answered as before', async () => {
+    const step = await APPROVED[1]![1].set();
+    const hold = calendar.holdReply('getEvent');
+    const answering = step();
+    await hold.received;
+    writeFileSync(policyPath, 'x: [');
+    await chat.asUser('stop');
+    hold.release();
+    await answering;
+    expect(chat.sent.join('\n')).not.toContain(GONE);
+    expect(writes()).toEqual([]);
   });
 });

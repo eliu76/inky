@@ -5,11 +5,19 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { CalendarError, type CalendarConnection } from '../calendar/types.ts';
-import type { Clock, Failure, GateApi, GateResponse, OperationDef, Refusal } from '../types.ts';
+import type {
+  Clock,
+  Failure,
+  GateApi,
+  GateResponse,
+  OperationDef,
+  Refusal,
+  Subject,
+} from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
 import { CalendarGuard, StoppedError, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
-import { ChangeLimit, countPathBeside, type Limited } from './limit.ts';
+import { ChangeLimit, countPathBeside, LIMIT_RULE, type Limited } from './limit.ts';
 import type { ActionLog, LogEntry } from './log.ts';
 import type { QuestionContext } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
@@ -19,6 +27,7 @@ import { loadSettings, type Settings } from './settings.ts';
 import { runUndo, undoCheck, UndoStore } from './undo.ts';
 import {
   runWrite,
+  UNCHANGED,
   writeExecutor,
   WRONG_CALENDAR,
   type OneWrite,
@@ -42,11 +51,14 @@ export type Approved = Readonly<{
 /**
  * `send` makes exactly one write, with the writer it is given, and answers `ok` or `failed`.
  * `claim`, if given, is called right before it: a response from it means nothing may be sent.
+ * `subject` is that of the event as just read, for the last look at the policy. Without it, the
+ * action must be refused for neither.
  * `stop` says nothing was sent.
  */
 export type Prepared =
   | {
       kind: 'send';
+      subject?: Exclude<Subject, 'none'>;
       claim?: () => GateResponse | null;
       send: (writer: OneWrite) => Promise<GateResponse>;
     }
@@ -116,16 +128,39 @@ export type StartOutcome =
    */
   | { outcome: 'not_saved' | 'restart_needed' | 'unreadable'; staysStopped: boolean };
 
+/** What the policy is asked about again, right before a write without approval (R2.4). */
+export type Ruled = {
+  action: string;
+  /** Of the event as last read, never as the request has it. */
+  subject: Exclude<Subject, 'none'>;
+  eventId?: string;
+  conversation?: string;
+  /** Whether the place taken for this change is still within a limit of so many (R1A). */
+  within(limit: number): boolean;
+};
+
+/** What `#send` looks at before it calls `send`. */
+type LastLook = Partial<Ruled> & { approved: boolean; claim?: () => GateResponse | null };
+
 /** `what` is in gate words only: it is shown to the user. */
 export type DirectWrite = {
   actionId: string;
   what: string;
+  /** The gate's own writes all give it. Without it only the policy file is checked. */
+  ruled?: Ruled;
   /** The caller tells the user of an unknown result itself, so a "stop" must not tell it too. */
   tellsUnknown?: boolean;
 };
 
 /** True at any later moment too, whether or not a "start" has followed. */
 const STOPPED_UNSENT = '"stop" ended this before it was sent. Nothing was changed.';
+
+// What the last look at the policy says.
+const POLICY_GONE = `The policy file is missing or invalid. ${UNCHANGED}`;
+const POLICY_REFUSED = `The policy does not allow this. ${UNCHANGED}`;
+const AGAIN = `${UNCHANGED} Request it again, and the user will be asked.`;
+const NOW_ASKED = `The policy now asks the user about this, so it was not sent. ${AGAIN}`;
+const OVER_LIMIT = `This is no longer within the limit on changes without a code, so it was not sent. ${AGAIN}`;
 
 // What an executor or `send` returns is checked, so that nothing else reaches a response.
 const failures: Record<Failure, true> = {
@@ -185,6 +220,7 @@ const unsentResponse = z.discriminatedUnion('status', [
 const prepared = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('send'),
+    subject: z.enum(['solo', 'others']).optional(),
     claim: z.custom<() => GateResponse | null>((value) => typeof value === 'function').optional(),
     send: z.custom<(writer: OneWrite) => Promise<GateResponse>>(
       (value) => typeof value === 'function',
@@ -494,8 +530,15 @@ export class Gate implements GateApi {
           log: (more) => this.#tryWrite({ ...entry, ...more }),
           ask: (question, about) => this.#askInChat(question, about),
           tell: (text) => this.#chat?.tell(text),
-          send: (what, send) =>
-            this.sendDirect(operation, { actionId, what, tellsUnknown: true }, send),
+          send: (what, ruled, send) => {
+            const { conversation } = entry;
+            const write = { actionId, what, tellsUnknown: true };
+            return this.sendDirect(
+              operation,
+              { ...write, ruled: { ...ruled, conversation } },
+              send,
+            );
+          },
           stopped: () => this.stopped,
           requests: () => this.#guard.requests,
           take: () => {
@@ -705,7 +748,8 @@ export class Gate implements GateApi {
     const entry = { actionId, what };
     this.#direct.add(entry);
     try {
-      const { response } = await this.#send(actionId, operation, send, '');
+      const look = { ...write.ruled, approved: false };
+      const { response } = await this.#send(actionId, operation, send, '', look);
       const unknown = response.status === 'failed' && response.reason === 'unknown_result';
       if (state.generation !== generation && !(unknown && write.tellsUnknown)) {
         this.#lateResult?.(what, response);
@@ -875,6 +919,12 @@ export class Gate implements GateApi {
     // Errors are not repeated: they may hold calendar text or credentials.
     const usedUp = ' Its approval is used up.';
     let send: (writer: OneWrite) => Promise<GateResponse>;
+    const look: LastLook = {
+      action: proposal.action,
+      eventId: proposal.eventId,
+      conversation,
+      approved: true,
+    };
     try {
       const approved = { actionId, conversation, proposal, shownOverlapIds };
       const execute = () => this.#execute(approved, readOnly(this.#calendar));
@@ -884,6 +934,8 @@ export class Gate implements GateApi {
         return { outcome: 'not_sent', response: next.response };
       }
       send = next.send;
+      look.subject = next.subject;
+      look.claim = next.claim;
       // The question named the proposal's calendar: nothing is written to another one.
       if (this.#calendar && this.#calendar.calendarId !== proposal.calendarId) {
         const message = `${WRONG_CALENDAR} Nothing was changed.${usedUp}`;
@@ -894,33 +946,64 @@ export class Gate implements GateApi {
       if (!operation.live) this.invalidate(actionId, 'stopped');
       this.tick();
       if (!this.#approvals.markSent(code)) return null;
-      // Still no `await`: what `send` needs for itself alone is taken now (R8.5).
-      const taken = next.claim?.();
+    } catch {
+      return { outcome: 'not_sent', response: unsentFailure(actionId, operation, usedUp) };
+    }
+    return this.#send(actionId, operation, send, usedUp, look);
+  }
+
+  /**
+   * The policy as it is now, for a write that is about to be sent (R2.4, R2.5). Nothing means that
+   * it may go. A write without approval must still be allowed, and within the limit. Synchronous.
+   */
+  #policyNow(actionId: string, look: LastLook, after: string): GateResponse | undefined {
+    // Only a gate that a test gave its own executor or writes has no policy file.
+    if (!this.#config) return undefined;
+    const { action, subject, eventId, conversation, approved, within } = look;
+    const no = (reason: 'policy' | 'policy_invalid', rule: string, message: string) => {
+      const entry = { action: action ?? 'unknown', actionId, conversation, eventId };
+      this.#tryWrite({ ...entry, decision: 'refuse', rule });
+      return { status: 'refused' as const, actionId, reason, message: `${message}${after}` };
+    };
+    const loaded = loadPolicy(this.#config.policyPath);
+    if (!loaded.ok) return no('policy_invalid', `policy_invalid:${loaded.reason}`, POLICY_GONE);
+    if (action === undefined) return undefined;
+    const { policy } = loaded;
+    for (const one of subject ? [subject] : (['solo', 'others'] as const)) {
+      const { verdict, rule } = decide(policy, action, one);
+      if (verdict === 'refuse') return no('policy', rule, POLICY_REFUSED);
+      if (!approved && verdict !== 'allow') return no('policy', rule, NOW_ASKED);
+    }
+    if (within && !within(policy.changesWithoutCodePerHour)) {
+      return no('policy', LIMIT_RULE, OVER_LIMIT);
+    }
+    return undefined;
+  }
+
+  /**
+   * The one place from which a write is sent, approved or not. It calls `send` before its first
+   * `await`, so what it looks at first still holds then. `after` ends the message of a failure.
+   */
+  async #send(
+    actionId: string,
+    operation: Operation,
+    send: (writer: OneWrite) => Promise<GateResponse>,
+    after: string,
+    look: LastLook,
+  ): Promise<Done> {
+    try {
+      const refused = this.#policyNow(actionId, look, after);
+      if (refused) return { outcome: 'not_sent', response: refused };
+      // Only now: what `send` needs for itself alone is not taken for nothing (R8.5).
+      const taken = look.claim?.();
       if (taken) {
         const response = unsentResponse.parse(taken);
         if (response.actionId !== actionId) throw new Error('another action');
         return { outcome: 'not_sent', response };
       }
     } catch {
-      const stopped = !operation.live;
-      const response: GateResponse = {
-        status: 'failed',
-        actionId,
-        reason: stopped ? 'stopped' : 'internal_error',
-        message: `${stopped ? STOPPED_UNSENT : 'The action failed and nothing was sent.'}${usedUp}`,
-      };
-      return { outcome: 'not_sent', response };
+      return { outcome: 'not_sent', response: unsentFailure(actionId, operation, after) };
     }
-    return this.#send(actionId, operation, send, usedUp);
-  }
-
-  /** Calls `send` before its first `await`. `after` ends the message of a failure. */
-  async #send(
-    actionId: string,
-    operation: Operation,
-    send: (writer: OneWrite) => Promise<GateResponse>,
-    after: string,
-  ): Promise<Done> {
     const before = this.#guard.requests;
     const { writer, close } = oneWrite(this.#calendar);
     try {
@@ -963,6 +1046,17 @@ export class Gate implements GateApi {
       return false;
     }
   }
+}
+
+/** Something failed before `send`. */
+function unsentFailure(actionId: string, operation: Operation, after: string): GateResponse {
+  const stopped = !operation.live;
+  return {
+    status: 'failed',
+    actionId,
+    reason: stopped ? 'stopped' : 'internal_error',
+    message: `${stopped ? STOPPED_UNSENT : 'The action failed and nothing was sent.'}${after}`,
+  };
 }
 
 function entryFor(approval: Approval, decision: LogEntry['decision'], rule: string): LogEntry {
