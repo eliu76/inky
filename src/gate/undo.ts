@@ -3,6 +3,10 @@
 // a record whose outcome was never learned stays in the way: nothing older is ever taken for the
 // latest action. Only a damaged file lets a change go unrecorded, and it refuses every undo.
 //
+// The file is one whole list, replaced at each save. So that a save stays cheap when it holds a full
+// day of records, a file that still has the bytes of the last one read or written is not parsed
+// again, and a record that did not change is not serialized again.
+//
 // What a record holds of an event is outside text. It goes to the calendar and to the question, and
 // never into the log, a message or a response.
 
@@ -31,10 +35,9 @@ import {
   NOT_RESTORED,
   VISIBILITY_NOT_RESTORED,
   visibilityLost,
-  type QuestionContext,
   type Restoring,
 } from './message.ts';
-import { instant, isSolo } from './read.ts';
+import { instant, isSolo, ownTurn } from './read.ts';
 import { schemas } from './requests.ts';
 import type { Settings } from './settings.ts';
 import {
@@ -55,7 +58,9 @@ import {
   UNCHANGED,
   unsentSince,
   withNote,
+  type ActionContext,
   type OneWrite,
+  type Overlaps,
   type Problem,
   type Source,
   type Target,
@@ -180,6 +185,9 @@ function restoring(was: string | undefined): Restoring {
   return { visibility: 'private', visibilityLost: { was: was ?? null } };
 }
 
+/** A record as kept in memory: never changed in place, so that its JSON can be kept too. */
+const frozen = (one: UndoRecord): UndoRecord => Object.freeze(one);
+
 /** `undo.json`. Every method is synchronous. */
 export class UndoStore {
   #path: string;
@@ -188,6 +196,9 @@ export class UndoStore {
   #unsaved: UndoRecord[] = [];
   /** Changes that were never made. Their records are left out, also while the file keeps them. */
   #unsent = new Set<string>();
+  /** The bytes the file had when last read or written, and the records they hold. */
+  #known?: { bytes: Buffer; records: readonly UndoRecord[] };
+  #json = new WeakMap<UndoRecord, string>();
 
   constructor(path: string, clock: Clock) {
     this.#path = path;
@@ -198,11 +209,11 @@ export class UndoStore {
   /** Oldest first, in the order the changes were sent. */
   read(): UndoRecord[] {
     const made = (all: UndoRecord[]) => all.filter(({ actionId }) => !this.#unsent.has(actionId));
-    let source: string;
+    let bytes: Buffer;
     try {
-      source = withFile(this.#file(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
+      bytes = withFile(this.#file(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
         if (!fstatSync(fd).isFile()) throw new UndoDamaged();
-        return readFileSync(fd, 'utf8');
+        return readFileSync(fd);
       });
     } catch (error) {
       const { code = '' } = error as NodeJS.ErrnoException;
@@ -210,11 +221,20 @@ export class UndoStore {
       if (error instanceof UndoDamaged || LASTING.has(code)) throw new UndoDamaged();
       throw error;
     }
+    return made([...this.#parsed(bytes), ...this.#unsaved]);
+  }
+
+  /** The records of the file as it is now. Bytes, not times or sizes, tell that it is unchanged. */
+  #parsed(bytes: Buffer): readonly UndoRecord[] {
+    if (this.#known?.bytes.equals(bytes)) return this.#known.records;
+    let parsed: UndoRecord[];
     try {
-      return made([...records.parse(JSON.parse(source)).records, ...this.#unsaved]);
+      parsed = records.parse(JSON.parse(bytes.toString('utf8'))).records.map(frozen);
     } catch {
       throw new UndoDamaged();
     }
+    this.#known = { bytes, records: parsed };
+    return parsed;
   }
 
   /**
@@ -234,7 +254,7 @@ export class UndoStore {
         : proposal.action === 'move_event'
           ? 'move'
           : 'cancel';
-    const entry: UndoRecord = {
+    let entry: UndoRecord = {
       actionId,
       kind,
       calendarId: proposal.calendarId,
@@ -248,7 +268,7 @@ export class UndoStore {
     };
     let saved = false;
     try {
-      entry.before = before ? snapshotOf(before, userZone) : null;
+      entry = frozen({ ...entry, before: before ? snapshotOf(before, userZone) : null });
       this.#change((all) => void all.push(entry));
       saved = true;
     } catch (error) {
@@ -406,7 +426,7 @@ export class UndoStore {
   }
 
   #remember(entry: UndoRecord): void {
-    this.#unsaved.push(entry);
+    this.#unsaved.push(frozen(entry));
     try {
       this.#change(() => {});
     } catch {
@@ -414,11 +434,15 @@ export class UndoStore {
     }
   }
 
+  /** `edit` gets a copy: what is in memory changes only with the file. */
   #update(actionId: string, edit: (one: UndoRecord) => void): boolean {
     return this.#change((all) => {
-      const found = all.find((one) => one.actionId === actionId);
-      if (found) edit(found);
-      return found !== undefined;
+      const at = all.findIndex((one) => one.actionId === actionId);
+      if (at < 0) return false;
+      const copy = { ...all[at]! };
+      edit(copy);
+      all[at] = frozen(copy);
+      return true;
     });
   }
 
@@ -431,7 +455,13 @@ export class UndoStore {
     const result = edit(all);
     const now = this.#clock.now().getTime();
     const kept = all.findIndex((one) => !expired(one, now));
-    const body = `${JSON.stringify({ version: 1, records: kept < 0 ? [] : all.slice(kept) })}\n`;
+    const left = kept < 0 ? [] : all.slice(kept);
+    const each = left.map((one) => {
+      let json = this.#json.get(one);
+      if (json === undefined) this.#json.set(one, (json = JSON.stringify(one)));
+      return json;
+    });
+    const body = Buffer.from(`{"version":1,"records":[${each.join(',')}]}\n`);
 
     const file = this.#file();
     const temporary = `${file}.${randomUUID()}.tmp`;
@@ -451,6 +481,7 @@ export class UndoStore {
       throw error;
     }
     this.#unsaved = [];
+    this.#known = { bytes: body, records: left };
     withFile(dirname(file), O_RDONLY, fsyncSync);
     return result;
   }
@@ -589,6 +620,8 @@ async function performUndo(
     if (unsent(error)) store.release(original);
     throw error;
   }
+  // As for a change: the claim stays taken until this is saved.
+  await ownTurn();
   if (response.status !== 'ok') {
     if (response.status === 'failed' && response.reason !== 'unknown_result') {
       store.release(original);
@@ -652,7 +685,8 @@ export async function runUndo(
   const { operation } = source;
   let found: Inspected;
   let proposal: Proposal;
-  let question: QuestionContext;
+  let question: ActionContext;
+  let overlaps: Overlaps = { ids: [], listed: [] };
   let rule: string;
   let allowed = false;
   try {
@@ -676,14 +710,9 @@ export async function runUndo(
       const unlogged = logAllowed(context, action, eventId, rule);
       if (unlogged) return unlogged;
     }
-    const overlaps = times
-      ? await findOverlaps(source, times, settings.timezone, entry.eventId)
-      : [];
+    if (times) overlaps = await findOverlaps(source, times, settings.timezone, entry.eventId);
     operation.assertLive();
-    question = {
-      overlaps,
-      ...(found.target ? { event: storedEvent(found.target, settings) } : {}),
-    };
+    question = found.target ? { event: storedEvent(found.target, settings) } : {};
   } catch (error) {
     const problem = readProblem(error, operation);
     if (!allowed) return end(problem);
@@ -693,7 +722,7 @@ export async function runUndo(
 
   if (!allowed) {
     targets.set(actionId, entry.actionId);
-    return askFor(context, { action, eventId, rule, proposal, question });
+    return askFor(context, { action, eventId, rule, proposal, question, found: overlaps });
   }
   // No `await` from the claim to the send, so a second undo finds it taken.
   const taken = store.claim(entry.actionId);
@@ -705,6 +734,7 @@ export async function runUndo(
     eventId,
     proposal,
     question,
+    found: overlaps,
     send: async (writer) => {
       sent = true;
       const response = await performUndo(

@@ -39,7 +39,9 @@ export type Restoring = {
  * RFC 3339 with an offset, also for an all-day event that overlaps.
  */
 export type QuestionContext = {
+  /** The first of them suffice, if `overlapCount` says how many there are. */
   overlaps: readonly Overlap[];
+  overlapCount?: number;
   event?: StoredEvent;
   /** Set when the user is asked a second time, and why (R3.4). */
   again?: 'changed' | 'busy';
@@ -208,13 +210,14 @@ export function writeQuestion(
   }
 
   const overlapLines = (listed: number) => {
-    if (context.overlaps.length === 0) return ['Overlaps: none'];
+    const count = context.overlapCount ?? context.overlaps.length;
+    if (count === 0) return ['Overlaps: none'];
     const lines = context.overlaps.slice(0, listed).map((other) => {
       const time = span(other.start, other.end, zone);
       const title = other.title === '' ? 'none' : shortened(other.title);
       return `Overlap: ${time}, ${title}`;
     });
-    const more = context.overlaps.length - lines.length;
+    const more = count - lines.length;
     if (more > 0) lines.push(`Overlaps: ${more} more, not listed`);
     return lines;
   };

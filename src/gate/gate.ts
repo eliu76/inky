@@ -25,6 +25,12 @@ import {
   type WriteContext,
 } from './write.ts';
 
+/**
+ * The name under which the server hands over a message that it turned down, so that it is logged.
+ * `server/mcp.ts` has the same word: it may not import the gate.
+ */
+const REFUSED_MESSAGE = 'refused_message';
+
 export type Approved = Readonly<{
   actionId: string;
   conversation?: string;
@@ -354,7 +360,9 @@ export class Gate implements GateApi {
     const actionId = randomUUID();
     const entry = { action: 'unknown', actionId, conversation: undefined as string | undefined };
     const response = await this.#handle(name, args, ctx, entry);
-    const notices = entry.conversation === undefined ? [] : this.#notices.get(entry.conversation);
+    // No reply made for a refused message reaches anyone, so notices wait for one that does.
+    const unheard = entry.conversation === undefined || name === REFUSED_MESSAGE;
+    const notices = unheard ? [] : this.#notices.get(entry.conversation!);
     if (!notices?.length) return response;
     this.#notices.delete(entry.conversation!);
     const notice = notices.join(' ');
@@ -385,6 +393,7 @@ export class Gate implements GateApi {
       if (typeof name === 'string' && /^\w{1,64}$/.test(name)) entry.action = name;
 
       entry.conversation = ctx.conversation;
+      if (name === REFUSED_MESSAGE) return refuse('invalid_request');
       const parsed = parseRequest(name, args);
       if (!parsed.ok) {
         if (parsed.reason !== 'invalid_request') return refuse(parsed.reason);

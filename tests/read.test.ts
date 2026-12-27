@@ -1,14 +1,14 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { CalendarError, type CalEvent } from '../src/calendar/types.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
-import { MAX_PAGES } from '../src/gate/read.ts';
+import { MAX_PAGES, VIEWS_PER_TURN } from '../src/gate/read.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { EventView, GateResponse } from '../src/types.ts';
 
@@ -469,5 +469,55 @@ describe('the guest list (R7.9)', () => {
     logFails = () => false;
     writeFileSync(settingsPath, 'x: 1');
     expect(await guests()).toMatchObject({ status: 'refused', reason: 'settings_invalid' });
+  });
+});
+
+describe('thousands of events do not hold the event loop', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const many = (count: number) => {
+    for (let n = 0; n < count; n++) seed(`event${n}`, 9);
+  };
+
+  /** The most zone calculations between one turn of the event loop and the next. */
+  function perTurn(): () => number {
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    let most = 0;
+    let watching = true;
+    const watch = () => {
+      most = Math.max(most, spy.mock.calls.length);
+      spy.mockClear();
+      if (watching) setImmediate(watch);
+    };
+    setImmediate(watch);
+    return () => {
+      watching = false;
+      return Math.max(most, spy.mock.calls.length);
+    };
+  }
+
+  // Two times of each event, each written with two calculations.
+  const ONE_SHARE = VIEWS_PER_TURN * 4;
+
+  test('they are written out a share at a time, also for two reads at once', async () => {
+    many(1000);
+    const most = perTurn();
+    const both = await Promise.all([list(), list()]);
+    expect(most()).toBeLessThanOrEqual(ONE_SHARE);
+    for (const response of both) {
+      expect(events(response).map((one) => one.eventId)).toEqual(
+        Array.from({ length: 1000 }, (_, n) => `event${n}`),
+      );
+    }
+  });
+
+  test('"stop" between two shares ends the read', async () => {
+    many(1000);
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    const reading = list();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled(), { interval: 1 });
+    gate.stop('user');
+    expect(await reading).toMatchObject({ status: 'failed', reason: 'stopped' });
+    expect(spy.mock.calls.length).toBeLessThan(1000 * 4);
   });
 });

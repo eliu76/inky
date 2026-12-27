@@ -398,3 +398,9 @@ describe('a time past what can be written', () => {
     },
   );
 });
+
+test('overlaps that are only counted are said to be more', () => {
+  const listed = [{ title: 'Gym' }, { title: 'Lunch' }];
+  const text = write(create(), { overlaps: listed, overlapCount: 9 });
+  expect(text).toContain('«Lunch»\nOverlaps: 7 more, not listed\n');
+});

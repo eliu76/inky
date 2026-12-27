@@ -1378,3 +1378,123 @@ describe('more gaps of the T9b review', () => {
     expect(ids(records())).toEqual(['unsaved', 'saved']);
   });
 });
+
+// What a change costs with a full day of records does not depend on the machine here: what is parsed
+// and serialized is counted.
+describe('a change stays cheap when there are many records', () => {
+  const COUNT = 500;
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Records of about 8 KB each, as another run left them. */
+  function fill(): void {
+    const long = 'x'.repeat(8000);
+    const times = { start: TIMES.start, end: TIMES.end, timeZone: 'America/Los_Angeles' };
+    const before = {
+      title: 'Old',
+      description: long,
+      location: '',
+      ...times,
+      transparency: 'opaque',
+      guests: [],
+      guestsComplete: true,
+    };
+    const all = Array.from({ length: COUNT }, (_, n) => ({
+      actionId: `old${n}`,
+      kind: 'move',
+      calendarId: 'primary',
+      eventId: `event${n}`,
+      at: clock.now().getTime(),
+      state: 'undone',
+      involvedOthers: false,
+      organizerIsUser: true,
+      before,
+      after: 'print',
+    }));
+    writeFileSync(undoPath, `${JSON.stringify({ version: 1, records: all })}\n`);
+  }
+
+  /** How often the whole file was parsed, and how many records were serialized. */
+  function costs() {
+    const parse = vi.spyOn(JSON, 'parse');
+    const stringify = vi.spyOn(JSON, 'stringify');
+    return () => ({
+      parsed: parse.mock.calls.filter(([text]) => text.startsWith('{"version"')).length,
+      serialized: stringify.mock.calls.filter(
+        ([value]) =>
+          typeof value === 'object' &&
+          value !== null &&
+          'actionId' in value &&
+          'organizerIsUser' in value,
+      ).length,
+    });
+  }
+
+  const proposal = (eventId: string) => ({
+    action: 'create_event' as const,
+    calendarId: 'primary',
+    eventId,
+    title: '',
+    description: '',
+    location: '',
+    guests: [],
+    start: TIMES.start,
+    end: TIMES.end,
+    timeZone: 'America/Los_Angeles',
+    transparency: 'opaque' as const,
+    sendUpdates: 'none' as const,
+  });
+
+  test('neither a create, a move nor an undo reads or writes out the old ones again', async () => {
+    fill();
+    seed('mine');
+    await create();
+    const cost = costs();
+    await done(move('mine', { start: at('11:00'), end: at('11:30') }));
+    await done(undo());
+    await create({ start: at('15:00'), end: at('15:30') });
+    const { parsed, serialized } = cost();
+    expect(parsed).toBe(0);
+    // Each new record twice, and each of the two writes of the undo.
+    expect(serialized).toBe(6);
+    vi.restoreAllMocks();
+    expect(records()).toHaveLength(COUNT + 3);
+    expect(
+      records()
+        .slice(-3)
+        .map((one) => one.state),
+    ).toEqual(['done', 'undone', 'done']);
+  });
+
+  test('what is written is what a whole serialization would be', async () => {
+    await create();
+    await create({ start: at('15:00'), end: at('15:30') });
+    await undo();
+    const file = readFileSync(undoPath, 'utf8');
+    expect(file).toBe(`${JSON.stringify(JSON.parse(file))}\n`);
+  });
+
+  test('a file changed by someone else is read again, also at the same length', () => {
+    const store = new UndoStore(undoPath, clock);
+    store.begin('first', proposal('a'), undefined, 'UTC')!({ sent: 'done', written: seed('made') });
+    expect(store.read().map((one) => one.eventId)).toEqual(['a']);
+    const file = readFileSync(undoPath, 'utf8');
+    writeFileSync(undoPath, file.replace('"eventId":"a"', '"eventId":"b"'));
+    expect(store.read().map((one) => one.eventId)).toEqual(['b']);
+    store.begin('second', proposal('c'), undefined, 'UTC');
+    expect(records()).toMatchObject([{ eventId: 'b' }, { eventId: 'c' }]);
+    writeFileSync(undoPath, 'damaged');
+    expect(() => store.read()).toThrow('');
+    rmSync(undoPath);
+    expect(store.read()).toEqual([]);
+  });
+
+  test('a save that fails leaves nothing of itself in what is read', () => {
+    const store = new UndoStore(undoPath, clock);
+    store.begin('first', proposal('a'), undefined, 'UTC')!({ sent: 'done', written: seed('made') });
+    disk.after = 0;
+    expect(store.claim('first')).toMatchObject({ reason: 'internal_error' });
+    expect(store.begin('second', proposal('b'), undefined, 'UTC')).toBeUndefined();
+    expect(store.read().map((one) => [one.actionId, one.state])).toEqual([['first', 'done']]);
+    expect(records()).toHaveLength(1);
+  });
+});

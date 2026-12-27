@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
@@ -1210,5 +1210,135 @@ describe('"stop" after a write has gone out (R5.4, R8.1)', () => {
     await yes();
     expect(changed()).toHaveLength(1);
     expect(states()).toEqual(['unknown']);
+  });
+});
+
+// What thousands of events may cost does not depend on the machine here: zone calculations, which
+// are what writing a time costs, are counted.
+describe('thousands of overlapping events cost little (R3.4)', () => {
+  const many = (count: number) => {
+    for (let n = 0; n < count; n++) seed(`busy${n}`);
+  };
+  function zoneCalculations(): () => number {
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    return () => spy.mock.calls.length;
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  test('only the listed ones are written out, and all are counted', async () => {
+    many(5000);
+    const calculations = zoneCalculations();
+    const response = await create(TIMES);
+    expect(calculations()).toBeLessThan(100);
+    expect(response).toMatchObject({
+      status: 'ok',
+      result: { overlapCount: 5000 },
+      note: expect.stringContaining('and 4995 more'),
+    });
+    expect((response as any).result.overlaps).toHaveLength(5);
+  });
+
+  test('the question knows every one, so "yes" asks again only for a new one', async () => {
+    many(4000);
+    const calculations = zoneCalculations();
+    await invite(TIMES);
+    expect(question()).toContain('\nOverlaps: 3995 more, not listed\n');
+    await yes();
+    expect(changed()).toHaveLength(1);
+    expect(calculations()).toBeLessThan(300);
+  });
+
+  test('a new one among thousands is noticed', async () => {
+    many(4000);
+    await invite(TIMES);
+    // Later than all the others, so it would not be among those listed.
+    seed('new', { start: { dateTime: at('10:15') } });
+    await yes();
+    expect(changed()).toEqual([]);
+    expect(question()).toContain('\nOverlaps: 3996 more, not listed\n');
+    await yes();
+    expect(changed()).toHaveLength(1);
+  });
+});
+
+test('a message the server turned down is logged, and takes no notice with it', async () => {
+  await invite(TIMES);
+  seed('new');
+  await yes();
+  expect(await gate.handle('refused_message', {}, ctx)).toMatchObject({
+    status: 'refused',
+    reason: 'invalid_request',
+    message: expect.not.stringContaining('approval'),
+  });
+  expect(logged().at(-1)).toBe('refused_message:refuse:invalid_request:');
+  expect(await create()).toMatchObject({
+    note: expect.stringContaining('The approval did nothing'),
+  });
+});
+
+// Replies of a real calendar can arrive many at once. What follows each one takes its own turn of
+// the event loop, so that "stop" is read in between.
+describe('requests at the same moment take turns', () => {
+  const COUNT = 8;
+
+  /** The most that `count` grew by between one turn of the event loop and the next. */
+  function perTurn(count: () => number): () => number {
+    let seen = count();
+    let most = 0;
+    let watching = true;
+    const watch = () => {
+      most = Math.max(most, count() - seen);
+      seen = count();
+      if (watching) setImmediate(watch);
+    };
+    setImmediate(watch);
+    return () => {
+      watching = false;
+      return Math.max(most, count() - seen);
+    };
+  }
+  const each = <T>(make: (n: number) => T) => Array.from({ length: COUNT }, (_, n) => make(n));
+  /** How many entries of one kind have been written from now on. */
+  function entriesOf(decision: string): () => number {
+    let written = 0;
+    const before = logFails;
+    logFails = (entry) => {
+      if (entry.decision === decision) written++;
+      return before(entry);
+    };
+    return () => written;
+  }
+
+  test('before a write is sent, and again before it is recorded', async () => {
+    const holds = each(() => calendar.holdReply('insertEvent'));
+    const sent = perTurn(() => writes().length);
+    const creating = each(() => create());
+    await Promise.all(holds.map((hold) => hold.received));
+    expect(sent()).toBe(1);
+    const recorded = perTurn(entriesOf('result'));
+    holds.forEach((hold) => hold.release());
+    for (const response of await Promise.all(creating)) expect(response.status).toBe('ok');
+    expect(recorded()).toBe(1);
+  });
+
+  test('after an event is read', async () => {
+    each((n) => seed(`meeting${n}`, withSam));
+    const asked = perTurn(entriesOf('ask'));
+    await Promise.all(each((n) => cancel(`meeting${n}`)));
+    expect(asked()).toBe(1);
+  });
+
+  test('before an undo is recorded', async () => {
+    const made = [];
+    for (let n = 0; n < COUNT; n++) made.push(await create());
+    const holds = each(() => calendar.holdReply('deleteEvent'));
+    const undoing = made.map(({ actionId }) => gate.handle('undo', { actionId }, ctx));
+    await Promise.all(holds.map((hold) => hold.received));
+    const results = entriesOf('result');
+    const recorded = perTurn(results);
+    holds.forEach((hold) => hold.release());
+    for (const response of await Promise.all(undoing)) expect(response.status).toBe('ok');
+    expect(recorded()).toBe(1);
+    expect(results()).toBe(COUNT);
   });
 });

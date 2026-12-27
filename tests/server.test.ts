@@ -17,6 +17,8 @@ import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import {
   MAX_CONNECTIONS,
   MAX_INVALID_LINES,
+  MAX_LOGGED_REFUSALS,
+  REFUSALS_WINDOW_MS,
   MAX_MARKS,
   MAX_MESSAGE_BYTES,
   MAX_PENDING,
@@ -708,16 +710,51 @@ describe('one message costs little, whatever it holds', () => {
   const word = 'x'.repeat(MAX_WORD_LENGTH + 1);
   test.each([
     ['a long id', `{"jsonrpc":"2.0","id":"${word}","method":"ping"}`],
-    ['a long method', `{"jsonrpc":"2.0","id":1,"method":"${word}"}`],
     ['a list as id', '{"jsonrpc":"2.0","id":[1],"method":"ping"}'],
-    ['parameters that are a list', '{"jsonrpc":"2.0","id":1,"method":"ping","params":[1]}'],
-    ['an unknown field', '{"jsonrpc":"2.0","id":1,"method":"ping","more":1}'],
-    ['an incomplete initialize', '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'],
+    ['an id that is a fraction', '{"jsonrpc":"2.0","id":1.5,"method":"ping"}'],
+    ['a batch', '[{"jsonrpc":"2.0","id":1,"method":"ping"}]'],
+    ['a call with no id', '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"get_policy"}}'],
+    ['a response with an unknown field', '{"jsonrpc":"2.0","id":1,"result":{},"more":1}'],
   ])('%s is not answered, and counts as invalid', async (_, line) => {
     const by = await raw();
     by.socket.write(`${line}\n`.repeat(MAX_INVALID_LINES + 1));
     await until(() => expect(by.closed()).toBe(true));
     expect(by.replies).toEqual([]);
+    // Logged, and none of them was run.
+    expect(entries()).toHaveLength(MAX_INVALID_LINES + 1);
+    for (const entry of entries()) {
+      expect(entry).toMatchObject({ action: 'refused_message', decision: 'refuse' });
+    }
+  });
+
+  test.each([
+    ['a long method', `{"jsonrpc":"2.0","id":1,"method":"${word}"}`],
+    ['parameters that are a list', '{"jsonrpc":"2.0","id":1,"method":"ping","params":[1]}'],
+    ['an unknown field', '{"jsonrpc":"2.0","id":1,"method":"ping","more":1}'],
+    ['an incomplete initialize', '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'],
+    ['null as parameters', '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":null}'],
+    ['another version', `{"jsonrpc":"1.0","id":1,"method":"ping","x":"${word}"}`],
+  ])('%s gets a short error, and counts as invalid', async (_, line) => {
+    const by = await raw();
+    by.socket.write(`${line}\n`.repeat(MAX_INVALID_LINES + 1));
+    await until(() => expect(by.closed()).toBe(true));
+    // Nothing of the message but its id is repeated.
+    const error = { code: -32600, message: 'Invalid request' };
+    expect(by.replies).toEqual(Array(MAX_INVALID_LINES).fill({ jsonrpc: '2.0', id: 1, error }));
+  });
+
+  test('refused messages are logged up to a limit over all connections, then again later', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1_000_000);
+    const flood = async () => {
+      const by = await raw();
+      by.socket.write('0\n'.repeat(MAX_INVALID_LINES + 1));
+      await until(() => expect(by.closed()).toBe(true));
+    };
+    for (let n = 0; n < 5; n++) await flood();
+    expect(entries()).toHaveLength(MAX_LOGGED_REFUSALS);
+    now.mockReturnValue(1_000_000 + REFUSALS_WINDOW_MS);
+    await flood();
+    expect(entries()).toHaveLength(MAX_LOGGED_REFUSALS + MAX_INVALID_LINES + 1);
   });
 
   test('the largest valid request fits, with every character written as an escape', async () => {

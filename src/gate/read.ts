@@ -32,6 +32,9 @@ const MINUTE_MS = 60_000;
 /** The last instant that RFC 3339 can write. */
 const LAST_MS = Date.UTC(9999, 11, 31, 23, 59, 59);
 
+/** Of `list_events`. Writing times in a zone is slow, so others get a turn between this many. */
+export const VIEWS_PER_TURN = 100;
+
 export class TooManyEvents extends Error {}
 
 export type ReadRequest = Extract<OperationRequest, { name: 'list_events' | 'find_free_time' }>;
@@ -53,9 +56,40 @@ export async function readAll(
     operation.assertLive();
     events.push(...page.events);
     pageToken = page.nextPageToken;
-    if (!pageToken) return events;
+    if (pageToken) continue;
+    // What the caller does with the events takes long if there are many.
+    await ownTurn();
+    operation.assertLive();
+    return events;
   }
   throw new TooManyEvents();
+}
+
+let turns: Promise<void> = Promise.resolve();
+
+/**
+ * A turn of the event loop that is this caller's alone, also among requests at the same moment.
+ * Replies of the calendar can arrive many at once; what is done with each waits for its turn, so
+ * that "stop" is read in between.
+ */
+export function ownTurn(): Promise<void> {
+  turns = turns.then(() => new Promise((resolve) => setImmediate(resolve)));
+  return turns;
+}
+
+// Midnight takes several zone calculations, and many all-day events share a few days.
+const midnights = new Map<string, number>();
+const MAX_MIDNIGHTS = 10_000;
+
+function midnight(date: string, timeZone: string): number {
+  const key = `${timeZone} ${date}`;
+  let ms = midnights.get(key);
+  if (ms === undefined) {
+    ms = startOfDay(date, timeZone).getTime();
+    if (midnights.size >= MAX_MIDNIGHTS) midnights.clear();
+    midnights.set(key, ms);
+  }
+  return ms;
 }
 
 /** Milliseconds, or nothing if the time cannot be read. An all-day date is in the user's zone. */
@@ -63,7 +97,7 @@ export function instant(time: EventTime | undefined, timeZone: string): number |
   try {
     const { dateTime, date } = time ?? {};
     if (dateTime === undefined) {
-      return date !== undefined && isDate(date) ? startOfDay(date, timeZone).getTime() : undefined;
+      return date !== undefined && isDate(date) ? midnight(date, timeZone) : undefined;
     }
     const exact = parseRfc3339(dateTime);
     if (exact) return exact.getTime();
@@ -109,7 +143,7 @@ export function interval(event: CalEvent, timeZone: string): Interval {
   }
   // An all-day event always takes its day. A timed one of no length takes no time.
   if (isAllDay(event) && to <= from) {
-    to = startOfDay(addDays(event.start.date!, 1), timeZone).getTime();
+    to = midnight(addDays(event.start.date!, 1), timeZone);
   }
   return { from: Math.min(from, to), to: Math.max(from, to), unreadable: false };
 }
@@ -157,11 +191,19 @@ async function listEvents(
   { from, to }: { from: string; to: string },
   timeZone: string,
 ): Promise<Reading> {
-  const events = (await readAll(source, from, to))
+  const found = (await readAll(source, from, to))
     .filter((event) => event.status !== 'cancelled')
     .map((event) => ({ at: instant(event.start, timeZone) ?? -Infinity, event }))
-    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
-    .map(({ event }) => view(event, timeZone));
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const events: EventView[] = [];
+  for (let next = 0; next < found.length; next += VIEWS_PER_TURN) {
+    await ownTurn();
+    // A "stop" during the turn that was given away ends the read.
+    source.operation.assertLive();
+    for (const { event } of found.slice(next, next + VIEWS_PER_TURN)) {
+      events.push(view(event, timeZone));
+    }
+  }
   return { result: { timeZone, events } };
 }
 

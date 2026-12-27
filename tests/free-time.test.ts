@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
@@ -471,4 +471,17 @@ describe('gaps found in the T7 review', () => {
     calendar.listEvents = async () => ({ events: calendar.events() });
     expect(await monday()).toEqual(['03-09 09:00-17:00']);
   });
+});
+
+test('thousands of all-day events on a few days cost few zone calculations', async () => {
+  for (let n = 0; n < 4000; n++) allDay('2026-03-09', '2026-03-10');
+  // The fake's own filtering would be counted too, so it hands over everything at once.
+  const events = calendar.events();
+  vi.spyOn(calendar, 'listEvents').mockResolvedValue({ events });
+  const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+  const found = await find(onDates('2026-03-09', '2026-03-10'), 480);
+  const calculations = spy.mock.calls.length;
+  vi.restoreAllMocks();
+  expect(short(found)).toEqual(['03-10 09:00-17:00']);
+  expect(calculations).toBeLessThan(200);
 });

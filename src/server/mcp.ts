@@ -8,6 +8,10 @@
 // bounded size, and there is a bounded number of connections, of unfinished requests and of lines
 // that are no message.
 //
+// A message that is turned down here is answered with a short error if it has a usable ID. Any that
+// is turned down counts towards closing the connection, and goes to the gate to be logged, up to a
+// limit for all connections together.
+//
 // A client that closes its input still gets what it had sent handled, and the replies.
 
 import { randomUUID } from 'node:crypto';
@@ -38,6 +42,11 @@ export const MAX_CONNECTIONS = 16;
 export const MAX_PENDING = 32;
 /** Lines of one connection that are no message. Beyond it, the connection is closed. */
 export const MAX_INVALID_LINES = 10;
+/** The gate logs a call of this name as a refused message. It has the same word. */
+const REFUSED_MESSAGE = 'refused_message';
+/** Of the messages turned down here, over all connections. The rest are only counted. */
+export const MAX_LOGGED_REFUSALS = 20;
+export const REFUSALS_WINDOW_MS = 60_000;
 /** Replies a client leaves unread. Beyond it, its connection is closed. */
 export const MAX_UNREAD_BYTES = 32 * 1024 * 1024;
 
@@ -61,6 +70,17 @@ function turns() {
     if (running) return;
     running = true;
     setImmediate(next);
+  };
+}
+
+/** True for as many messages as may be logged in the present window. */
+function refusalCap() {
+  let since = -Infinity;
+  let logged = 0;
+  return (): boolean => {
+    const now = performance.now();
+    if (now - since >= REFUSALS_WINDOW_MS) [since, logged] = [now, 0];
+    return logged++ < MAX_LOGGED_REFUSALS;
   };
 }
 
@@ -140,27 +160,44 @@ function hasTooManyValues(line: string): boolean {
 
 const MESSAGE_KEYS = new Set(['jsonrpc', 'id', 'method', 'params']);
 
+/** A line that is no message. `id` is set if an error reply can name the request. */
+class NotAMessage extends Error {
+  readonly id?: string | number;
+
+  constructor(message?: unknown) {
+    super('not a message');
+    // A request has a method: without one it is a response, which is never answered.
+    if (isObject(message) && typeof message['method'] === 'string' && isId(message['id'])) {
+      this.id = message['id'];
+    }
+  }
+}
+
 /**
  * What the SDK is given for one line, or nothing if there is nothing for it to do. Throws if the
  * line is no message. Only the arguments of a tool call are passed on as written, to the gate.
  */
 function readMessage(line: string): JSONRPCMessage | undefined {
-  if (hasTooManyValues(line)) throw new Error('not a message');
+  if (hasTooManyValues(line)) throw new NotAMessage();
   const message: unknown = JSON.parse(line);
   if (!isObject(message) || !Object.keys(message).every((key) => MESSAGE_KEYS.has(key))) {
-    throw new Error('not a message');
+    throw new NotAMessage(message);
   }
   const { jsonrpc, id, method, params = {} } = message;
   // Nothing is ever asked of the client, so a response from it is not a message here.
-  if (jsonrpc !== '2.0' || !isWord(method) || !isObject(params)) throw new Error('not a message');
+  if (jsonrpc !== '2.0' || !isWord(method) || !isObject(params)) {
+    throw new NotAMessage(message);
+  }
 
   if (id === undefined) {
+    // A call that could never be answered, so it is not run either.
+    if (method === 'tools/call') throw new NotAMessage();
     // The only notification that does anything here.
     if (method !== 'notifications/cancelled') return undefined;
     const { requestId } = params;
     return { jsonrpc, method, params: isId(requestId) ? { requestId } : {} };
   }
-  if (!isId(id)) throw new Error('not a message');
+  if (!isId(id)) throw new NotAMessage();
 
   if (method === 'tools/call') {
     const { name, arguments: args, task } = params;
@@ -172,7 +209,7 @@ function readMessage(line: string): JSONRPCMessage | undefined {
   if (method === 'initialize') {
     const { protocolVersion, capabilities, clientInfo } = params;
     if (!isWord(protocolVersion) || !isObject(capabilities) || !isObject(clientInfo)) {
-      throw new Error('not a message');
+      throw new NotAMessage(message);
     }
     // The gate has no use for what a client says about itself.
     const unused = { capabilities: {}, clientInfo: { name: 'assistant', version: '0' } };
@@ -188,6 +225,7 @@ function connection(
   tools: () => Tools,
   socket: Socket,
   turn: ReturnType<typeof turns>,
+  mayLog: ReturnType<typeof refusalCap>,
 ): void {
   // Chosen here: nothing the assistant writes can set it (R11.3).
   const conversation = randomUUID();
@@ -243,8 +281,19 @@ function connection(
       if (!message) return;
       server ??= connected();
       transport.onmessage!(message);
-    } catch {
-      if (++invalid > MAX_INVALID_LINES) socket.destroy();
+    } catch (error) {
+      turnDown(error instanceof NotAMessage ? error.id : undefined);
+    }
+  }
+
+  function turnDown(id: string | number | undefined): void {
+    // The gate writes the entry. Nothing of the message goes with it, and it never throws.
+    if (mayLog()) void api.handle(REFUSED_MESSAGE, {}, { conversation });
+    if (++invalid > MAX_INVALID_LINES) {
+      socket.destroy();
+    } else if (id !== undefined) {
+      const error = { code: ErrorCode.InvalidRequest, message: 'Invalid request' };
+      void transport.send({ jsonrpc: '2.0', id, error });
     }
   }
 
@@ -298,6 +347,7 @@ function connection(
 export async function serveAssistant(api: GateApi, socketPath: string): Promise<AssistantServer> {
   const sockets = new Set<Socket>();
   const turn = turns();
+  const mayLog = refusalCap();
   let listed: Tools | undefined;
   // They do not change while the gate runs, so they are built once.
   const tools = () =>
@@ -310,7 +360,7 @@ export async function serveAssistant(api: GateApi, socketPath: string): Promise<
   const server = createServer({ allowHalfOpen: true }, (socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
-    connection(api, tools, socket, turn);
+    connection(api, tools, socket, turn, mayLog);
   });
   server.maxConnections = MAX_CONNECTIONS;
   await new Promise<void>((resolve, reject) => {

@@ -24,7 +24,16 @@ import {
   type Restoring,
 } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
-import { instant, interval, isAllDay, isBusy, isSolo, readAll, TooManyEvents } from './read.ts';
+import {
+  instant,
+  interval,
+  isAllDay,
+  isBusy,
+  isSolo,
+  ownTurn,
+  readAll,
+  TooManyEvents,
+} from './read.ts';
 import type { OperationRequest } from './requests.ts';
 import { loadSettings, type Settings } from './settings.ts';
 import type { UndoStore } from './undo.ts';
@@ -211,6 +220,7 @@ export async function readTarget(
   timeZone: string,
 ): Promise<Target | Problem> {
   const event = await operation.run(() => calendar.getEvent(eventId));
+  await ownTurn();
   operation.assertLive();
   if (!event || event.id !== eventId || event.status === 'cancelled') {
     return failed('not_found', `There is no such event. ${UNCHANGED}`);
@@ -257,25 +267,36 @@ export function fingerprint(event: CalEvent, timeZone: string): string {
 
 type Found = { id: string; title: string; start?: string; end?: string };
 
+/** `ids` holds every overlap, for R3.4. Only the first few are formatted, to be listed. */
+export type Overlaps = { ids: string[]; listed: Found[] };
+
+const NO_OVERLAPS: Overlaps = { ids: [], listed: [] };
+
+/** For a question. */
+const about = ({ ids, listed }: Overlaps) => ({ overlaps: listed, overlapCount: ids.length });
+
 /** The busy events that share time with `times`, earliest first. */
 export async function findOverlaps(
   source: Source,
   times: { from: number; to: number },
   timeZone: string,
   except?: string,
-): Promise<Found[]> {
+): Promise<Overlaps> {
   // Two days more on each side: the calendar may place an all-day event by another time zone.
   const events = await readAll(
     source,
     new Date(times.from - 2 * DAY_MS).toISOString(),
     new Date(Math.min(times.to + 2 * DAY_MS, LAST_MS)).toISOString(),
   );
-  return events
+  const overlapping = events
     .filter((event) => event.id !== except && isBusy(event))
     .map((event) => ({ event, at: interval(event, timeZone) }))
     .filter(({ at }) => at.to > at.from && at.from < times.to && at.to > times.from)
-    .sort((a, b) => (a.at.from < b.at.from ? -1 : a.at.from > b.at.from ? 1 : 0))
-    .map(({ event, at }) => {
+    .sort((a, b) => (a.at.from < b.at.from ? -1 : a.at.from > b.at.from ? 1 : 0));
+  return {
+    ids: overlapping.map(({ event }) => event.id),
+    // Writing a time in a zone is slow, and others decide how many events there are.
+    listed: overlapping.slice(0, MAX_LISTED).map(({ event, at }) => {
       const start = at.unreadable ? undefined : writtenTime(at.from, timeZone);
       const end = at.unreadable ? undefined : writtenTime(at.to, timeZone);
       return {
@@ -283,17 +304,18 @@ export async function findOverlaps(
         title: typeof event.summary === 'string' ? event.summary : '',
         ...(start && end ? { start, end } : {}),
       };
-    });
+    }),
+  };
 }
 
 /** For a note. Titles are outside text, so they are only in a note for the user's own chat. */
-function overlapNote(found: readonly Found[], timeZone: string, titles: boolean): string {
-  if (found.length === 0) return '';
-  const each = found.slice(0, MAX_LISTED).map((other) => {
+function overlapNote({ ids, listed }: Overlaps, timeZone: string, titles: boolean): string {
+  if (ids.length === 0) return '';
+  const each = listed.map((other) => {
     const time = span(other.start, other.end, timeZone);
     return titles ? `${shortened(other.title)}, ${time}` : time;
   });
-  const more = found.length - each.length;
+  const more = ids.length - each.length;
   if (more > 0) each.push(`and ${more} more`);
   return `This overlaps: ${each.join('; ')}.`;
 }
@@ -420,6 +442,8 @@ async function performRecorded(
     throw error;
   }
   if (!record) return response;
+  // Saving takes long if there are many records. Until then the record says "unknown".
+  await ownTurn();
   if (response.status === 'ok') {
     return record({ sent: 'done', written }) ? response : withNote(response, NOT_UNDOABLE);
   }
@@ -542,8 +566,8 @@ export async function runWrite(
   }
   const { operation } = source;
   let proposal: Proposal;
-  let question: QuestionContext;
-  let found: Found[] = [];
+  let question: ActionContext;
+  let found = NO_OVERLAPS;
   let drafted: Drafted;
   let rule: string;
   let allowed = false;
@@ -568,10 +592,7 @@ export async function runWrite(
     if (times) found = await findOverlaps(source, times, settings.timezone, eventId);
     operation.assertLive();
     proposal = propose(request, drafted, settings);
-    question = {
-      overlaps: found,
-      ...(target ? { event: storedEvent(target, settings) } : {}),
-    };
+    question = target ? { event: storedEvent(target, settings) } : {};
   } catch (error) {
     const problem = readProblem(error, operation);
     if (!allowed) return end(problem);
@@ -580,7 +601,7 @@ export async function runWrite(
   }
 
   if (!allowed) {
-    return askFor(context, { action, eventId, rule, proposal, question });
+    return askFor(context, { action, eventId, rule, proposal, question, found });
   }
   const before = drafted.target?.event;
   return runDirect(context, {
@@ -588,6 +609,7 @@ export async function runWrite(
     eventId,
     proposal,
     question,
+    found,
     send: (writer) =>
       performRecorded(
         context.recorder,
@@ -613,6 +635,9 @@ export function logAllowed(
   return { status: 'refused', actionId: context.actionId, reason: 'log_unavailable', message };
 }
 
+/** What a question says of the action itself; the overlaps are given beside it. */
+export type ActionContext = Omit<QuestionContext, 'overlaps' | 'overlapCount'>;
+
 /** The write of an action that needs no approval, and its result. */
 export async function runDirect(
   context: WriteContext,
@@ -620,19 +645,19 @@ export async function runDirect(
     action: string;
     eventId: string | undefined;
     proposal: Proposal;
-    question: QuestionContext;
+    question: ActionContext;
+    found: Overlaps;
     send: (writer: OneWrite) => Promise<GateResponse>;
     /** Called once the send has returned, or the gate has refused to call it. */
     after?: () => void;
   },
 ): Promise<GateResponse> {
   const { actionId, settings } = context;
-  const { action, eventId, proposal, question, send } = write;
-  const found = question.overlaps as readonly Found[];
-  const what = summarise(proposal, question, settings.timezone);
+  const { action, eventId, proposal, question, found, send } = write;
+  const what = summarise(proposal, { ...question, ...about(found) }, settings.timezone);
   // Made before the write: nothing that can throw may come between a write and its reply.
   const overlapping = overlapNote(found, settings.timezone, false);
-  const overlaps = found.slice(0, MAX_LISTED).map(({ id, title, start, end }) => ({
+  const overlaps = found.listed.map(({ id, title, start, end }) => ({
     eventId: id,
     start,
     end,
@@ -643,9 +668,10 @@ export async function runDirect(
   if (response.status === 'failed' && response.reason === 'unknown_result') {
     context.tell(`${what}: ${response.message}`);
   }
-  if (response.status === 'ok' && found.length > 0) {
+  const overlapCount = found.ids.length;
+  if (response.status === 'ok' && overlapCount > 0) {
     response = withNote(
-      { ...response, result: { ...response.result, overlapCount: found.length, overlaps } },
+      { ...response, result: { ...response.result, overlapCount, overlaps } },
       overlapping,
     );
   }
@@ -668,20 +694,21 @@ export async function askFor(
     eventId: string | undefined;
     rule: string;
     proposal: Proposal;
-    question: QuestionContext;
+    question: ActionContext;
+    found: Overlaps;
   },
 ): Promise<GateResponse> {
   const { actionId } = context;
-  const { action, eventId, rule, proposal, question } = asking;
+  const { action, eventId, rule, proposal, question, found } = asking;
   const asked = await context.ask(
     {
       actionId,
       conversation: context.conversation,
       rule,
       proposal,
-      shownOverlapIds: (question.overlaps as readonly Found[]).map(({ id }) => id),
+      shownOverlapIds: found.ids,
     },
-    question,
+    { ...question, ...about(found) },
   );
   // The gate has logged why a question it created did not stay open.
   if (!asked) {
@@ -782,7 +809,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
     const operation = parts.guard.operation();
     const source = { calendar, operation };
     let target: Target | undefined;
-    let found: Found[] = [];
+    let found = NO_OVERLAPS;
     let subject: Subject;
     let undo: Exclude<Awaited<ReturnType<UndoCheck>>, Problem> | undefined;
     try {
@@ -810,7 +837,8 @@ export function writeExecutor(parts: ExecutorParts): Executor {
 
     const print = target && fingerprint(target.event, timezone);
     const changed = 'fingerprint' in proposal && proposal.fingerprint !== print;
-    const busy = found.some(({ id }) => !shownOverlapIds.includes(id));
+    const seen = new Set(shownOverlapIds);
+    const busy = found.ids.some((id) => !seen.has(id));
     if (!changed && !busy) {
       const etag = target?.event.etag;
       // Made before the write: nothing that can throw may come between a write and its reply.
@@ -866,10 +894,10 @@ export function writeExecutor(parts: ExecutorParts): Executor {
         conversation,
         rule: `ask_again.${why}`,
         proposal: fresh,
-        shownOverlapIds: found.map(({ id }) => id),
+        shownOverlapIds: found.ids,
       },
       {
-        overlaps: found,
+        ...about(found),
         again: why,
         ...(target ? { event: storedEvent(target, settings) } : {}),
       },
