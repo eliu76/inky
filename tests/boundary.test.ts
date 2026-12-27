@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { afterAll, describe, expect, test } from 'vitest';
+import { TelegramChat } from '../src/chat/telegram.ts';
 
 const source = fileURLToPath(new URL('../src', import.meta.url));
 /** The only files that may use the network. */
@@ -104,6 +105,7 @@ const CHAT_EXPORTS = [
 ];
 /** Every list above that lets something through, under the name that a failure shows. */
 const LISTS: Record<string, string[]> = {
+  'network files': NETWORK,
   packages: PACKAGE_NAMES,
   ...PACKAGES,
   'modules of Node': NODE,
@@ -278,6 +280,10 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
       const text = specifier.text;
       // A path, which must stay under src/. All else names a module from outside.
       const to = target(text);
+      // The chat may send requests, so only the start of the program may get hold of it.
+      if (to?.replace(/\.\w+$/, '') === CHAT.replace('.ts', '') && file !== 'main.ts') {
+        report('imports the chat connection');
+      }
       if (to !== undefined) {
         if (to.startsWith('..') || text.includes('node_modules')) report(`imports ${text}`);
       } else if (allows(PACKAGE_NAMES, text)) {
@@ -285,7 +291,8 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
           if (!allows(PACKAGES[text]!, one)) report(`imports ${one} of ${text}`);
         }
       } else if (!allows(NODE, text)) {
-        const network = NETWORK.includes(file) && allows(NETWORK_NODE, text);
+        const network =
+          NETWORK.includes(file) && allows(NETWORK_NODE, text) && allows(NETWORK, file);
         if (!network && !(listening && text === 'node:net')) report(`imports ${text}`);
       }
       const calendar = to !== undefined && isCalendar(to);
@@ -361,7 +368,7 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
         if (file !== GATE) report('uses sendDirect');
       } else if (ts.isStringLiteralLike(node) && GLOBALS.includes(node.text)) {
         // As in `globalThis['fetch']`.
-        if (!NETWORK.includes(file)) report(`uses ${node.text}`);
+        if (!allows(NETWORK, file)) report(`uses ${node.text}`);
       } else if (ts.isStringLiteralLike(node) && node.text === 'serveAssistant') {
         report('serves more than the assistant interface');
       } else if (ts.isIdentifier(node)) {
@@ -371,7 +378,7 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
           report('serves more than the assistant interface');
         }
         if (node.text === 'require' || node.text === 'eval') report(`uses ${node.text}`);
-        if (GLOBALS.includes(node.text) && !NETWORK.includes(file)) report(`uses ${node.text}`);
+        if (GLOBALS.includes(node.text) && !allows(NETWORK, file)) report(`uses ${node.text}`);
       }
       ts.forEachChild(node, visit);
     };
@@ -440,6 +447,12 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
       list.filter((one) => !used.get(list)?.has(one)).map((one) => `${name}: ${one}`),
     );
     expect(unused).toEqual([]);
+  });
+
+  test('the chat connection, which may send requests, has no other method', () => {
+    expect(Reflect.ownKeys(TelegramChat)).toEqual(['length', 'name', 'prototype']);
+    const methods = ['constructor', 'onMessage', 'send', 'close'];
+    expect(Reflect.ownKeys(TelegramChat.prototype)).toEqual(methods);
   });
 
   test.each<[string, string]>([
@@ -642,6 +655,9 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['chat/telegram.ts', 'function post() {} export { post as TelegramChat, post };'],
     ['chat/telegram.ts', 'export default function () {}'],
     ['chat/telegram.ts', "export * from './more.ts';"],
+    ['gate/chat.ts', "import { TelegramChat } from '../chat/telegram.ts';"],
+    ['gate/connect.ts', "import type { TelegramChat } from '../chat/telegram.ts';"],
+    ['server/mcp.ts', "const chat = await import('../chat/telegram.js');"],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
@@ -736,6 +752,7 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['main.ts', "process.on('SIGINT', end); process.exit(0);"],
     ['gate/gate.ts', 'class Gate { constructor() {} }'],
     ['chat/telegram.ts', 'function post() {} export class TelegramChat {}'],
+    ['main.ts', "import { TelegramChat } from './chat/telegram.ts';"],
   ])('what is allowed in %s passes: %s', (file, text) => {
     expect(planted(file, text)).toEqual([]);
   });

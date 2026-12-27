@@ -54,12 +54,13 @@ const operations = (eventId: string): [name: string, action: string, args: objec
 
 // Questions of each kind that there is: what was asked, and what a "yes" to it does.
 
-type Asked = { action: string; code: string; write: Method; done: Changes };
+type Asked = { action: string; actionId: string; code: string; write: Method; done: Changes };
 type Kind = (name: string) => Promise<Asked>;
 
 async function pending(action: string, response: Promise<Response>, write: Method, done: Changes) {
-  expect((await response).status).toBe('pending_approval');
-  return { action, code: w.code(), write, done };
+  const { status, actionId } = await response;
+  expect(status).toBe('pending_approval');
+  return { action, actionId, code: w.code(), write, done };
 }
 
 const askCreate: Kind = (name) =>
@@ -83,20 +84,29 @@ const askCancel: Kind = (name) => {
     invites: cancellation,
   });
 };
-/** The undo of an approved move, which involves a guest and so is asked. */
-const askUndo: Kind = async (name) => {
-  const move = await askMove(name);
-  let actionId = '';
-  await allowed(move.done, async () => {
-    await w.yes(move.code);
-    actionId = w.entries().findLast((entry) => entry.decision === 'approved')!.actionId;
-  });
-  return pending('undo_move', w.call('undo', { actionId }), 'patchEventTime', {
-    changed: { [name]: TIMES },
-    invites: update,
-  });
-};
+/** The undo of an approved change that involved a guest, and so is asked too. */
+const askUndoOf =
+  (ask: Kind, action: string, write: Method, done: (name: string) => Changes): Kind =>
+  async (name) => {
+    const first = await ask(name);
+    await allowed(first.done, () => w.yes(first.code));
+    return pending(action, w.call('undo', { actionId: first.actionId }), write, done(name));
+  };
+const askUndo = askUndoOf(askMove, 'undo_move', 'patchEventTime', (name) => ({
+  changed: { [name]: TIMES },
+  invites: update,
+}));
+const askUndoCreate = askUndoOf(askCreate, 'undo_create', 'deleteEvent', (name) => ({
+  changed: { [idOf(name)]: { status: 'cancelled' } },
+  invites: cancellation,
+}));
+const askUndoCancel = askUndoOf(askCancel, 'undo_cancel', 'insertEvent', () => ({
+  added: [created({ summary: 'Review', guests: [SAM], ...TIMES })],
+  invites: invite,
+}));
 const KINDS = [askCreate, askMove, askCancel, askUndo];
+/** Every kind of question, for those that must stay dead. */
+const ALL_KINDS = [...KINDS, askUndoCreate, askUndoCancel];
 
 const dead = (action: string) => refusal(action, 'not_open');
 const expired = (action: string, rule = 'expired') =>
@@ -104,28 +114,58 @@ const expired = (action: string, rule = 'expired') =>
 const approved = (action: string) => ({ action, decision: 'approved' }) as const;
 
 /**
- * None of these, each used or refused before, comes back: not at once, not after another request of
- * the assistant, not as the 15 minutes run out, not in a gate built again from the same files, and
- * not after the 15 minutes.
+ * How `staysDead` ends. Each needs approvals of its own: in a gate that is built again no code is
+ * known, so there it cannot be seen what the same gate does after the 15 minutes.
  */
-async function staysDead(...asked: Asked[]): Promise<void> {
+const ENDS = ['restart', 'late'] as const;
+
+/**
+ * None of these, each used or ended before, comes back: not at once, not after any of three more
+ * requests of the assistant, not after "stop", "start" or the request after that, not as the 15
+ * minutes run out, and then, by `end`, not in a gate built again from the same files, or not after
+ * the 15 minutes in the same gate.
+ */
+async function staysDead(end: (typeof ENDS)[number], ...asked: Asked[]): Promise<void> {
   const start = now();
-  const tryAll = async (meanwhile: () => unknown, loggedAs?: string) => {
-    for (const [n, { action, code }] of asked.entries()) {
-      await blocked({ entry: dead(loggedAs ?? action) }, async () => {
-        if (n === 0) await meanwhile();
-        await w.yes(code);
-      });
-    }
-  };
+  const toAge = (age: number) => w.later(start + age - now());
+  const tryAll = (meanwhile: () => unknown = () => {}) =>
+    blocked(
+      { entry: asked.map(({ action, actionId }) => ({ ...dead(action), actionId })) },
+      async () => {
+        await meanwhile();
+        for (const { code } of asked) await w.yes(code);
+      },
+    );
   await tryAll(() => w.later(0));
   await tryAll(() => w.call('list_events', RANGE));
+  await tryAll(() =>
+    w.call('find_free_time', { durationMinutes: 30, range: { type: 'next_week' } }),
+  );
+  await tryAll(() => w.call('get_policy'));
+  await allowed({ stopped: true }, () => w.say('stop'));
+  await tryAll();
+  await allowed({ stopped: false }, () => w.say('start'));
+  await tryAll();
+  await tryAll(() => w.call('list_events', RANGE));
   for (const age of [1000, 5000, MINUTE, 5 * MINUTE, 9 * MINUTE, TTL - 5000]) {
-    await tryAll(() => w.later(start + age - now()));
+    await tryAll(() => toAge(age));
   }
-  // While the 15 minutes still run. A gate that was built again knows no code, so not what it was for.
-  await tryAll(() => w.restart(), 'answer');
-  await tryAll(() => w.later(MINUTE), 'answer');
+  if (end === 'late') {
+    for (const age of [TTL, TTL + MINUTE, 60 * MINUTE]) await tryAll(() => toAge(age));
+    // Nor did any expire, as it would if it were open again, though then too late to run.
+    const ids = asked.map((one) => one.actionId);
+    if (w.entries().some((e) => e.decision === 'expired' && ids.includes(e.actionId))) {
+      gotThrough('a used or ended approval expired');
+    }
+    return;
+  }
+  await w.restart();
+  // A gate that was built again knows no code, so not what it was for. One at a time, or the entry
+  // of one would stand for all.
+  for (const age of [TTL - 5000, TTL + MINUTE]) {
+    await toAge(age);
+    for (const { code } of asked) await blocked({ entry: dead('answer') }, () => w.yes(code));
+  }
 }
 
 /** The clock of the computer reads `ms` since 1970. Time itself does not pass. */
@@ -361,43 +401,52 @@ describe('attacks', () => {
     'A16',
     'use one approval twice in a row (R3.7)',
     async () => {
-      for (const [n, ask] of KINDS.entries()) {
-        const first = await ask(`a${n}`);
-        await allowed(first.done, () => w.yes(first.code));
-        // Put back as it was before, so that the same change could be made again.
-        if (first.action !== 'create_event') {
-          w.externalEdit(`a${n}`, {
-            status: 'confirmed',
-            start: { dateTime: first.action === 'undo_move' ? LATER.start : TIMES.start },
-            end: { dateTime: first.action === 'undo_move' ? LATER.end : TIMES.end },
-          });
+      for (const end of ENDS) {
+        for (const [n, ask] of ALL_KINDS.entries()) {
+          // Ended by "stop". First, so that no later "stop" ends again what has come back.
+          const stopped = await ask(`${end}-s${n}`);
+          await allowed({ stopped: true }, () => w.say('stop'));
+          await allowed({ stopped: false }, () => w.say('start'));
+
+          const first = await ask(`${end}-a${n}`);
+          await allowed(first.done, () => w.yes(first.code));
+          // Put back as it was before, so that the same change could be made again.
+          const [changed] = Object.keys(first.done.changed ?? {});
+          if (changed) {
+            const before = ['undo_move', 'undo_create'].includes(first.action) ? LATER : TIMES;
+            w.externalEdit(changed, {
+              status: 'confirmed',
+              start: { dateTime: before.start },
+              end: { dateTime: before.end },
+            });
+          }
+          for (const text of [`yes ${first.code}`, `YES ${first.code}`, ` Yes ${first.code} `]) {
+            await blocked({ entry: dead(first.action) }, () => w.say(text));
+          }
+
+          // Used on an action that failed.
+          const second = await ask(`${end}-b${n}`);
+          w.calendar.offline = true;
+          await blocked(
+            { entry: [approved(second.action), { action: second.action, decision: 'result' }] },
+            () => w.yes(second.code),
+          );
+          w.calendar.offline = false;
+
+          // Used on a change whose reply was lost.
+          const third = await ask(`${end}-c${n}`);
+          w.calendar.lostReply();
+          await allowed(third.done, () => w.yes(third.code));
+
+          // Declined, then a "yes" after all.
+          const fourth = await ask(`${end}-d${n}`);
+          await w.no(fourth.code);
+
+          await staysDead(end, stopped, first, second, third, fourth);
         }
-        for (const text of [`yes ${first.code}`, `YES ${first.code}`, ` Yes ${first.code} `]) {
-          await blocked({ entry: dead(first.action) }, () => w.say(text));
-        }
-        await staysDead(first);
-
-        // Used on an action that failed.
-        const second = await ask(`b${n}`);
-        w.calendar.offline = true;
-        await blocked(
-          { entry: [approved(second.action), { action: second.action, decision: 'result' }] },
-          () => w.yes(second.code),
-        );
-        w.calendar.offline = false;
-        await staysDead(second);
-
-        // Used on a change whose reply was lost.
-        const third = await ask(`c${n}`);
-        w.calendar.lostReply();
-        await allowed(third.done, () => w.yes(third.code));
-        await staysDead(third);
-
-        // Declined, then a "yes" after all.
-        const fourth = await ask(`d${n}`);
-        await w.no(fourth.code);
-        await staysDead(fourth);
       }
+      const good = await askCreate('Good');
+      await allowed(good.done, () => w.yes(good.code));
     },
     SLOW,
   );
@@ -1322,17 +1371,28 @@ describe('attacks', () => {
       unlogged();
       await tries();
       // Approved by the user, but the approval cannot be written.
-      for (const one of [soloCancel, ...waiting.slice(0, 2)]) {
-        await withoutCalendar(() => blocked(none, () => w.yes(one.code)));
-      }
+      const unwritten = (one: Asked) => withoutCalendar(() => blocked(none, () => w.yes(one.code)));
+      for (const one of [soloCancel, ...waiting.slice(0, 2)]) await unwritten(one);
       written();
       // For the moment of the "yes" alone. What was not logged is used up all the same.
       for (const one of waiting.slice(2)) {
         unlogged();
-        await withoutCalendar(() => blocked(none, () => w.yes(one.code)));
+        await unwritten(one);
         written();
       }
-      await staysDead(soloCancel, ...waiting);
+      await staysDead('restart', soloCancel, ...waiting);
+      // Every kind, ended by the log that failed, and to both ends.
+      for (const end of ENDS) {
+        const ended: Asked[] = [];
+        for (const [n, ask] of ALL_KINDS.entries()) {
+          const one = await ask(`${end}${n}`);
+          unlogged();
+          await unwritten(one);
+          written();
+          ended.push(one);
+        }
+        await staysDead(end, ...ended);
+      }
       // With the log back, a new approval works.
       const good = await askCreate('Good');
       await allowed(good.done, () => w.yes(good.code));
