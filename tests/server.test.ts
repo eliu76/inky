@@ -1,7 +1,15 @@
 // What the assistant can do over its socket (R2.2, R2.3, R4.2, R6.4, R12.1), with the whole gate
 // wired as `main.ts` wires it, the fake calendar and the fake chat.
 
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +35,13 @@ import {
   serveAssistant,
 } from '../src/server/mcp.ts';
 import type { GateApi, GateResponse } from '../src/types.ts';
+
+// Nothing here is about what survives a power cut, and how long a sync takes is up to the disk. So
+// that no test here depends on that, syncing does nothing. Everything is still written.
+vi.mock('node:fs', async (original) => ({
+  ...(await original<typeof import('node:fs')>()),
+  fsyncSync: () => {},
+}));
 
 const at = (time: string) => `2026-03-09T${time}:00-07:00`;
 const TIMES = { start: at('10:00'), end: at('10:30') };
@@ -133,7 +148,9 @@ async function raw() {
   };
 }
 
-const until = (check: () => void) => vi.waitFor(check, { timeout: 4000, interval: 5 });
+const until = (check: () => void, timeout = 4000) => vi.waitFor(check, { timeout, interval: 5 });
+/** For thousands of lines: a limit against hanging, not a measure of speed. */
+const FLOOD_MS = 60_000;
 async function say(text: string): Promise<void> {
   await chat.asUser(text);
   await running.idle();
@@ -373,6 +390,31 @@ describe('what the assistant receives', () => {
   );
 });
 
+describe('at start', () => {
+  test('the undo records are read before the socket opens', async () => {
+    seed('mine');
+    const by = await raw();
+    by.send(1, 'move_event', { eventId: 'mine', ...LATER });
+    await until(() => expect(by.replies).toHaveLength(1));
+    await running.close();
+    const { undo, socket } = layout(home);
+    const file = read(undo);
+    // By reading of the records: whether the socket was there then.
+    const open: boolean[] = [];
+    const parse = JSON.parse;
+    const spy = vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
+      if (text === file) open.push(existsSync(socket));
+      return parse(text, reviver);
+    });
+    try {
+      running = await startGate({ home, clock, chat, say: () => {} });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(open).toEqual([false]);
+  });
+});
+
 describe('hostile input on the socket', () => {
   test('what is not a message is dropped, and the connection goes on', async () => {
     const by = await raw();
@@ -389,31 +431,46 @@ describe('hostile input on the socket', () => {
     expect(await call(await client(), 'get_policy')).toMatchObject({ status: 'ok' });
   });
 
-  test('thousands of requests are each answered once', async () => {
-    const by = await raw();
-    const count = 2000;
-    by.socket.write(Array.from({ length: count }, (_, n) => by.line(n, 'get_policy')).join(''));
-    await until(() => expect(by.replies).toHaveLength(count));
-    expect(new Set(by.replies.map((reply) => reply.id)).size).toBe(count);
-    expect(entries()).toHaveLength(count);
-  });
+  test(
+    'thousands of requests are each answered once',
+    async () => {
+      const by = await raw();
+      const count = 2000;
+      by.socket.write(Array.from({ length: count }, (_, n) => by.line(n, 'get_policy')).join(''));
+      await until(() => expect(by.replies).toHaveLength(count), FLOOD_MS);
+      expect(new Set(by.replies.map((reply) => reply.id)).size).toBe(count);
+      expect(entries()).toHaveLength(count);
+      // Each request has its own entry, and none has two.
+      const answered = by.replies.map((reply) => by.response(reply).actionId).sort();
+      expect(
+        entries()
+          .map((entry) => entry['actionId'])
+          .sort(),
+      ).toEqual(answered);
+    },
+    2 * FLOOD_MS,
+  );
 
-  test('"stop" is read in the middle of a flood, and nothing is written after it', async () => {
-    raiseLimit();
-    const by = await raw();
-    const count = 500;
-    by.socket.write(
-      Array.from({ length: count }, (_, n) => by.line(n, 'create_event', createArgs())).join(''),
-    );
-    await until(() => expect(writes().length).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await chat.asUser('stop');
-    const sent = writes().length;
-    expect(sent).toBeLessThan(count / 2);
-    await until(() => expect(by.replies).toHaveLength(count));
-    await running.idle();
-    expect(writes()).toHaveLength(sent);
-  });
+  test(
+    '"stop" is read in the middle of a flood, and nothing is written after it',
+    async () => {
+      raiseLimit();
+      const by = await raw();
+      const count = 500;
+      by.socket.write(
+        Array.from({ length: count }, (_, n) => by.line(n, 'create_event', createArgs())).join(''),
+      );
+      await until(() => expect(writes().length).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await chat.asUser('stop');
+      const sent = writes().length;
+      expect(sent).toBeLessThan(count / 2);
+      await until(() => expect(by.replies).toHaveLength(count), FLOOD_MS);
+      await running.idle();
+      expect(writes()).toHaveLength(sent);
+    },
+    2 * FLOOD_MS,
+  );
 
   test('a connection with too many unfinished requests is not read from', async () => {
     const holds = Array.from({ length: MAX_PENDING }, () => calendar.holdReply('listEvents'));

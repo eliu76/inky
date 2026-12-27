@@ -2,6 +2,7 @@
 
 import {
   chmodSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -299,6 +300,22 @@ describe('what involves others is asked about again (R8.3)', () => {
     await yes();
     expect(stored('meeting').start.dateTime).toBe(TIMES.start);
     expect(calendar.invites.map((i) => i.kind)).toEqual(['update', 'update']);
+  });
+
+  test.each<[string, Partial<CalEvent>, boolean]>([
+    ['no one else', {}, false],
+    ['guests left out, so it cannot be told', { attendeesOmitted: true }, true],
+    ['an organizer that is not known', { organizer: undefined }, true],
+  ])('asked about an event with %s: guests may be notified is %s', async (_, extra, said) => {
+    writeFileSync(
+      policyPath,
+      shipped.replace(/undo_move: .*/, 'undo_move: { solo: ask, others: ask }'),
+    );
+    seed('e', extra);
+    await done(move('e'));
+    expect(await undo()).toMatchObject({ status: 'pending_approval' });
+    expect(question()).toContain('Action: Undo: move the event back\n');
+    expect(question().includes('Guests may be notified again.')).toBe(said);
   });
 
   test('a cancel makes a new copy, and both messages say what is lost (R8.2)', async () => {
@@ -983,6 +1000,25 @@ describe('the records', () => {
     await refuses(undo(), 'internal_error', 'damaged or cannot be read');
   });
 
+  test.each([
+    ['missing', () => {}, 'nothing_to_undo', 'nothing to undo'],
+    ['damaged', () => writeFileSync(undoPath, '{"version":1,'), 'internal_error', 'damaged'],
+    ['not to be opened', () => void (disk.open = 'EACCES'), 'internal_error', 'cannot be read'],
+    ['a folder', () => mkdirSync(undoPath), 'internal_error', 'cannot be read'],
+  ])('a gate starts with a file that is %s, and answers as before', async (_, set, why, words) => {
+    set();
+    boot();
+    await refuses(undo(), why, words);
+  });
+
+  test('a file that cannot be read just now at start is read when it is needed', async () => {
+    await create();
+    disk.open = 'EMFILE';
+    boot();
+    disk.open = '';
+    expect(await undo()).toMatchObject({ status: 'ok' });
+  });
+
   test('a link is not followed or replaced', async () => {
     const other = join(folder, 'other.json');
     writeFileSync(other, '{"version":1,"records":[]}');
@@ -1451,6 +1487,18 @@ describe('a change stays cheap when there are many records', () => {
     timeZone: 'America/Los_Angeles',
     transparency: 'opaque' as const,
     sendUpdates: 'none' as const,
+  });
+
+  test('they are read and serialized at start, not at the first change', async () => {
+    fill();
+    let cost = costs();
+    boot();
+    expect(cost()).toEqual({ parsed: 1, serialized: COUNT });
+    vi.restoreAllMocks();
+    cost = costs();
+    expect(await create()).toMatchObject({ status: 'ok' });
+    // The new record alone, before the change and after it.
+    expect(cost()).toEqual({ parsed: 0, serialized: 2 });
   });
 
   test('neither a create, a move nor an undo reads or writes out the old ones again', async () => {

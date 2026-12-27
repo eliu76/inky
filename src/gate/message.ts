@@ -270,7 +270,10 @@ export function writeQuestion(
     else if (visibility) after.push(`Visibility: ${visibility}`);
     after.push(NOT_RESTORED);
   }
-  if (proposal.action.startsWith('undo_')) after.push('Guests may be notified again.');
+  // "none" only where the gate could tell that no one else attends.
+  if (proposal.action.startsWith('undo_') && proposal.sendUpdates !== 'none') {
+    after.push('Guests may be notified again.');
+  }
   after.push(`Reply "yes ${code}" or "no ${code}" within 15 minutes.`);
 
   const assemble = (description: string, listed: number) =>

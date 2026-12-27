@@ -157,12 +157,29 @@ describe('what the question shows (R3.2)', () => {
   test.each(['undo_create', 'undo_move'] as const)(
     '%s says guests may be notified again',
     (action) => {
-      const proposal = action === 'undo_move' ? { ...move, action } : { ...cancel, action };
+      const proposal =
+        action === 'undo_move'
+          ? { ...move, action }
+          : { ...cancel, action, sendUpdates: 'all' as const };
       expect(write(proposal, { overlaps: [], event: stored() })).toContain(
         'Guests may be notified again.',
       );
     },
   );
+
+  test.each([
+    ['undo_create', { ...cancel, action: 'undo_create' as const }, stored({ guests: [] })],
+    [
+      'undo_move',
+      { ...move, action: 'undo_move' as const, sendUpdates: 'none' as const },
+      stored(),
+    ],
+    ['undo_cancel', create({ action: 'undo_cancel', guests: [], sendUpdates: 'none' }), undefined],
+  ])('%s of a solo event does not speak of notifying guests', (_, proposal, event) => {
+    const text = write(proposal, { overlaps: [], ...(event ? { event } : {}) });
+    expect(text).toContain('Messages to guests: not sent');
+    expect(text).not.toContain('notified');
+  });
 
   test.each([move, cancel])('$action without the stored event is not written', (proposal) => {
     expect(() => write(proposal)).toThrow('stored event');

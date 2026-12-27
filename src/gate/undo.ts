@@ -5,7 +5,7 @@
 //
 // The file is one whole list, replaced at each save. So that a save stays cheap when it holds a full
 // day of records, a file that still has the bytes of the last one read or written is not parsed
-// again, and a record that did not change is not serialized again.
+// again, and a record that did not change is not serialized again. It is first read at start.
 //
 // What a record holds of an event is outside text. It goes to the calendar and to the question, and
 // never into the log, a message or a response.
@@ -206,6 +206,25 @@ export class UndoStore {
     this.#path = path;
     this.#clock = clock;
     this.#file();
+    this.#load();
+  }
+
+  /**
+   * Reads, checks and serializes the records at start, so that the first change does not pay for it.
+   * A file that cannot be read is left to the request that needs it, which says so then.
+   */
+  #load(): void {
+    try {
+      for (const one of this.read()) this.#jsonOf(one);
+    } catch {
+      // As above. Nothing of this is kept, and the file is read again then.
+    }
+  }
+
+  #jsonOf(one: UndoRecord): string {
+    let json = this.#json.get(one);
+    if (json === undefined) this.#json.set(one, (json = JSON.stringify(one)));
+    return json;
   }
 
   /** Oldest first, in the order the changes were sent. */
@@ -458,11 +477,7 @@ export class UndoStore {
     const now = this.#clock.now().getTime();
     const kept = all.findIndex((one) => !expired(one, now));
     const left = kept < 0 ? [] : all.slice(kept);
-    const each = left.map((one) => {
-      let json = this.#json.get(one);
-      if (json === undefined) this.#json.set(one, (json = JSON.stringify(one)));
-      return json;
-    });
+    const each = left.map((one) => this.#jsonOf(one));
     const body = Buffer.from(`{"version":1,"records":[${each.join(',')}]}\n`);
 
     const file = this.#file();

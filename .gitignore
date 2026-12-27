@@ -12,5 +12,6 @@ __pycache__/
 *.jsonl
 stop.json
 undo.json
+limit.json
 settings.yaml
 *.sock

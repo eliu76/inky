@@ -420,6 +420,42 @@ describe('what counts (R1A.3, R1A.4)', () => {
     },
   );
 
+  // The write is let out by the guard, and only then does the connection throw.
+  test.each(
+    ['create', 'undo'].flatMap((kind) => [
+      [
+        kind,
+        'its result is unknown',
+        (): Error | undefined => new Error('socket hang up'),
+      ] as const,
+      [
+        kind,
+        '"stop" keeps a second request in',
+        (): Error | undefined => (gate.stop('user'), undefined),
+      ] as const,
+    ]),
+  )('the place of a sent %s is kept when %s', async (kind, _, fails) => {
+    await run(18);
+    const sendThenFail = async (): Promise<never> => {
+      guard.beforeRequest();
+      const error = fails();
+      if (error) throw error;
+      guard.beforeRequest();
+      throw new Error('not reached');
+    };
+    boot({
+      calendarId: calendar.calendarId,
+      getEvent: (id) => calendar.getEvent(id),
+      listEvents: (query) => calendar.listEvents(query),
+      insertEvent: sendThenFail,
+      patchEventTime: sendThenFail,
+      deleteEvent: sendThenFail,
+    });
+    const response = kind === 'create' ? await create() : await undo();
+    expect(response.status).toBe('failed');
+    expect(counted()).toHaveLength(19);
+  });
+
   test('a write the calendar turned down was sent, so it counts', async () => {
     seed('mine');
     await run(19);
