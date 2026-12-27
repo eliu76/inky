@@ -21,7 +21,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
 | T9b | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T10 and T15 |
-| T10 | blocked | user | 3 | Review 3 FAIL: message floods are fixed, but floods of real changes still delay "stop" by up to 0.78 s. Waiting for the user's choice |
+| T10 | doing | backend-dev | 3 | User chose A. Rework 3: the two slow places and silent refusals. Sent |
+| T10b | todo | backend-dev | 0 | Limit: after 20 changes without a code in an hour, each further one asks. After T10 rework 3, reviewed together with it |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
@@ -57,7 +58,7 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- T10: speed up two slow places and limit how many changes Inky makes without a code (recommended), only speed them up, or accept the delay? May the lead keep fixing without asking?
+- Nothing that blocks. Q10 and Q11 (email replies, a later phase) are open.
 
 ## D1: logo and visual style
 
@@ -146,3 +147,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-26: User on the email plan, in writing: "i want to be able to reply to emails eventually too. but that can be later, with permission of the user obviously. user will decide which emails to read, we just need to provide options. 2. yesa. 3. yes. 4. yes". So: replies become a later step, each one approved by the user; Q6: the user picks what Inky may read from several options; Q7: a code for every calendar change once an email was read in the conversation; Q8: the AI service may see allowed mail; Q9: the order is right.
 - 2026-12-26: `pm` added the options for which mail Inky may read and the later step for replies (R20). Phase 1 part of `spec.md` compared line by line: identical.
 - 2026-12-26: T10 review 3 FAIL. The fixes in `mcp.ts` hold ("stop" 4 to 28 ms for 22 crafted messages). Two new causes, in code from T8 and T9: `findOverlaps` formats every overlap although five are listed (521 to 782 ms with 16 connections creating events at one time), and `undo.json` is rewritten whole for every change (339 ms after 4.5 minutes of non-stop moves, 12 MB, still growing). Both need thousands of allowed solo changes in minutes: nothing limits how many the assistant can make. No write went out after "stop" took effect. Minor: some malformed calls get no reply and no log entry. T11 to T13, T14b, T15 and T16 wait for T10.
+- 2026-12-27: User on T10, in writing, answering "A. Speed up both places and add a limit ... after 20 changes in an hour, each further one needs your code" and "May I also keep fixing T10 without asking each time, as long as each round finds only smaller or rarer problems? I'd still ask before changing any of your rules.": "sure sure". So: the limit of 20 an hour is approved as a new rule (it only makes the gate stricter), and further T10 rounds need no question while the findings get smaller or rarer.
+- 2026-12-27: `pm` added the limit as R1A and attacks A27 to A29 (REQ-8); diff read by the lead, `plan.md` aligned. 18 tasks, 29 attacks.

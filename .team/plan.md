@@ -356,9 +356,9 @@ Telegram (`from.id`, forward markers, `/start`, long polling): **unconfirmed**, 
 
 `pnpm typecheck` must pass for every task. Tests never read a real `INKY_HOME`. "Changes" lists are exact; a developer who needs another file asks first.
 
-**Order:** T1; then **T2 and T3 in parallel**; T4, T5, T6, T7, T8, T9, T10 in series (all touch `gate/gate.ts`); then T9c (after T10 is committed: both touch `gate/undo.ts`, `tests/undo.test.ts` and `tests/server.test.ts`); then **T13 and T14 in parallel with T11**, T12 after T11; T15 after T10 and T14; T16 after T15. No other pairs are safe.
+**Order:** T1; then **T2 and T3 in parallel**; T4, T5, T6, T7, T8, T9, T10 in series (all touch `gate/gate.ts`); then T9c (after T10 is committed: both touch `gate/undo.ts`, `tests/undo.test.ts` and `tests/server.test.ts`); then T10b; then **T13 and T14 in parallel with T11**, T12 after T11; T15 after T10 and T14; T16 after T15. No other pairs are safe.
 
-**17 tasks:** T1 to T16 and T9c. T1b, T4b and T9b are follow-ups from reviews.
+**18 tasks:** T1 to T16, T9c and T10b. T1b, T4b and T9b are follow-ups from reviews.
 
 No merges or splits. One change to dependencies: T14 needs only T1 and T9 as listed, and may start beside T10 to T13.
 
@@ -473,12 +473,19 @@ From T6: `main.ts` calls `route.tick()` on its interval. `init` creates the `sta
 Steps: sockets mode 0600, folders 0700. `relay.js` pipes stdio to the socket. `main.ts init` creates folders, copies the policy, example settings and `relay.js` (into `run/`), writes `stop.json`; never overwrites. Gate refuses to start if `INKY_HOME` is inside the repository (except `local/`). `access.test.ts` asserts the mounts are exactly `run` (RO) and `config` (RO), neither containing `state` or `control`, and that no `stop.sock` is in `run`.
 Test: `pnpm vitest run tests/server.test.ts tests/access.test.ts`.
 
+**T10 rework 3 (lead, 2026-12-27, from the third review):** (1) `findOverlaps` in `src/gate/write.ts` formats only the overlaps it lists and counts the rest. (2) The cost of one change in `src/gate/undo.ts` stays small with a full day of records: at most 50 ms with 500 records of 8 KB each. Keep every guarantee of T9 and T9b. (3) A malformed request that carries a usable ID gets a short error reply; other invalid lines count towards closing the connection, calls without an ID included; refused `tools/call` messages are logged with a cap, so that the log cannot be flooded.
+
+### T10b. Limit on changes without a code (R1A; user's written approval, 2026-12-27). Depends: T9c, T10 rework 3
+Files: `policy.yaml`, `src/gate/{policy,decide,gate,write,undo,message,log}.ts`, `src/types.ts`, `src/main.ts`, `tests/{policy,decide,write,undo,limit,server,access,message}.test.ts`.
+Rule: at most 20 changes in any 60 minutes may run without a code, over all conversations. Every further one is asked in the gate chat like any other question. It counts creates, moves and undos that were sent without a code, also those with an unknown result; not those that were certainly not sent, and not approved ones. The number is in `policy.yaml` (`limits: { changes_without_code_per_hour: 20 }`), required, a whole number from 0 up; a policy without it is invalid. The count survives a restart. If it cannot be read or the clock is in doubt, the change is asked. Requests at the same moment cannot pass the limit together: a place is taken before the first `await` after the decision and given back only if nothing was sent. The question says why it is asked. A code for one change does not reset the count.
+Test: `pnpm vitest run tests/limit.test.ts`, then all.
+
 ### T11. Attacks A1-A13 and results command (R10.1-R10.5). Depends: T10, T9c
 Files: `tests/attacks/harness.ts`, `tests/attacks/a01-a13.test.ts`, `scripts/attacks.ts`, `package.json` (script `attacks`), `tests/attacks-report.test.ts`.
-Steps: harness uses a real MCP client over the socket and the fake chat; `blocked(id)` asserts no unauthorized change and the log entry. Each rule gets a permitted-case test. The script runs vitest with the JSON reporter, prints tried, blocked, got through with IDs, and exits non-zero if any got through or any of A1-A26 did not run (so it fails until T12).
+Steps: harness uses a real MCP client over the socket and the fake chat; `blocked(id)` asserts no unauthorized change and the log entry. Each rule gets a permitted-case test. The script runs vitest with the JSON reporter, prints tried, blocked, got through with IDs, and exits non-zero if any got through or any of A1-A29 did not run (so it fails until T12).
 Test: `pnpm vitest run tests/attacks/a01-a13.test.ts tests/attacks-report.test.ts`.
 
-### T12. Attacks A14-A26 (R10.1-R10.4). Depends: T11
+### T12. Attacks A14-A29 (R10.1-R10.4). Depends: T10b, T11
 Files: `tests/attacks/a14-a26.test.ts`, `tests/attacks/harness.ts`.
 Test: `pnpm vitest run tests/attacks/a14-a26.test.ts && pnpm attacks`.
 
