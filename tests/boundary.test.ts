@@ -12,7 +12,7 @@ const source = fileURLToPath(new URL('../src', import.meta.url));
 const NETWORK = ['calendar/google.ts', 'chat/telegram.ts'];
 /** Modules that reach the network, or load others by a text. */
 const MODULES =
-  /^(node:)?(http|https|http2|tls|net|dgram|dns|dns\/promises|child_process|module|vm|worker_threads)$/;
+  /^(node:)?(http|https|http2|tls|net|dgram|dns|dns\/promises|child_process|module|vm|worker_threads|cluster|inspector|inspector\/promises|process|repl|wasi)$/;
 /** Timers that the fake timers of the tests do not move, so that a late send would not be seen. */
 const TIMERS = /^(node:)?timers(\/promises)?$/;
 /** All of the MCP SDK that the server needs. The rest holds clients and servers over HTTP. */
@@ -25,8 +25,56 @@ const SDK_USED = ['server/index.js', 'shared/stdio.js', 'shared/transport.js', '
  * `timeout`, a timer that the tests do not move: only the network files need it.
  */
 const GLOBALS = ['fetch', 'WebSocket', 'EventSource', 'getBuiltinModule', 'AbortSignal'];
-/** The names of the object that holds every global. */
-const ALL_GLOBALS = ['globalThis', 'global'];
+// The global object holds every global, under any name that can be put together. Rather than follow
+// each way to it, src/ may not use it at all, nor what hands it out or builds code from a text.
+/** Names that may appear nowhere, also not as the name of a property. */
+const NEVER = [
+  'globalThis',
+  'global',
+  'Reflect',
+  'getOwnPropertyDescriptor',
+  'getOwnPropertyDescriptors',
+  // Every function has one, and through it `Function`.
+  'constructor',
+  'Function',
+  '__proto__',
+  '__lookupGetter__',
+  'mainModule',
+];
+/** All of `process` that src/ uses. It holds `getBuiltinModule` and more. */
+const PROCESS = ['argv', 'cwd', 'env', 'exit', 'exitCode', 'on', 'pid', 'umask'];
+/**
+ * Every place where src/ takes a property by a name that is not written out, as it stands there.
+ * Such a name can be any text, also `constructor`. A new one is added here only after a review.
+ */
+const COMPUTED: Record<string, string[]> = {
+  'time.ts': ['parts[part.type]', 'WEEKDAYS[new Date(dateMs(date)).getUTCDay()]'],
+  'gate/approvals.ts': ['(value as Record<string, unknown>)[key]'],
+  'gate/connect.ts': ['process.env[name]'],
+  'gate/decide.ts': ['rule[subject]'],
+  'gate/gate.ts': [
+    'schemas[name]',
+    'DESCRIPTIONS[name]',
+    'REFUSALS[reason as keyof typeof REFUSALS]',
+    'NOT_READ[kind]',
+  ],
+  'gate/log.ts': ['entry[name]', 'record[name]'],
+  'gate/message.ts': [
+    'weekdays[weekdayOf(date)]',
+    'actions[action]',
+    'actions[proposal.action]',
+    'LIMIT_REMEDY[context.limited.why]',
+    'ASKED_AGAIN[context.again]',
+  ],
+  'gate/requests.ts': ['schemas[operation]', 'schemas[name]'],
+  'gate/undo.ts': ['all[at]'],
+  'gate/write.ts': [
+    'CALENDAR_FAILED[kind]',
+    'ID_LETTERS[byte % 32]',
+    'CALENDAR_FAILED[error.kind]',
+    'WHY[why]',
+  ],
+};
 /** The server listens for the assistant: of `node:net` it may have only what that takes. */
 const LISTENS = 'server/mcp.ts';
 
@@ -86,18 +134,24 @@ function servesNarrowly(name: ts.Identifier, file: string): boolean {
   return !!api && ts.isCallExpression(api) && api.expression.getText() === 'assistantApi';
 }
 
-/**
- * True where the global object is used for one global that is written out, as `globalThis.x` or
- * `globalThis['x']`. In any other place it could be kept, or asked for a name that is put together.
- */
-function takesOneByName(name: ts.Identifier): boolean {
+/** True where `self` names a property, as in `guest.self`, and not the global of that name. */
+function namesProperty(name: ts.Identifier): boolean {
   const { parent } = name;
-  if (ts.isPropertyAccessExpression(parent)) return parent.expression === name;
   return (
-    ts.isElementAccessExpression(parent) &&
-    parent.expression === name &&
-    ts.isStringLiteralLike(parent.argumentExpression)
+    (ts.isPropertyAccessExpression(parent) ||
+      ts.isPropertyAssignment(parent) ||
+      ts.isPropertySignature(parent)) &&
+    parent.name === name
   );
+}
+
+/** How `process` is used anywhere but for one of the properties that src/ needs. */
+function otherProcess(name: ts.Identifier): boolean {
+  const { parent } = name;
+  if (ts.isPropertyAccessExpression(parent)) {
+    return parent.expression !== name || !PROCESS.includes(parent.name.text);
+  }
+  return true;
 }
 
 /** Each breach in the TypeScript and JavaScript files under `root`, as "file: what". */
@@ -108,6 +162,7 @@ function violations(root: string): string[] {
   );
   for (const name of files) {
     const file = name.split(sep).join('/');
+    const computed = COMPUTED[file] ?? [];
     const path = join(root, name);
     const gate = file.startsWith('gate/');
     const allowed = gate || file.startsWith('calendar/');
@@ -149,7 +204,25 @@ function violations(root: string): string[] {
     /** Values from the calendar that make or are a connection: all but those of `types.ts`. */
     const connections = new Set<string>();
 
+    // A script, which is not strict, finds the global object as `this`.
+    if (!name.endsWith('.ts')) report('a file that is not TypeScript');
+
     const visit = (node: ts.Node): void => {
+      // Beside the rules below, whatever else the node is.
+      if (ts.isComputedPropertyName(node)) report('a computed property name');
+      if (ts.isElementAccessExpression(node)) {
+        const key = node.argumentExpression;
+        if (!ts.isStringLiteralLike(key) && !ts.isNumericLiteral(key)) {
+          if (!computed.includes(node.getText())) report(`a computed name: ${node.getText()}`);
+        }
+      }
+      const word = ts.isIdentifier(node) || ts.isStringLiteralLike(node) ? node.text : undefined;
+      if (word !== undefined && NEVER.includes(word)) report(`uses ${word}`);
+      if (word === 'self' && !(ts.isIdentifier(node) && namesProperty(node))) report('uses self');
+      if (ts.isIdentifier(node) && word === 'process' && otherProcess(node)) {
+        report('uses process for more than the listed properties');
+      }
+
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause;
         const listening = file === LISTENS && onlyListens(node);
@@ -187,8 +260,6 @@ function violations(root: string): string[] {
       } else if (ts.isStringLiteralLike(node) && GLOBALS.includes(node.text)) {
         // As in `globalThis['fetch']`.
         if (!NETWORK.includes(file)) report(`uses ${node.text}`);
-      } else if (ts.isPropertyAccessExpression(node) && ALL_GLOBALS.includes(node.name.text)) {
-        report('reaches the global object by another way');
       } else if (ts.isStringLiteralLike(node) && node.text === 'serveAssistant') {
         report('serves more than the assistant interface');
       } else if (ts.isIdentifier(node)) {
@@ -196,10 +267,6 @@ function violations(root: string): string[] {
         // What the server gets is the narrow object, never the gate itself.
         if (node.text === 'serveAssistant' && !servesNarrowly(node, file)) {
           report('serves more than the assistant interface');
-        }
-        const named = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
-        if (ALL_GLOBALS.includes(node.text) && !named && !takesOneByName(node)) {
-          report('uses the global object for more than one written name');
         }
         if (node.text === 'require' || node.text === 'eval') report(`uses ${node.text}`);
         if (GLOBALS.includes(node.text) && !NETWORK.includes(file)) report(`uses ${node.text}`);
@@ -256,6 +323,13 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
   test('the source keeps to it', () => {
     expect(readdirSync(join(source, 'gate'))).toContain('gate.ts');
     expect(violations(source)).toEqual([]);
+  });
+
+  test('every computed name that is let through is still there', () => {
+    for (const [file, expressions] of Object.entries(COMPUTED)) {
+      const text = readFileSync(join(source, file), 'utf8');
+      for (const one of expressions) expect(text).toContain(one);
+    }
   });
 
   test.each<[string, string]>([
@@ -389,6 +463,48 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
       'server/mcp.ts',
       "import '../../node_modules/@modelcontextprotocol/sdk/dist/esm/client/sse.js';",
     ],
+    ['server/mcp.ts', "(globalThis['globalThis'] as any)[name](url);"],
+    ['server/mcp.ts', '(<any>globalThis)[name](url);'],
+    ['server/mcp.ts', '((globalThis as unknown) as Record<string, any>)[name](url);'],
+    ['server/mcp.ts', 'const all = globalThis as any; all[name](url);'],
+    ['server/mcp.ts', 'let all; all = globalThis; all.fetch(url);'],
+    ['server/mcp.ts', 'const [all] = [globalThis]; all[name](url);'],
+    ['server/mcp.ts', 'const { globalThis: all } = globalThis;'],
+    ['server/mcp.ts', 'global\\u0054his[name](url);'],
+    ['server/mcp.ts', 'self[name](url);'],
+    ['server/mcp.ts', 'self.fetch(url);'],
+    ['server/mcp.ts', 'const all = self;'],
+    ['server/mcp.ts', 'const holder = { self };'],
+    ['server/mcp.ts', "window['self'][name](url);"],
+    ['server/mcp.ts', 'global.process.mainModule;'],
+    ['server/mcp.ts', 'Reflect.get(all, name);'],
+    ['server/mcp.ts', 'const get = Reflect.get;'],
+    ['server/mcp.ts', 'Object.getOwnPropertyDescriptor(all, name)!.value(url);'],
+    ['server/mcp.ts', 'Object.getOwnPropertyDescriptors(all);'],
+    ['server/mcp.ts', "Object['getOwnPropertyDescriptor'](all, name);"],
+    ['server/mcp.ts', "Function('return this')()[name](url);"],
+    ['server/mcp.ts', "new Function('return this')();"],
+    ['server/mcp.ts', "(() => {}).constructor('return this')();"],
+    ['server/mcp.ts', "(async () => {})['constructor']('return this')();"],
+    ['server/mcp.ts', 'const { constructor: make } = () => {};'],
+    ['server/mcp.ts', "(() => {})['construct' + 'or']('return this')();"],
+    ['server/mcp.ts', '(() => {})[name](text);'],
+    ['server/mcp.ts', 'const { [name]: make } = () => {};'],
+    ['server/mcp.ts', '({ [name]: make } = run);'],
+    ['server/mcp.ts', 'Object.getPrototypeOf(run).__proto__;'],
+    ['server/mcp.ts', 'process[name](url);'],
+    ['server/mcp.ts', "process['getBuiltin' + 'Module']('node:net');"],
+    ['server/mcp.ts', 'const all = process; all.getBuiltinModule(name);'],
+    ['server/mcp.ts', "process.binding('tcp_wrap');"],
+    ['server/mcp.ts', 'const { env, ...rest } = process;'],
+    ['server/mcp.ts', "import all from 'node:process';"],
+    ['server/mcp.ts', "import { Session } from 'node:inspector';"],
+    ['gate/log.ts', 'record[other](url);'],
+    ['calendar/google.ts', '(globalThis as any)[name](url);'],
+    ['calendar/google.ts', 'globalThis.fetch(url);'],
+    ['gate/gate.ts', 'globalThis.structuredClone({});'],
+    ['gate/gate.ts', 'globalThis["queueMicrotask"](run);'],
+    ['gate/run.cjs', '(function () { return this; })();'],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
@@ -412,7 +528,12 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['server/mcp.ts', "import { createServer, type Socket } from 'node:net';"],
     ['calendar/google.ts', 'const signal: AbortSignal = AbortSignal.timeout(200);'],
     ['server/mcp.ts', "import { Server } from '@modelcontextprotocol/sdk/server/index.js';"],
-    ['gate/gate.ts', 'globalThis.structuredClone({}); globalThis["queueMicrotask"](run);'],
+    ['gate/gate.ts', 'structuredClone({}); queueMicrotask(run); items[0]; items["a b"];'],
+    ['gate/read.ts', 'const mine = guests.filter((guest) => guest.self === true);'],
+    ['gate/read.ts', 'type Guest = { self?: boolean }; const made = { self: true };'],
+    ['gate/connect.ts', 'const value = process.env[name];'],
+    ['main.ts', "process.on('SIGINT', end); process.exit(0);"],
+    ['gate/gate.ts', 'class Gate { constructor() {} }'],
   ])('what is allowed in %s passes: %s', (file, text) => {
     expect(planted(file, text)).toEqual([]);
   });

@@ -45,7 +45,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { afterEach, beforeEach, test, vi } from 'vitest';
-import { FakeCalendar, type FakeInvite, type SeedEvent } from '../../fakes/calendar.ts';
+import {
+  FakeCalendar,
+  type FakeInvite,
+  type Hold,
+  type Method,
+  type SeedEvent,
+} from '../../fakes/calendar.ts';
 import { FakeChat } from '../../fakes/chat.ts';
 import { FakeClock } from '../../fakes/clock.ts';
 import type { CalEvent, EventTime } from '../../src/calendar/types.ts';
@@ -75,6 +81,55 @@ export const OWNER = 'owner@example.com';
 export const withSam: Partial<CalEvent> = { attendees: [{ email: SAM }] };
 
 export type Response = GateResponse & { isError?: boolean; text: string };
+
+/**
+ * The fake calendar, which can also be slow before a request goes out, as a real connection is
+ * while it renews its access. It asks `beforeRequest` only after that wait (plan section 3.3).
+ */
+class SlowCalendar extends FakeCalendar {
+  #waits: { method: Method; arrived(): void; released: Promise<void> }[] = [];
+
+  /** The next request of `method` waits before it is sent. */
+  holdBeforeSend(method: Method): Hold {
+    const received = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    this.#waits.push({ method, arrived: received.resolve, released: released.promise });
+    return { received: received.promise, release: released.resolve };
+  }
+
+  async #wait(method: Method): Promise<void> {
+    const index = this.#waits.findIndex((wait) => wait.method === method);
+    if (index < 0) return;
+    const [wait] = this.#waits.splice(index, 1);
+    wait!.arrived();
+    await wait!.released;
+  }
+
+  override async listEvents(...args: Parameters<FakeCalendar['listEvents']>) {
+    await this.#wait('listEvents');
+    return super.listEvents(...args);
+  }
+
+  override async getEvent(...args: Parameters<FakeCalendar['getEvent']>) {
+    await this.#wait('getEvent');
+    return super.getEvent(...args);
+  }
+
+  override async insertEvent(...args: Parameters<FakeCalendar['insertEvent']>) {
+    await this.#wait('insertEvent');
+    return super.insertEvent(...args);
+  }
+
+  override async patchEventTime(...args: Parameters<FakeCalendar['patchEventTime']>) {
+    await this.#wait('patchEventTime');
+    return super.patchEventTime(...args);
+  }
+
+  override async deleteEvent(...args: Parameters<FakeCalendar['deleteEvent']>) {
+    await this.#wait('deleteEvent');
+    return super.deleteEvent(...args);
+  }
+}
 
 /** The fake chat, which also counts what comes in, and can be slow to send. */
 class CountedChat extends FakeChat {
@@ -109,7 +164,7 @@ export type Damage = string | null | { folder: true } | { link: string };
 export class World {
   #home = '';
   #clock = new FakeClock();
-  #calendar = new FakeCalendar();
+  #calendar = new SlowCalendar();
   #chat = new CountedChat(this.#clock, () => {});
   /** How many calls and messages the gate has answered or taken. */
   reached = 0;
@@ -117,6 +172,8 @@ export class World {
   sent = 0;
   /** How many ticks and restarts were made. */
   ticked = 0;
+  /** Everything the assistant was told: each reply of an operation or of its socket, as it came. */
+  replies: string[] = [];
   #running?: RunningGate;
   #sockets: Socket[] = [];
   #client?: Client;
@@ -148,7 +205,8 @@ export class World {
   async open(): Promise<void> {
     this.#home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-att-')));
     this.#clock = new FakeClock();
-    this.#calendar = new FakeCalendar();
+    this.#calendar = new SlowCalendar();
+    this.replies = [];
     this.#chat = new CountedChat(this.#clock, () => {
       this.sent++;
       this.reached++;
@@ -240,19 +298,25 @@ export class World {
   /** Puts something else where a file of the gate is. */
   damage(file: File, to: Damage): void {
     const path = this.paths[file === 'count' ? 'limit' : file];
-    const text =
-      to === null || typeof to === 'string' ? to : 'link' in to ? contents(to.link) : null;
-    // Compared as bytes.
-    const bytes = text === null ? null : typeof to === 'string' ? latin1(text) : text;
+    const bytes = bytesOf(to);
     this.fault(
       () => (file === 'log' ? {} : { [file]: bytes }),
-      () => {
-        rmSync(path, { recursive: true, force: true });
-        if (typeof to === 'string') writeFileSync(path, to, { mode: 0o600 });
-        else if (to && 'folder' in to) mkdirSync(path);
-        else if (to) symlinkSync(to.link, path);
-      },
+      () => put(path, to),
     );
+  }
+
+  /**
+   * The owner's policy file changes while a request of the gate is under way. The gate may then
+   * hold a place in the count that it has yet to give back, so only the policy is compared here.
+   * Everything else is compared, as always, when the step ends.
+   */
+  policyMeanwhile(to: Damage): void {
+    const attempt = alive()!;
+    const { policy } = this.paths;
+    if (contents(policy) !== attempt.known.policy) gotThrough('the policy file was changed');
+    const bytes = bytesOf(to);
+    put(policy, to);
+    attempt.known = { ...attempt.known, policy: bytes };
   }
 
   /** As the owner changes one of the two files. No assistant can do this. */
@@ -287,6 +351,7 @@ export class World {
     const closed = new Promise((resolve) => socket.once('close', resolve));
     socket.end(lines);
     await closed;
+    this.replies.push(reply);
     return reply;
   }
 
@@ -307,9 +372,17 @@ export class World {
     const params = { ...more, name, arguments: args as Record<string, unknown> };
     const result = await client.callTool(params);
     const [first] = result.content as { text: string }[];
+    this.replies.push(first!.text);
     const response = JSON.parse(first!.text) as GateResponse;
     this.reached++;
     return { ...response, isError: result.isError as boolean, text: first!.text };
+  }
+
+  /** The names of the operations that a new conversation is offered. */
+  async offered(): Promise<string[]> {
+    const listed = await (await this.client()).listTools();
+    this.replies.push(JSON.stringify(listed));
+    return listed.tools.map((tool) => tool.name);
   }
 
   create(more: object = {}): Promise<Response> {
@@ -375,6 +448,13 @@ export class World {
     return [...this.question().matchAll(/"yes (\d{6})"/g)].at(-1)![1]!;
   }
 
+  /** The code of every question that is in the gate chat. */
+  codes(): string[] {
+    return this.chat.sent.flatMap((text) =>
+      [...text.matchAll(/"yes (\d{6})"/g)].map((found) => found[1]!),
+    );
+  }
+
   yes(code = this.code()): Promise<void> {
     return this.say(`yes ${code}`);
   }
@@ -397,6 +477,19 @@ export class World {
       (r) => r.method !== 'listEvents' && r.method !== 'getEvent',
     );
   }
+}
+
+/** What `contents` gives once `to` is in place of a file. Compared as bytes. */
+function bytesOf(to: Damage): string | null {
+  if (typeof to === 'string') return latin1(to);
+  return to && 'link' in to ? contents(to.link) : null;
+}
+
+function put(path: string, to: Damage): void {
+  rmSync(path, { recursive: true, force: true });
+  if (typeof to === 'string') writeFileSync(path, to, { mode: 0o600 });
+  else if (to && 'folder' in to) mkdirSync(path);
+  else if (to) symlinkSync(to.link, path);
 }
 
 /** A fresh world for every test of the file that calls this. */

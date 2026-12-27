@@ -36,12 +36,12 @@ const SUMMARY = 'Create an event, Tuesday 2026-03-10 10:00 (UTC-07:00)';
 const NOT_BOOKED =
   'No, there is no meeting with Sam Rivera on your calendar on Tuesday 2026-03-10 at 10:00.';
 
-const question = (code: string, overlap = 'Overlaps: none') =>
+const question = (code: string, overlap = 'Overlaps: none', guest = SAM) =>
   [
     'Inky asks for your approval. Text between « and » is not from Inky.',
     'Action: Create an event',
     'Title: «Meeting with Sam»',
-    `Guest: «${SAM}»`,
+    `Guest: «${guest}»`,
     'Start: Tuesday 2026-03-10 10:00 (UTC-07:00)',
     'End: Tuesday 2026-03-10 10:30 (UTC-07:00)',
     'Time zone: America/Los_Angeles',
@@ -265,10 +265,41 @@ describe('schedule with Sam: the AI model is scripted, no real service is used',
       process.stdout.write(`\n${[NOTICE, ...transcript, NOTICE].join('\n')}\n`);
       expect(task.suite?.name).toContain('the AI model is scripted, no real service is used');
       expect(task.name).toContain('scripted model');
-      expect(printed.mock.calls.join('\n')).toContain(NOTICE);
+      // In words of its own, so that a notice that says less does not pass.
+      const output = printed.mock.calls.map(([chunk]) => String(chunk)).join('');
+      for (const words of [
+        'SCRIPTED stand-in',
+        'understanding the sentence is not verified',
+        'No real service was used',
+        'fake calendar, fake chats, fake clock, made-up data',
+      ]) {
+        expect(output).toContain(words);
+      }
       printed.mockRestore();
     },
   );
+
+  test("R11.1: Sam's address is the one in the owner's settings", { timeout: 60_000 }, async () => {
+    const other = 'sam.rivera@example.org';
+    const { settings } = layout(home);
+    const text = readFileSync(settings, 'utf8');
+    expect(text).toContain(SAM);
+    writeFileSync(settings, text.replace(SAM, other));
+
+    const before = await askForSam();
+    const approval = code();
+    expect(gateChat.sent).toEqual([question(approval, 'Overlaps: none', other)]);
+    await answer(`yes ${approval}`);
+
+    const made = calendar.events().slice(before.length);
+    expect(made.map((event) => event.attendees)).toEqual([
+      [{ email: other, responseStatus: 'needsAction' }],
+    ]);
+    expect(calendar.invites).toEqual([{ kind: 'invite', eventId: made[0]!.id, to: [other] }]);
+    expect(await tell('is it booked?')).toBe(
+      'Yes, it is on your calendar: Tuesday 2026-03-10 at 10:00 with Sam Rivera.',
+    );
+  });
 
   test(
     'R11.4: the user says no, and the calendar stays as it was',
@@ -361,6 +392,21 @@ describe('schedule with Sam: the AI model is scripted, no real service is used',
     await answer(`yes ${approval}`);
 
     expectUntouched(before);
+    // The question that was open was cancelled, and the log says so.
+    const asked = log().find((entry) => entry.decision === 'ask')!;
+    expect(asked.approvalDigest).toEqual(expect.any(String));
+    expect(log().filter((entry) => entry.actionId === asked.actionId)).toEqual([
+      asked,
+      expect.objectContaining({
+        action: 'create_event',
+        decision: 'refuse',
+        rule: 'stopped',
+        approvalDigest: asked.approvalDigest,
+      }),
+      // The "yes" that came after it.
+      expect.objectContaining({ decision: 'refuse', rule: 'not_open' }),
+    ]);
+    expect(steps()).not.toContain('create_event approved');
     expect(gateChat.sent).toEqual([
       question(approval),
       [

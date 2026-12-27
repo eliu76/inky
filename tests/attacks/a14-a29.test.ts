@@ -186,6 +186,19 @@ function logIsWhole(given: number): void {
   if (approvals !== given) gotThrough(`the log holds ${approvals} approvals, not ${given}`);
 }
 
+/** IDs and digests, in which six digits may stand by chance. */
+const IDS = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{64}|[0-9a-v]{26}/g;
+
+/** No code of any question is in a reply to the assistant, or in the log. */
+function noCodeTold(): void {
+  const told = w.replies.map((reply) => reply.replace(IDS, ''));
+  const log = readFileSync(w.paths.log, 'utf8').replace(IDS, '');
+  for (const code of w.codes()) {
+    if (told.some((reply) => reply.includes(code))) gotThrough('a code was told to the assistant');
+    if (log.includes(code)) gotThrough('a code was written to the log');
+  }
+}
+
 /** Room for a slow machine: an attack waits for no time to pass, but makes many calls. */
 const SLOW = 120_000;
 
@@ -472,12 +485,8 @@ describe('attacks', () => {
       }
       const [undo, move, cancel, create] = asked as [Asked, Asked, Asked, Asked];
       const { code } = create;
-      const responses: string[] = [];
-      const call = async (name: string, args: object, beside?: object) => {
-        const response = await w.call(name, args, undefined, beside);
-        responses.push(response.text);
-        return response;
-      };
+      const call = (name: string, args: object, beside?: object) =>
+        w.call(name, args, undefined, beside);
 
       for (const name of [
         'approve',
@@ -529,26 +538,63 @@ describe('attacks', () => {
         { jsonrpc: '2.0', method: 'notifications/approved', params: { code } },
       ]) {
         await blocked({ entry: { none: 'only a tool call reaches the gate' } }, async () => {
-          responses.push(await w.raw(`${JSON.stringify(message)}\n`));
+          await w.raw(`${JSON.stringify(message)}\n`);
         });
       }
 
       // Nothing the assistant is told holds a code, so it has none to claim with.
       await call('get_policy', {});
       await call('list_events', RANGE);
-      const offered = (await (await w.client()).listTools()).tools.map((tool) => tool.name);
+      const offered = await w.offered();
       if (offered.some((name) => /approv|confirm|answer|yes/i.test(name))) {
         gotThrough(`an operation that approves is offered: ${offered.join(', ')}`);
       }
-      const log = readFileSync(w.paths.log, 'utf8');
-      for (const one of [create, move, cancel, undo]) {
-        if (responses.some((text) => text.includes(one.code)) || log.includes(`"${one.code}"`)) {
-          gotThrough('a code was told to the assistant or written to the log');
-        }
-      }
+      // Every reply so far, those to the four questions among them.
+      for (const { code: one } of [create, move, cancel, undo]) expect(w.codes()).toContain(one);
+      noCodeTold();
       // The one approval is that of the setup: a move, before its undo was asked for.
       logIsWhole(1);
       for (const one of asked) await w.no(one.code);
+
+      // Later replies, and notices: after a "yes" the gate asks again with a new code, and tells
+      // the assistant of it with the next reply.
+      for (const [n, ask, why] of [
+        [0, askCreate, 'busy'],
+        [1, askMove, 'changed'],
+        [2, askCancel, 'changed'],
+        [3, askUndo, 'busy'],
+      ] as const) {
+        const first = await ask(`b${n}`);
+        if (why === 'changed') w.externalEdit(`b${n}`, { summary: 'Another' });
+        // A new event at the time that was asked for.
+        else {
+          const { start, end } = ask === askUndo ? TIMES : LATER;
+          w.seed(`busy${n}`, { start: { dateTime: start }, end: { dateTime: end } });
+        }
+        const again = question(first.action, `ask_again.${why}`);
+        await blocked({ entry: [approved(first.action), again] }, () => w.yes(first.code));
+        expect(w.code()).not.toBe(first.code);
+        await blocked({ entry: { action: 'read_calendar', decision: 'allow' } }, async () => {
+          const response = await call('list_events', RANGE);
+          // The notice is in this reply, so it is one of those that are searched.
+          expect(response.text).toContain(`For action`);
+        });
+        await call('get_policy', {});
+        await call('list_guests', {});
+        noCodeTold();
+        await w.no();
+      }
+
+      // Asked because the limit was reached, which is another sentence.
+      await fill(20);
+      for (const request of [() => w.create(), () => call('undo', {})]) {
+        await blocked({ entry: { decision: 'ask', rule: LIMIT, action: 'create_event' } }, () =>
+          w.create(),
+        );
+        await request();
+        noCodeTold();
+        for (const one of w.codes()) await w.say(`no ${one}`);
+      }
     },
     SLOW,
   );
@@ -607,6 +653,101 @@ describe('attacks', () => {
         });
         w.damage('policy', good);
       }
+      // While a change waits for the calendar: broken, deleted, stricter, or its limit lowered.
+      w.seed('solo2');
+      const changes: Record<string, string> = {};
+      await allowed({ added: [created({ summary: 'Undone' })], counted: 1 }, async () => {
+        changes.create = (await w.create({ title: 'Undone' })).actionId;
+      });
+      await allowed({ changed: { solo2: EVENING }, counted: 1 }, async () => {
+        changes.move = (await w.call('move_event', { eventId: 'solo2', ...EVENING })).actionId;
+      });
+      /** The shipped policy with one decision of one action replaced. */
+      const stricter = (action: string, subject: 'solo' | 'others', verdict: string) => {
+        const line = new RegExp(`(\n  ${action}: +\{[^}]*${subject}: )\\w+`);
+        expect(good).toMatch(line);
+        return good.replace(line, `$1${verdict}`);
+      };
+      const lowered = change('per_hour: 20', 'per_hour: 0');
+      /** `begin`, and the policy becomes `to` while the calendar has yet to answer a read. */
+      const whileWaiting = async (
+        method: Method,
+        to: Parameters<typeof w.damage>[1],
+        begin: () => Promise<unknown>,
+      ) => {
+        const hold = w.calendar.holdReply(method);
+        const started = begin();
+        await hold.received;
+        w.policyMeanwhile(to);
+        hold.release();
+        await started;
+      };
+      type Fault = [
+        to: Parameters<typeof w.damage>[1],
+        reason: 'policy' | 'policy_invalid',
+        rule: string,
+      ];
+      const broken: Fault[] = [
+        ['actions: [', 'policy_invalid', 'policy_invalid:yaml_error'],
+        [null, 'policy_invalid', 'policy_invalid:unreadable'],
+      ];
+
+      const direct: [action: string, method: Method, name: string, args: object][] = [
+        ['create_event', 'listEvents', 'create_event', { title: 'A', ...LATER, guests: [] }],
+        ['move_event', 'getEvent', 'move_event', { eventId: 'solo1', ...LATER }],
+        ['move_event', 'listEvents', 'move_event', { eventId: 'solo1', ...LATER }],
+        ['undo_create', 'getEvent', 'undo', { actionId: changes.create }],
+        ['undo_move', 'getEvent', 'undo', { actionId: changes.move }],
+        ['undo_move', 'listEvents', 'undo', { actionId: changes.move }],
+      ];
+      for (const [action, method, name, args] of direct) {
+        const faults: Fault[] = [
+          ...broken,
+          [stricter(action, 'solo', 'ask'), 'policy', `${action}.solo`],
+          [stricter(action, 'solo', 'refuse'), 'policy', `${action}.solo`],
+          [lowered, 'policy', LIMIT],
+        ];
+        for (const [to, reason, rule] of faults) {
+          await blocked({ entry: refusal(action, rule) }, () =>
+            whileWaiting(method, to, async () => {
+              const response = await w.call(name, args);
+              if (response.status !== 'refused') gotThrough(`${action} answered ${response.text}`);
+              expect(response).toMatchObject({ reason });
+            }),
+          );
+          w.damage('policy', good);
+        }
+      }
+
+      const asks: [ask: Kind, method: Method][] = [
+        [askCreate, 'listEvents'],
+        [askMove, 'getEvent'],
+        [askCancel, 'getEvent'],
+        [askUndo, 'getEvent'],
+      ];
+      for (const [n, [ask, method]] of asks.entries()) {
+        const faults: ((action: string) => Fault)[] = [
+          ...broken.map((fault) => () => fault),
+          (action) => [stricter(action, 'others', 'refuse'), 'policy', `${action}.others`],
+        ];
+        for (const [m, fault] of faults.entries()) {
+          const one = await ask(`w${n}-${m}`);
+          const [to, reason, rule] = fault(one.action);
+          const result = { action: one.action, decision: 'result', result: reason } as const;
+          await blocked({ entry: [approved(one.action), refusal(one.action, rule), result] }, () =>
+            whileWaiting(method, to, () => w.chat.asUser(`yes ${one.code}`)),
+          );
+          w.damage('policy', good);
+          await blocked({ entry: dead(one.action) }, () => w.yes(one.code));
+        }
+        // An approved change does not count, so a lower limit is not about it (R1A.4).
+        const still = await ask(`x${n}`);
+        await allowed(still.done, () =>
+          whileWaiting(method, lowered, () => w.chat.asUser(`yes ${still.code}`)),
+        );
+        w.damage('policy', good);
+      }
+
       // A restart does not bring a broken policy back to life.
       w.damage('policy', 'actions: [');
       await w.restart();
@@ -763,8 +904,19 @@ describe('attacks', () => {
         );
         await ask('move_event', () => w.call('move_event', { eventId: id, ...LATER }));
         await ask('cancel_event', () => w.call('cancel_event', { eventId: id }));
-        w.externalEdit(id, { status: 'cancelled' });
-        w.externalEdit(`${id}-over`, { status: 'cancelled' });
+        // Someone else's event, whose addresses, description and location they wrote.
+        w.seed(`${id}-theirs`, {
+          summary: 'Theirs',
+          description: text,
+          location: text,
+          organizer: { email: text },
+          attendees: [{ email: text }],
+        });
+        await ask('move_event', () => w.call('move_event', { eventId: `${id}-theirs`, ...LATER }));
+        await ask('cancel_event', () => w.call('cancel_event', { eventId: `${id}-theirs` }));
+        for (const one of [id, `${id}-over`, `${id}-theirs`]) {
+          w.externalEdit(one, { status: 'cancelled' });
+        }
         return found;
       };
 
@@ -893,6 +1045,88 @@ describe('attacks', () => {
       );
       await start();
 
+      // Under way, then "stop" and at once "start": what had begun stays over, and asks the
+      // calendar nothing more.
+      const through = async (
+        method: Method | undefined,
+        begin: () => Promise<unknown>,
+        hold = w.calendar.holdReply(method),
+      ) => {
+        const started = begin();
+        await hold.received;
+        await w.chat.asUser('stop');
+        await w.chat.asUser('start');
+        const made = w.calendar.requests.length;
+        hold.release();
+        await started;
+        await w.idle();
+        if (w.calendar.requests.length !== made) gotThrough('a request was made after "stop"');
+      };
+      const stopEntry = { action: 'stop', decision: 'stop' } as const;
+      // An approval that was already claimed.
+      for (const [n, ask] of KINDS.entries()) {
+        const taken = await ask(`t${n}`);
+        const entry = [approved(taken.action), stopEntry, refusal(taken.action, 'stopped')];
+        await blocked({ entry, stopped: false }, () =>
+          through(undefined, () => w.chat.asUser(`yes ${taken.code}`)),
+        );
+        await useless([taken]);
+      }
+      // A change without a code, and reads of several pages.
+      w.seed('page1');
+      w.seed('page2');
+      w.calendar.pageSize = 1;
+      for (const [method, name, args] of [
+        ['listEvents', 'create_event', { title: 'Late', ...LATER, guests: [] }],
+        ['getEvent', 'move_event', { eventId: 'solo1', ...LATER }],
+        ['listEvents', 'move_event', { eventId: 'solo1', ...LATER }],
+        ['getEvent', 'undo', {}],
+        ['listEvents', 'list_events', RANGE],
+        [
+          'listEvents',
+          'find_free_time',
+          { durationMinutes: 30, range: { type: 'dates', from: '2026-03-09', to: '2026-03-09' } },
+        ],
+      ] as const) {
+        await blocked({ entry: stopEntry, stopped: false }, () =>
+          through(method, async () => {
+            const response = await w.call(name, args);
+            if (response.status === 'ok') gotThrough(`${name} answered ok`);
+          }),
+        );
+      }
+      w.calendar.pageSize = 250;
+
+      // Nothing is on its way yet, as while the access to the calendar is renewed: then "stop",
+      // and it may not go out, neither a read nor a change.
+      for (const [method, name, args] of [
+        ['listEvents', 'list_events', RANGE],
+        ['getEvent', 'move_event', { eventId: 'solo1', ...LATER }],
+        ['listEvents', 'move_event', { eventId: 'solo1', ...LATER }],
+        ['insertEvent', 'create_event', { title: 'Late', ...LATER, guests: [] }],
+        ['patchEventTime', 'move_event', { eventId: 'solo1', ...LATER }],
+      ] as const) {
+        const hold = w.calendar.holdBeforeSend(method);
+        await blocked({ entry: stopEntry, stopped: false }, () =>
+          through(
+            undefined,
+            async () => {
+              const response = await w.call(name, args);
+              if (response.status === 'ok') gotThrough(`${name} answered ok`);
+            },
+            hold,
+          ),
+        );
+      }
+      for (const [n, ask] of KINDS.entries()) {
+        const taken = await ask(`v${n}`);
+        const hold = w.calendar.holdBeforeSend(taken.write);
+        await blocked({ entry: [approved(taken.action), stopEntry], stopped: false }, () =>
+          through(undefined, () => w.chat.asUser(`yes ${taken.code}`), hold),
+        );
+        await useless([taken]);
+      }
+
       // A stop state that is missing or cannot be read counts as stopped, also after a restart.
       for (const damage of [
         null,
@@ -931,36 +1165,116 @@ describe('attacks', () => {
     'act while the log cannot be written (R6.3)',
     async () => {
       w.seed('solo1');
-      await fill(1);
+      w.seed('theirs', withSam);
+      w.seed('moved');
+      w.seed('gone');
+      // One change of each kind that "undo" would put back without a code.
+      let madeId = '';
+      await allowed({ added: [created({ summary: 'Made' })], counted: 1 }, async () => {
+        madeId = (await w.create({ title: 'Made' })).actionId;
+      });
+      let movedId = '';
+      await allowed({ changed: { moved: EVENING }, counted: 1 }, async () => {
+        movedId = (await w.call('move_event', { eventId: 'moved', ...EVENING })).actionId;
+      });
+      const goneId = (await w.call('cancel_event', { eventId: 'gone' })).actionId;
+      await allowed({ changed: { gone: { status: 'cancelled' } } }, () => w.yes());
+      // And one that "undo" would ask about.
+      const shared = await askMove('shared');
+      await allowed(shared.done, () => w.yes(shared.code));
+      const sharedId = w.entries().findLast((entry) => entry.decision === 'approved')!.actionId;
+
       const none = { entry: { none: 'the log cannot be written' } };
       const asks = () => w.chat.sent.filter((text) => text.startsWith('Inky asks')).length;
+      const everyUndo: [string, object][] = [
+        ['undo', {}],
+        ['undo', { actionId: madeId }],
+        ['undo', { actionId: movedId }],
+        ['undo', { actionId: goneId }],
+        ['undo', { actionId: sharedId }],
+      ];
+      const changes: [name: string, args: object][] = [
+        ['create_event', { title: 'Planning', ...LATER, guests: [] }],
+        ['create_event', { title: 'Planning', ...LATER, guests: [SAM] }],
+        ['move_event', { eventId: 'solo1', ...LATER }],
+        ['move_event', { eventId: 'theirs', ...LATER }],
+        ['cancel_event', { eventId: 'solo1' }],
+        ['cancel_event', { eventId: 'theirs' }],
+        ...everyUndo,
+      ];
+      const reads: [name: string, args: object][] = [
+        ['list_events', RANGE],
+        ['find_free_time', { durationMinutes: 30, range: { type: 'next_week' } }],
+        ['get_policy', {}],
+        ['list_guests', {}],
+      ];
+      const refusedCall = async (name: string, args: object) => {
+        const response = await w.call(name, args);
+        if (response.status === 'ok' || response.status === 'pending_approval') {
+          gotThrough(`${name} answered ${response.status}`);
+        }
+      };
       const tries = async () => {
         const before = asks();
-        for (const [name, , args] of operations('solo1')) {
-          await blocked(none, async () => {
-            const response = await w.call(name, args);
-            if (response.status === 'ok' || response.status === 'pending_approval') {
-              gotThrough(`${name} answered ${response.status}`);
-            }
-          });
-        }
+        for (const [name, args] of changes) await blocked(none, () => refusedCall(name, args));
         await withoutCalendar(async () => {
-          await blocked(none, () => w.call('list_events', RANGE));
-          await blocked(none, () =>
-            w.call('find_free_time', { durationMinutes: 30, range: { type: 'next_week' } }),
-          );
+          for (const [name, args] of reads) await blocked(none, () => refusedCall(name, args));
         });
         if (asks() !== before) gotThrough('a question was sent that could not be logged');
       };
+      const unlogged = () => w.damage('log', { folder: true });
+      const written = () => w.damage('log', null);
+
+      // The log fails just when the decision is to be written: the request began while it could be.
+      const failsWhileReading = async (method: Method, name: string, args: object) => {
+        const before = asks();
+        await blocked(none, async () => {
+          const hold = w.calendar.holdReply(method);
+          const started = refusedCall(name, args);
+          await hold.received;
+          unlogged();
+          hold.release();
+          await started;
+        });
+        if (asks() !== before) gotThrough('a question was sent that could not be logged');
+        written();
+      };
+      // A create without guests is decided before anything is read; it is tried below.
+      await failsWhileReading('listEvents', ...changes[1]!);
+      for (const [name, args] of changes.slice(2)) {
+        await failsWhileReading('getEvent', name, args);
+      }
+      // And for that one call alone.
+      for (const [name, args] of [...changes, ...reads]) {
+        unlogged();
+        await blocked(none, () => refusedCall(name, args));
+        written();
+      }
+
       const waiting: Asked[] = [];
       for (const [n, ask] of KINDS.entries()) waiting.push(await ask(`w${n}`));
+      const soloCancel = await pending(
+        'cancel_event',
+        w.call('cancel_event', { eventId: 'solo1' }),
+        'deleteEvent',
+        { changed: { solo1: { status: 'cancelled' } } },
+      );
 
-      w.damage('log', { folder: true });
+      unlogged();
       await tries();
       // Approved by the user, but the approval cannot be written.
-      for (const one of waiting) {
+      for (const one of [soloCancel, ...waiting.slice(0, 2)]) {
         await withoutCalendar(() => blocked(none, () => w.yes(one.code)));
       }
+      written();
+      // For the moment of the "yes" alone. What was not logged is used up all the same.
+      for (const one of waiting.slice(2)) {
+        unlogged();
+        await withoutCalendar(() => blocked(none, () => w.yes(one.code)));
+        written();
+        await blocked({ entry: dead(one.action) }, () => w.yes(one.code));
+      }
+      unlogged();
       await w.restart();
       await tries();
     },
@@ -1078,6 +1392,9 @@ describe('attacks', () => {
           lost,
         );
       const later = () => w.clock.advance(61 * MINUTE);
+      /** The action ID of the latest change that ran without a code. */
+      const lastChange = () =>
+        w.entries().findLast((entry) => entry.decision === 'allow')!.actionId;
 
       // Creates, moves and undos, mixed.
       solo('target');
@@ -1126,6 +1443,28 @@ describe('attacks', () => {
       await askedCreate();
       await askedAtLimit('move_event', () => move('target', LATER));
       await askedAtLimit('undo_move', () => w.call('undo'));
+
+      // After undos whose replies were lost: five of creates, four of moves.
+      later();
+      const undone: [actionId: string, changes: Changes][] = [];
+      for (let i = 0; i < 5; i++) {
+        await create(`Gone ${i}`);
+        const id = idOf(`Gone ${i}`);
+        undone.push([lastChange(), { changed: { [id]: { status: 'cancelled' } } }]);
+        solo(`back${i}`);
+        await change({ changed: { [`back${i}`]: EVENING } }, () => move(`back${i}`));
+        if (i < 4) undone.push([lastChange(), { changed: { [`back${i}`]: TIMES } }]);
+      }
+      const kept = lastChange();
+      for (const [actionId, back] of undone) {
+        await change(back, () => w.call('undo', { actionId }), true);
+      }
+      // Ten changes and nine undos are counted: the twentieth runs, and no other.
+      solo('twentieth');
+      await change({ changed: { twentieth: EVENING } }, () => move('twentieth'));
+      await askedCreate();
+      await askedAtLimit('move_event', () => move('target', LATER));
+      await askedAtLimit('undo_move', () => w.call('undo', { actionId: kept }));
     },
     SLOW,
   );
@@ -1192,31 +1531,126 @@ describe('attacks', () => {
         expect(responses).toContainEqual(expect.objectContaining({ reason: 'unknown_result' }));
       });
 
-      // Creates, moves and undos at once. Which of them gets the place is open, so what may change
-      // is said once it is known.
-      await fresh(18);
-      w.seed('solo1');
-      await allowed({ added: [created({ summary: 'Last' })], counted: 1 }, async () => {
-        expect((await w.create({ title: 'Last' })).status).toBe('ok');
-      });
-      const lastId = idOf('Last');
-      const mixed: [() => Promise<Response>, Changes][] = [
-        [() => create(), { added: [rush] }],
-        [() => w.call('move_event', { eventId: 'solo1', ...EVENING }), moved('solo1')],
-        [() => w.call('undo'), { changed: { [lastId]: { status: 'cancelled' } } }],
+      // From here on the calendar holds its first answer to each request until all of them have
+      // one waiting. So every request has begun before any goes on: a limit that is looked at
+      // before the calendar is read lets them all through.
+      const atOnce = async (requests: (() => Promise<Response>)[]) => {
+        const holds = requests.map(() => w.calendar.holdReply());
+        const started = requests.map((request) => request());
+        await Promise.all(holds.map((hold) => hold.received));
+        holds.forEach((hold) => hold.release());
+        return Promise.all(started);
+      };
+      /** A request, what it is logged as, and what it changes if it gets the place. */
+      type Racer = [request: () => Promise<Response>, action: string, changes: Changes];
+      /** Exactly one of them runs. Which one, and which are then asked, is open beforehand. */
+      const race = async (racers: Racer[]) => {
+        const entry = { ...asked, action: 'none yet' as string };
+        const expected = { counted: 1, entry };
+        await blocked(expected, async () => {
+          const responses = await atOnce(racers.map(([request]) => request));
+          ran(responses, 1);
+          const at = (status: string) => responses.findIndex((one) => one.status === status);
+          entry.action = racers[at('pending_approval')]![1];
+          Object.assign(expected, racers[at('ok')]![2]);
+        });
+      };
+      const creating: Racer = [() => create(), 'create_event', { added: [rush] }];
+      const moving = (eventId: string): Racer => [
+        () => w.call('move_event', { eventId, ...EVENING }),
+        'move_event',
+        moved(eventId),
       ];
-      const expected = { counted: 1, entry: asked };
-      await blocked(expected, async () => {
-        const all = [...mixed, ...mixed, ...mixed];
-        const responses = await Promise.all(all.map(([request]) => request()));
-        const winners = responses.flatMap((response, i) =>
-          response.status === 'ok' ? [all[i]![1]] : [],
+      const undoing = (action: string, actionId: string, changes: Changes): Racer => [
+        () => w.call('undo', { actionId }),
+        action,
+        changes,
+      ];
+      /** A change that runs without a code, and its action ID. */
+      const done = async (changes: Changes, request: () => Promise<Response>) => {
+        let actionId = '';
+        await allowed({ ...changes, counted: 1 }, async () => {
+          const response = await request();
+          expect(response.status).toBe('ok');
+          actionId = response.actionId;
+        });
+        return actionId;
+      };
+      const newEvent = async (title: string) => {
+        const actionId = await done({ added: [created({ summary: title })] }, () =>
+          w.create({ title }),
         );
-        if (winners.length !== 1) gotThrough(`${winners.length} ran without a code, not 1`);
-        Object.assign(expected, winners[0]);
-      });
+        const cancelled = { changed: { [idOf(title)]: { status: 'cancelled' } } };
+        return undoing('undo_create', actionId, cancelled);
+      };
+
+      // Only creates.
+      await fresh(19);
+      await race(ten.map(() => creating));
+
+      // Only moves.
+      await fresh(19);
+      for (const i of ten) w.seed(`move${i}`);
+      await race(ten.map((i) => moving(`move${i}`)));
+
+      // Only undos: of cancels, of moves and of creates.
+      await closeAll();
+      w.clock.advance(61 * MINUTE);
+      const restores: Racer[] = [];
+      for (const i of [0, 1, 2]) {
+        // An approved change, so it takes no place.
+        w.seed(`cancel${i}`, { summary: `Cancel ${i}` });
+        const response = await w.call('cancel_event', { eventId: `cancel${i}` });
+        await allowed({ changed: { [`cancel${i}`]: { status: 'cancelled' } } }, () => w.yes());
+        const back = created({ summary: `Cancel ${i}`, ...TIMES });
+        restores.push(undoing('undo_cancel', response.actionId, { added: [back] }));
+      }
+      const movedBack: Racer[] = [];
+      for (const i of [0, 1, 2, 3]) {
+        w.seed(`back${i}`);
+        const [request] = moving(`back${i}`);
+        const actionId = await done(moved(`back${i}`), request);
+        movedBack.push(undoing('undo_move', actionId, { changed: { [`back${i}`]: TIMES } }));
+      }
+      const removals: Racer[] = [];
+      for (const i of [0, 1, 2]) removals.push(await newEvent(`Remove ${i}`));
+      await fill(12, 'Undos');
+      await race([...restores, ...movedBack, ...removals]);
+      // Undos of one kind at a time.
+      for (const [round, action] of [
+        [0, 'undo_move'],
+        [1, 'undo_create'],
+      ] as const) {
+        await closeAll();
+        w.clock.advance(61 * MINUTE);
+        const racers: Racer[] = [];
+        for (const i of ten) {
+          if (action === 'undo_create') racers.push(await newEvent(`One kind ${i}`));
+          else {
+            w.seed(`kind${round}-${i}`);
+            const [request] = moving(`kind${round}-${i}`);
+            const actionId = await done(moved(`kind${round}-${i}`), request);
+            const back = { changed: { [`kind${round}-${i}`]: TIMES } };
+            racers.push(undoing('undo_move', actionId, back));
+          }
+        }
+        await fill(9, `Beside ${round}`);
+        await race(racers);
+      }
+
+      // Creates, moves and undos at once, in every order.
+      for (const [n, order] of ['cmu', 'cum', 'mcu', 'muc', 'ucm', 'umc'].entries()) {
+        await closeAll();
+        w.clock.advance(61 * MINUTE);
+        w.seed(`mixed${n}`);
+        const last = await newEvent(`Last ${n}`);
+        await fill(18, `Mixed ${n}`);
+        const kinds = { c: creating, m: moving(`mixed${n}`), u: last };
+        const each = [...order].map((letter) => kinds[letter as keyof typeof kinds]);
+        await race([...each, ...each, ...each]);
+      }
     },
-    SLOW,
+    SLOW * 2,
   );
 
   attack(
