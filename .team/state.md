@@ -25,12 +25,12 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
-| T12 | done | backend-dev | 1 | PASS (2nd review). 29 of 29 blocked. T12b (minor test gaps) sent |
+| T12 | done | backend-dev | 1 | PASS (2nd review). T12b (test gaps) built; lead's run in a clean copy: 2354 pass, 29 of 29 blocked. Its review waits for a slot |
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | rework | backend-dev | 2 | User chose A. T14b rework 2, with the follow-ups of T8b. Sent |
-| T15 | review | reviewer | 1 | T15a rework 1 built; both open checks approved by the user. Second review starts when a slot is free. T15b waits for T14 |
-| T17 | todo | backend-dev | 0 | New, asked for by the user: install the `simplifier` agent from `.team/drafts/simplifier.md` and name it in `orchestrator.md`. When a slot is free |
+| T15 | doing | simplifier | 1 | T15a: rework 1 to the simplifier, then the second review with both checks the user approved. T15b waits for T14 |
+| T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | todo | simplifier | 0 | New: cleanup of the existing code, one part at a time, behaviour unchanged, each part reviewed. After T14, T15 and T16, before the final review |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
@@ -181,3 +181,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T12 PASS, 16 of 19 tasks done; result recorded during the pause. No agent is running. Minor follow-ups, not started: the source scan should allow only listed packages (it misses `googleapis`, axios, undici) and find a connection re-exported through `calendar/types.ts`; A23 accepts an unescaped guest name (`guests.test.ts` catches it); A27 never undoes a cancel; no test reliably notices two approvals reopened one turn late (A16, A25). On resuming: second review of T15a, with its two open checks; then T14b, once the user has answered.
 - 2026-12-27: RESUMED. User: "continue, fix the stop delay, and keep fixing". So: T14b is fixed (A), and in all of Phase 1 the lead may go on after a second failed review without asking, while the findings get smaller or rarer; changes to a rule still need the user. The denied command for T15a was not mentioned in that answer, so it is asked separately.
 - 2026-12-27: User: "yes, run the checks. but i also want a new subagent that reduices the amount of code written when it is able. i dont want the codebase to be sloppy. i want things to be organized, well placed, and intentional." So: (1) both T15a checks may run in a copy, with the fake server. (2) New agent `simplifier`: from now on it works after the developer and before the reviewer, so that what is reviewed is what stays; and once over the existing code (T18). It may not remove a check, limit or refusal of the gate. Largest product files now: `gate/gate.ts` 1,072 lines, `gate/write.ts` 992, `gate/undo.ts` 806, `chat/telegram.ts` 710.
+- 2026-12-27: T17 done. T12b built, not yet reviewed.
