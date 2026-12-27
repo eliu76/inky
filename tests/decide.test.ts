@@ -89,7 +89,9 @@ describe('names that are not listed (R1.2)', () => {
   });
 
   test('a listed action removed from the file is refused', () => {
-    const result = parsePolicy('version: 1\nactions: {}\n');
+    const result = parsePolicy(
+      'version: 1\nlimits: { changes_without_code_per_hour: 20 }\nactions: {}\n',
+    );
     if (!result.ok) throw new Error(result.reason);
     expect(decide(result.policy, 'read_calendar', 'none').verdict).toBe('refuse');
   });

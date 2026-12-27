@@ -5,6 +5,7 @@
 import type { Visibility } from '../calendar/types.ts';
 import { formatRfc3339, parseRfc3339, weekdayOf, type Weekday } from '../time.ts';
 import type { Approval, FrozenProposal } from './approvals.ts';
+import type { Limited } from './limit.ts';
 
 /** Telegram's limit for one message (unverified). A longer question is refused, never cut. */
 export const MAX_MESSAGE_LENGTH = 4096;
@@ -45,6 +46,31 @@ export type QuestionContext = {
   event?: StoredEvent;
   /** Set when the user is asked a second time, and why (R3.4). */
   again?: 'changed' | 'busy';
+  /** Set when the policy allows the change, and the limit is why the user is asked (R1A.2). */
+  limited?: Limited;
+};
+
+/** Why a change is asked although the policy allows it. In gate words only, without a full stop. */
+export function limitReason({ why, limit }: Limited): string {
+  const the = `the limit of ${limit} ${limit === 1 ? 'change' : 'changes'} in 60 minutes without a code`;
+  const cannot = `so it cannot check ${the}`;
+  if (why === 'reached') return `${the} was reached`;
+  if (why === 'count_unknown') {
+    return `Inky's saved count of changes is missing, damaged or cannot be read, ${cannot}`;
+  }
+  if (why === 'clock_behind') {
+    return `the computer's clock reads earlier than it did at an earlier count, ${cannot}`;
+  }
+  return `Inky could not save its count of changes, ${cannot}`;
+}
+
+/** What the owner can do, if the count is in doubt. */
+const LIMIT_REMEDY: Record<Limited['why'], string> = {
+  reached: '',
+  count_unknown: ' Inky starts a new count once it has run for 60 minutes from noticing this.',
+  clock_behind:
+    ' Check the clock. Inky counts again once it is right, or once Inky has run for 60 minutes from noticing this.',
+  not_saved: ' Check the disk.',
 };
 
 /** More than this are counted, not listed. */
@@ -184,6 +210,11 @@ export function writeQuestion(
 
   const before = [
     'Inky asks for your approval. Text between « and » is not from Inky.',
+    ...(context.limited
+      ? [
+          `You are asked because ${limitReason(context.limited)}.${LIMIT_REMEDY[context.limited.why]}`,
+        ]
+      : []),
     ...(context.again
       ? [
           `Your earlier approval was not used, because ${ASKED_AGAIN[context.again]}. Nothing was changed. This is a new question.`,

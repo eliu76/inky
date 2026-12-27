@@ -32,12 +32,15 @@ const expected = {
 };
 
 const withActions = (actions: string) => `version: 1\nactions:\n${actions}\n`;
+const LIMITS = 'limits: { changes_without_code_per_hour: 20 }';
+const withLimits = (limits: string) => shipped.replace(LIMITS, limits);
 
 describe('the shipped policy (R2.1)', () => {
   test('is exactly the approved table', () => {
     const result = loadPolicy(shippedPath);
     if (!result.ok) throw new Error(result.reason);
     expect(Object.fromEntries(result.policy.actions)).toEqual(expected);
+    expect(result.policy.changesWithoutCodePerHour).toBe(20);
   });
 
   test('is read again on every load', () => {
@@ -112,6 +115,38 @@ describe('an invalid policy gives no rules (R2.4)', () => {
     const path = join(dir, 'invalid.yaml');
     writeFileSync(path, text);
     expect(loadPolicy(path)).toEqual({ ok: false, reason });
+  });
+
+  // The number is required, a whole number from 0 up, and alone under `limits` (R1A.9).
+  const per = (value: string) => withLimits(`limits: { changes_without_code_per_hour: ${value} }`);
+  test.each([
+    ['no limits', withLimits('')],
+    ['empty limits', withLimits('limits: {}')],
+    ['limits with no value', withLimits('limits:')],
+    ['limits as a number', withLimits('limits: 20')],
+    ['limits as a list', withLimits('limits: [20]')],
+    ['a negative number', per('-1')],
+    ['a fraction', per('1.5')],
+    ['text', per('"20"')],
+    ['a word', per('many')],
+    ['true', per('true')],
+    ['no number', per('')],
+    ['infinity', per('.inf')],
+    ['not a number', per('.nan')],
+    ['too large to count', per('1e300')],
+    ['an unknown key beside it', per('20, per_day: 5')],
+    ['an unknown key alone', withLimits('limits: { per_day: 5 }')],
+  ])('a policy with %s', (_, text) => {
+    expect(parsePolicy(text)).toEqual({ ok: false, reason: 'bad_limit' });
+  });
+
+  test('limits given twice', () => {
+    expect(parsePolicy(`${LIMITS}\n${shipped}`)).toEqual({ ok: false, reason: 'yaml_error' });
+  });
+
+  test.each([0, 1, 1000])('%i is a valid limit', (value) => {
+    const result = parsePolicy(per(`${value}`));
+    expect(result).toMatchObject({ ok: true, policy: { changesWithoutCodePerHour: value } });
   });
 
   test('something that is not text is refused, not thrown', () => {

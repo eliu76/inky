@@ -140,6 +140,11 @@ async function say(text: string): Promise<void> {
 }
 
 const RANGE = { from: at('00:00'), to: at('23:00') };
+/** For the floods: far above what they send, so that the limit (R1A) ends none of them early. */
+function raiseLimit(): void {
+  const { policy } = layout(home);
+  writeFileSync(policy, read(policy).replace('per_hour: 20', 'per_hour: 10000'));
+}
 const createArgs = (more: object = {}) => ({ title: 'Planning', ...LATER, guests: [], ...more });
 
 const TIME = { type: 'string', maxLength: 40 };
@@ -221,7 +226,7 @@ describe('the policy can be read and never changed (R2.2, R2.3)', () => {
     const by = await client();
     expect(await call(by, 'get_policy')).toMatchObject({
       status: 'ok',
-      result: { actions: shipped },
+      result: { actions: shipped, limits: { changes_without_code_per_hour: 20 } },
     });
     await say('stop');
     expect(await call(by, 'get_policy', {})).toMatchObject({ status: 'ok' });
@@ -394,6 +399,7 @@ describe('hostile input on the socket', () => {
   });
 
   test('"stop" is read in the middle of a flood, and nothing is written after it', async () => {
+    raiseLimit();
     const by = await raw();
     const count = 500;
     by.socket.write(
@@ -452,6 +458,7 @@ describe('hostile input on the socket', () => {
   });
 
   test('what a departed client sent and was not started is not run', async () => {
+    raiseLimit();
     const by = await raw();
     by.socket.write(
       Array.from({ length: 200 }, (_, n) => by.line(n, 'create_event', createArgs())).join(''),

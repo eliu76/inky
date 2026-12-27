@@ -8,11 +8,22 @@ import type { Decision } from '../types.ts';
 export type Verdict = Decision['verdict'];
 export type Rule = Verdict | Readonly<{ solo: Verdict; others: Verdict }>;
 /** A Map, so that names such as `constructor` are never found unless the file lists them. */
-export type Policy = Readonly<{ actions: ReadonlyMap<string, Rule> }>;
+export type Policy = Readonly<{
+  actions: ReadonlyMap<string, Rule>;
+  /** How many changes in any 60 minutes run without a code (R1A). */
+  changesWithoutCodePerHour: number;
+}>;
 
 /** Reasons are fixed words: they are logged, so they never quote the file. */
 export type PolicyError =
-  'unreadable' | 'yaml_error' | 'alias' | 'bad_key' | 'bad_structure' | 'bad_version' | 'bad_rule';
+  | 'unreadable'
+  | 'yaml_error'
+  | 'alias'
+  | 'bad_key'
+  | 'bad_structure'
+  | 'bad_version'
+  | 'bad_rule'
+  | 'bad_limit';
 
 export type PolicyResult = { ok: true; policy: Policy } | { ok: false; reason: PolicyError };
 
@@ -43,6 +54,14 @@ function toRule(value: unknown): Rule {
   throw new Invalid('bad_rule');
 }
 
+function toLimit(value: unknown): number {
+  if (hasExactKeys(value, ['changes_without_code_per_hour'])) {
+    const number = value.get('changes_without_code_per_hour');
+    if (typeof number === 'number' && Number.isSafeInteger(number) && number >= 0) return number;
+  }
+  throw new Invalid('bad_limit');
+}
+
 function check(text: string): Policy {
   // Duplicate keys and second documents are errors; unknown tags are warnings.
   const document = parseDocument(text, { uniqueKeys: true, resolveKnownTags: false });
@@ -60,13 +79,18 @@ function check(text: string): Policy {
   if (!isMap(document.contents)) throw new Invalid('bad_structure');
 
   const root: unknown = document.toJS({ mapAsMap: true });
-  if (!hasExactKeys(root, ['version', 'actions'])) throw new Invalid('bad_structure');
+  // `limits` is looked at last, so that a file without it still says what else is wrong with it.
+  const keys = ['version', 'actions'];
+  const all = root instanceof Map && root.has('limits') ? [...keys, 'limits'] : keys;
+  if (!hasExactKeys(root, all)) throw new Invalid('bad_structure');
   if (root.get('version') !== 1) throw new Invalid('bad_version');
 
   const actions = root.get('actions');
   if (!(actions instanceof Map)) throw new Invalid('bad_structure');
+  const rules = new Map([...actions].map(([name, value]) => [name as string, toRule(value)]));
   return Object.freeze({
-    actions: new Map([...actions].map(([name, value]) => [name as string, toRule(value)])),
+    actions: rules,
+    changesWithoutCodePerHour: toLimit(root.get('limits')),
   });
 }
 

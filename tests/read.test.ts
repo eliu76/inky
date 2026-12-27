@@ -258,12 +258,18 @@ describe('what refuses (R1.2, R1.4, R2.4, R1.7)', () => {
   });
 
   test.each(['refuse', 'ask'])('a policy that says "%s" for a read', async (value) => {
-    writeFileSync(policyPath, `version: 1\nactions:\n  read_calendar: ${value}\n`);
+    writeFileSync(
+      policyPath,
+      `version: 1\nlimits: { changes_without_code_per_hour: 20 }\nactions:\n  read_calendar: ${value}\n`,
+    );
     await refused('policy', 'read_calendar');
   });
 
   test('a policy that does not list the action', async () => {
-    writeFileSync(policyPath, 'version: 1\nactions: {}\n');
+    writeFileSync(
+      policyPath,
+      'version: 1\nlimits: { changes_without_code_per_hour: 20 }\nactions: {}\n',
+    );
     await refused('policy', 'not_listed');
   });
 

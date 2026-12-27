@@ -14,8 +14,10 @@ import type { CalendarGuard, Operation } from './calendar-guard.ts';
 import { StoppedError } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import type { AskRequest, AskUserResult, ConfigPaths, Executor, Prepared } from './gate.ts';
+import { limitRule, type Limited, type Place } from './limit.ts';
 import type { LogEntry } from './log.ts';
 import {
+  limitReason,
   shortened,
   shown,
   span,
@@ -72,6 +74,10 @@ export type WriteContext = {
   stopped(): boolean;
   /** `CalendarGuard.requests`. */
   requests(): number;
+  /** A place for one change without a code, within the limit of the policy (R1A). */
+  take(): Place;
+  /** By action: why a question was asked about a change the policy allows. */
+  limited: Map<string, Limited>;
 };
 
 const MAX_LISTED = 5;
@@ -414,6 +420,13 @@ export function unsentSince(requests: () => number): (error: unknown) => boolean
 }
 
 /**
+ * True if the write failed and the guard let no request out meanwhile, so it was certainly not
+ * sent. A connection asks the guard immediately before each request.
+ */
+export const failedUnsent = (response: GateResponse, noneOut: boolean): boolean =>
+  noneOut && response.status === 'failed' && response.reason !== 'unknown_result';
+
+/**
  * `perform` with the record for undo around it. `before` is the event as just read, for a move or a
  * cancel. If the record cannot be saved, nothing is sent (R8.1).
  */
@@ -425,20 +438,30 @@ async function performRecorded(
   writer: OneWrite,
   actionId: string,
   requests: () => number,
+  /** Called if it is certain that the write was not sent. */
+  notSent?: () => void,
 ): Promise<GateResponse> {
   const record = recorder?.begin(actionId, proposal, before, timeZone);
   // "failed": after `send`, the gate takes no answer that says "refused".
-  if (recorder && !record) return { actionId, ...failed('internal_error', NOT_SAVED) };
+  if (recorder && !record) {
+    notSent?.();
+    return { actionId, ...failed('internal_error', NOT_SAVED) };
+  }
   let written: CalEvent | undefined;
   let response: GateResponse;
   const unsent = unsentSince(requests);
+  const gone = requests();
   try {
     response = await perform(proposal, before?.etag, writer, actionId, (event) => {
       written = event;
     });
+    // For example access that could not be renewed: the write itself was never let out.
+    if (failedUnsent(response, requests() === gone)) notSent?.();
   } catch (error) {
     // The guard refused the write itself, so it never went out. Anything else is in doubt.
-    record?.({ sent: unsent(error) ? 'nothing' : 'unknown' });
+    const nothing = unsent(error);
+    record?.({ sent: nothing ? 'nothing' : 'unknown' });
+    if (nothing) notSent?.();
     throw error;
   }
   if (!record) return response;
@@ -570,7 +593,8 @@ export async function runWrite(
   let found = NO_OVERLAPS;
   let drafted: Drafted;
   let rule: string;
-  let allowed = false;
+  let place: (Place & { ok: true }) | undefined;
+  let limited: Limited | undefined;
   try {
     const first = await draft(request, context);
     if ('status' in first) return end(first);
@@ -585,24 +609,38 @@ export async function runWrite(
       return { status: 'needs_input', actionId, message: lookup.message };
     }
     if (decision.verdict === 'allow') {
-      allowed = true;
-      const unlogged = logAllowed(context, action, eventId, rule);
-      if (unlogged) return unlogged;
+      // No `await` between the decision and this (R1A.7).
+      const taken = context.take();
+      if (taken.ok) {
+        place = taken;
+        const unlogged = logAllowed(context, action, eventId, rule);
+        if (unlogged) {
+          place.giveBack();
+          return unlogged;
+        }
+      } else {
+        // The limit only ever turns "allow" into "ask" (R1A.10).
+        limited = taken.limited;
+        rule = limitRule(limited);
+      }
     }
     if (times) found = await findOverlaps(source, times, settings.timezone, eventId);
     operation.assertLive();
     proposal = propose(request, drafted, settings);
     question = target ? { event: storedEvent(target, settings) } : {};
   } catch (error) {
+    // Only reads can have failed here, so nothing was sent.
+    place?.giveBack();
     const problem = readProblem(error, operation);
-    if (!allowed) return end(problem);
+    if (!place) return end(problem);
     note('result', problem.status, problem.reason);
     return { actionId, ...problem };
   }
 
-  if (!allowed) {
-    return askFor(context, { action, eventId, rule, proposal, question, found });
+  if (!place) {
+    return askFor(context, { action, eventId, rule, proposal, question, found, limited });
   }
+  const { giveBack } = place;
   const before = drafted.target?.event;
   return runDirect(context, {
     action,
@@ -610,6 +648,7 @@ export async function runWrite(
     proposal,
     question,
     found,
+    giveBack,
     send: (writer) =>
       performRecorded(
         context.recorder,
@@ -619,6 +658,7 @@ export async function runWrite(
         writer,
         actionId,
         context.requests,
+        giveBack,
       ),
   });
 }
@@ -648,6 +688,8 @@ export async function runDirect(
     question: ActionContext;
     found: Overlaps;
     send: (writer: OneWrite) => Promise<GateResponse>;
+    /** Gives back the place under the limit. Called here if the gate does not call `send`. */
+    giveBack: () => void;
     /** Called once the send has returned, or the gate has refused to call it. */
     after?: () => void;
   },
@@ -663,7 +705,12 @@ export async function runDirect(
     end,
     untrusted: { title },
   }));
-  let response = await context.send(what, send);
+  let called = false;
+  let response = await context.send(what, (writer) => {
+    called = true;
+    return send(writer);
+  });
+  if (!called) write.giveBack();
   write.after?.();
   if (response.status === 'failed' && response.reason === 'unknown_result') {
     context.tell(`${what}: ${response.message}`);
@@ -696,10 +743,15 @@ export async function askFor(
     proposal: Proposal;
     question: ActionContext;
     found: Overlaps;
+    /** Set if the limit is why the user is asked. */
+    limited?: Limited;
   },
 ): Promise<GateResponse> {
   const { actionId } = context;
-  const { action, eventId, rule, proposal, question, found } = asking;
+  const { action, eventId, rule, proposal, question, found, limited } = asking;
+  if (limited) context.limited.set(actionId, limited);
+  const withWhy = (start: string, message: string) =>
+    limited ? `${start} because ${limitReason(limited)}. ${message}` : message;
   const asked = await context.ask(
     {
       actionId,
@@ -708,16 +760,25 @@ export async function askFor(
       proposal,
       shownOverlapIds: found.ids,
     },
-    { ...question, ...about(found) },
+    { ...question, ...about(found), limited },
   );
+  const notDelivered = (reason: string) => {
+    const problem = notAsked(reason, context.stopped());
+    return {
+      actionId,
+      ...problem,
+      message: withWhy("This needs the user's approval", problem.message),
+    };
+  };
   // The gate has logged why a question it created did not stay open.
   if (!asked) {
     context.log({ action, decision: 'refuse', rule: 'no_chat', eventId });
-    return { actionId, ...notAsked('chat_unavailable', context.stopped()) };
+    return notDelivered('chat_unavailable');
   }
-  if (!asked.ok) return { actionId, ...notAsked(asked.reason, context.stopped()) };
+  if (!asked.ok) return notDelivered(asked.reason);
   const { expiresAt } = asked.approval;
-  return { status: 'pending_approval', actionId, expiresAt, message: PENDING };
+  const message = withWhy('The user is being asked', PENDING);
+  return { status: 'pending_approval', actionId, expiresAt, message };
 }
 
 // After "yes".
@@ -731,6 +792,7 @@ export type ExecutorParts = {
   ask: WriteContext['ask'];
   recorder?: UndoStore;
   undo?: UndoCheck;
+  limited?: ReadonlyMap<string, Limited>;
   /** Told to the assistant with its next response: it has no other way to learn it. */
   tellAssistant(conversation: string | undefined, text: string): void;
 };
@@ -899,6 +961,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
       {
         ...about(found),
         again: why,
+        limited: parts.limited?.get(actionId),
         ...(target ? { event: storedEvent(target, settings) } : {}),
       },
     );

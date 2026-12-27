@@ -7,6 +7,7 @@ import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { createCount } from '../src/gate/limit.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate, type Executor, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
@@ -62,6 +63,7 @@ beforeEach(() => {
   const stopPath = join(folder, 'stop.json');
   writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
   clock = new FakeClock();
+  createCount(join(folder, 'limit.json'), clock);
   const real = new ActionLog(join(folder, 'actions.jsonl'), clock);
   logFails = () => false;
   log = {
@@ -550,7 +552,10 @@ describe('what is rejected, with a reason (R7.7, R7.8)', () => {
   });
 
   test('a policy that does not list the action, and one that refuses', async () => {
-    writeFileSync(policyPath, 'version: 1\nactions: { create_event: refuse }\n');
+    writeFileSync(
+      policyPath,
+      'version: 1\nlimits: { changes_without_code_per_hour: 20 }\nactions: { create_event: refuse }\n',
+    );
     seed('mine');
     await rejected(create(), 'policy', 'policy does not allow');
     await rejected(move('mine'), 'policy', 'policy does not allow');

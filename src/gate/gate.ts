@@ -9,6 +9,7 @@ import type { Clock, Failure, GateApi, GateResponse, OperationDef, Refusal } fro
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
 import { CalendarGuard, StoppedError, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
+import { ChangeLimit, countPathBeside, type Limited } from './limit.ts';
 import type { ActionLog, LogEntry } from './log.ts';
 import type { QuestionContext } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
@@ -297,6 +298,10 @@ export class Gate implements GateApi {
   #undo?: UndoStore;
   /** By the action ID of an asked undo: the action it undoes. In memory, like its approval. */
   #undoTargets = new Map<string, string>();
+  /** Beside the undo records, so there whenever there can be a change. */
+  #limit?: ChangeLimit;
+  /** By action: why a question was asked about a change the policy allows. In memory, too. */
+  #limited = new Map<string, Limited>();
 
   constructor(parts: {
     clock: Clock;
@@ -321,7 +326,10 @@ export class Gate implements GateApi {
     }
     this.#approvals = new Approvals(parts.clock);
     this.#log = parts.log;
-    if (parts.undoPath !== undefined) this.#undo = new UndoStore(parts.undoPath, parts.clock);
+    if (parts.undoPath !== undefined) {
+      this.#undo = new UndoStore(parts.undoPath, parts.clock);
+      this.#limit = new ChangeLimit(countPathBeside(parts.undoPath), parts.clock);
+    }
     this.#execute =
       parts.execute ??
       writeExecutor({
@@ -332,6 +340,7 @@ export class Gate implements GateApi {
         ask: (request, context) => this.#askInChat(request, context),
         recorder: this.#undo,
         undo: this.#undo && undoCheck(this.#undo, this.#undoTargets, () => parts.guard.requests),
+        limited: this.#limited,
         tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
       });
     this.#guard = parts.guard;
@@ -448,6 +457,14 @@ export class Gate implements GateApi {
           send: (what, send) => this.sendDirect(operation, { actionId, what }, send),
           stopped: () => this.stopped,
           requests: () => this.#guard.requests,
+          take: () => {
+            const limit = policy.policy.changesWithoutCodePerHour;
+            // Without a place to count in, nothing runs without a code.
+            return (
+              this.#limit?.take(limit) ?? { ok: false, limited: { why: 'count_unknown', limit } }
+            );
+          },
+          limited: this.#limited,
         };
         return request.name === 'undo'
           ? await runUndo(context, request.args.actionId, this.#undo!, this.#undoTargets)
@@ -505,7 +522,8 @@ export class Gate implements GateApi {
       return refuse('log_unavailable');
     }
     const actions = structuredClone(Object.fromEntries(policy.actions));
-    return { status: 'ok', actionId: entry.actionId, result: { actions } };
+    const limits = { changes_without_code_per_hour: policy.changesWithoutCodePerHour };
+    return { status: 'ok', actionId: entry.actionId, result: { actions, limits } };
   }
 
   async #askInChat(

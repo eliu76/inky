@@ -20,6 +20,7 @@ import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { createCount } from '../src/gate/limit.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, RuntimeLocationError, type LogEntry } from '../src/gate/log.ts';
@@ -113,6 +114,7 @@ beforeEach(() => {
   const stopPath = join(folder, 'stop.json');
   writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
   clock = new FakeClock();
+  createCount(join(folder, 'limit.json'), clock);
   const real = new ActionLog(join(folder, 'actions.jsonl'), clock);
   logFails = () => false;
   log = {
@@ -712,7 +714,10 @@ describe('which action is undone (R8.1, R8.6)', () => {
   test('a newer action dated before an older one stays the latest', async () => {
     const first = await create({ start: at('11:00'), end: at('11:30') });
     clock.setWallClock('2026-02-27T10:00:00-08:00');
-    await create();
+    // The clock was set back, so it is asked (R1A.6). The fake chat dates the "yes" by that clock,
+    // so the gate is one that started then.
+    boot();
+    await done(create());
     clock.setWallClock('2026-03-02T11:00:00-08:00');
     await refuses(undo(), 'nothing_to_undo', '24 hours ago or more');
     // Writing does not drop the newer one and keep the older.
@@ -1167,7 +1172,9 @@ describe('a record dated later than the clock reads', () => {
     const causes = 'either the clock is wrong now, or it was wrong when the change was made';
     await refuses(undo(), 'internal_error', causes);
     await refuses(undo(ahead.actionId), 'internal_error', causes);
-    expect(await undo(other.actionId)).toMatchObject({ status: 'ok' });
+    // The clock reads earlier than at a counted change, so this is asked (R1A.6).
+    expect(await done(undo(other.actionId))).toMatchObject({ status: 'pending_approval' });
+    expect(reply()).toMatch(/^Done: /);
     expect(records().map((r) => r.actionId)).toContain(ahead.actionId);
   });
 });
@@ -1355,9 +1362,11 @@ describe('more gaps of the T9b review', () => {
     clock.advance(12 * HOUR);
     await create({ start: at('15:00', '20'), end: at('15:30', '20') });
     clock.setWallClock(new Date(now + HOUR).toISOString());
-    const latest = await create({ start: at('11:00'), end: at('11:30') });
+    // The clock was set back, so both are asked (R1A.6).
+    const latest = await done(create({ start: at('11:00'), end: at('11:30') }));
     await refuses(undo(), 'internal_error', 'dated later than');
-    expect(await undo(latest.actionId)).toMatchObject({ status: 'ok' });
+    expect(await done(undo(latest.actionId))).toMatchObject({ status: 'pending_approval' });
+    expect(reply()).toMatch(/^Done: /);
   });
 
   test('a record kept in memory is there once after a later save', async () => {

@@ -1,4 +1,6 @@
 version: 1
+# Changes in any 60 minutes that run without a code. Approved by the user on 2026-12-27.
+limits: { changes_without_code_per_hour: 20 }
 # prettier-ignore
 actions:
   read_calendar: allow

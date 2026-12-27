@@ -121,6 +121,7 @@ describe('first setup', () => {
       'run/relay.js',
       'state',
       'state/id',
+      'state/limit.json',
       'state/stop.json',
     ]);
     for (const name of ['', 'config', 'state', 'run', 'control']) {
@@ -159,7 +160,8 @@ describe('first setup', () => {
     unlinkSync(join(home, 'state/id'));
     unlinkSync(layout(home).stop);
     init(home, clock);
-    expect(readdirSync(join(home, 'state'))).toEqual([]);
+    // The count of changes is left where it was; neither of the two is made again.
+    expect(readdirSync(join(home, 'state'))).toEqual(['limit.json']);
     await expect(start()).rejects.toThrow('ID file in it');
   });
 

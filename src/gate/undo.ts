@@ -30,6 +30,7 @@ import { formatRfc3339, parseRfc3339 } from '../time.ts';
 import type { Clock, GateResponse, Subject } from '../types.ts';
 import type { FrozenProposal, Proposal } from './approvals.ts';
 import { decide } from './decide.ts';
+import { limitRule, type Limited, type Place } from './limit.ts';
 import { assertRuntimeLocation } from './log.ts';
 import {
   NOT_RESTORED,
@@ -43,6 +44,7 @@ import type { Settings } from './settings.ts';
 import {
   askFor,
   failed,
+  failedUnsent,
   findOverlaps,
   fingerprint,
   logAllowed,
@@ -610,14 +612,21 @@ async function performUndo(
   writer: OneWrite,
   actionId: string,
   requests: () => number,
+  /** Called if it is certain that the write was not sent. */
+  notSent?: () => void,
 ): Promise<GateResponse> {
   let response: GateResponse;
   const unsent = unsentSince(requests);
+  const gone = requests();
   try {
     response = await perform(proposal, etag, writer, actionId);
+    if (failedUnsent(response, requests() === gone)) notSent?.();
   } catch (error) {
     // The guard refused the write itself, so it never went out. Anything else is in doubt.
-    if (unsent(error)) store.release(original);
+    if (unsent(error)) {
+      store.release(original);
+      notSent?.();
+    }
     throw error;
   }
   // As for a change: the claim stays taken until this is saved.
@@ -688,7 +697,8 @@ export async function runUndo(
   let question: ActionContext;
   let overlaps: Overlaps = { ids: [], listed: [] };
   let rule: string;
-  let allowed = false;
+  let place: (Place & { ok: true }) | undefined;
+  let limited: Limited | undefined;
   try {
     const inspected = await inspect(entry, source, settings);
     if ('status' in inspected) return end(inspected);
@@ -706,27 +716,44 @@ export async function runUndo(
       times = { from, to: parseRfc3339(proposal.end)!.getTime() };
     }
     if (decision.verdict === 'allow') {
-      allowed = true;
-      const unlogged = logAllowed(context, action, eventId, rule);
-      if (unlogged) return unlogged;
+      // No `await` between the decision and this (R1A.7).
+      const taken = context.take();
+      if (taken.ok) {
+        place = taken;
+        const unlogged = logAllowed(context, action, eventId, rule);
+        if (unlogged) {
+          place.giveBack();
+          return unlogged;
+        }
+      } else {
+        limited = taken.limited;
+        rule = limitRule(limited);
+      }
     }
     if (times) overlaps = await findOverlaps(source, times, settings.timezone, entry.eventId);
     operation.assertLive();
     question = found.target ? { event: storedEvent(found.target, settings) } : {};
   } catch (error) {
+    // Only reads can have failed here, so nothing was sent.
+    place?.giveBack();
     const problem = readProblem(error, operation);
-    if (!allowed) return end(problem);
+    if (!place) return end(problem);
     context.log({ action, decision: 'result', rule: problem.status, eventId });
     return { actionId, ...problem };
   }
 
-  if (!allowed) {
+  if (!place) {
     targets.set(actionId, entry.actionId);
-    return askFor(context, { action, eventId, rule, proposal, question, found: overlaps });
+    const asking = { action, eventId, rule, proposal, question, found: overlaps, limited };
+    return askFor(context, asking);
   }
+  const { giveBack } = place;
   // No `await` from the claim to the send, so a second undo finds it taken.
   const taken = store.claim(entry.actionId);
-  if (taken) return end(taken);
+  if (taken) {
+    giveBack();
+    return end(taken);
+  }
   let sent = false;
   const etag = found.target?.event.etag;
   return runDirect(context, {
@@ -735,6 +762,7 @@ export async function runUndo(
     proposal,
     question,
     found: overlaps,
+    giveBack,
     send: async (writer) => {
       sent = true;
       const response = await performUndo(
@@ -745,6 +773,7 @@ export async function runUndo(
         writer,
         actionId,
         context.requests,
+        giveBack,
       );
       // No question was asked, which would have named it.
       const lost = (proposal as Restoring).visibilityLost;

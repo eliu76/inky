@@ -6,6 +6,7 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { createCount } from '../src/gate/limit.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog } from '../src/gate/log.ts';
@@ -42,6 +43,7 @@ beforeEach(() => {
   const stopPath = join(folder, 'stop.json');
   writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
   const clock = new FakeClock();
+  createCount(join(folder, 'limit.json'), clock);
   const log = new ActionLog(join(folder, 'actions.jsonl'), clock);
   const guard = new CalendarGuard(new StopState(stopPath, clock));
   calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest });
@@ -117,7 +119,10 @@ describe('guest names are looked up (R7.9)', () => {
   });
 
   test('where creating is refused, nobody is asked', async () => {
-    writeFileSync(join(folder, 'policy.yaml'), 'version: 1\nactions: {}\n');
+    writeFileSync(
+      join(folder, 'policy.yaml'),
+      'version: 1\nlimits: { changes_without_code_per_hour: 20 }\nactions: {}\n',
+    );
     expect(await create(['Pat'])).toMatchObject({ status: 'refused', reason: 'policy' });
     expect(chat.sent).toEqual([]);
   });

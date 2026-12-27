@@ -2,7 +2,7 @@
 // reads INKY_HOME, wires the parts and owns the files of the process. It never touches the calendar.
 //
 //   $INKY_HOME/config/   policy.yaml, settings.yaml    written by the owner, read by the gate
-//   $INKY_HOME/state/    id, stop.json, undo.json, actions.jsonl, lock.N    the gate only
+//   $INKY_HOME/state/    id, stop.json, undo.json, limit.json, actions.jsonl, lock.N    the gate only
 //   $INKY_HOME/run/      inky.sock, relay.js           all the assistant gets, with config/
 //   $INKY_HOME/control/  stop.sock (T15)               never mounted in a container
 
@@ -20,7 +20,6 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
-  rmdirSync,
   rmSync,
   unlinkSync,
   writeFileSync,
@@ -31,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { CalendarGuard } from './gate/calendar-guard.ts';
 import { ChatRoute } from './gate/chat.ts';
 import { connectGate, type Connector } from './gate/connect.ts';
+import { countPathBeside, createCount } from './gate/limit.ts';
 import { assistantApi } from './gate/gate.ts';
 import { ActionLog, assertRuntimeLocation, LogError } from './gate/log.ts';
 import { loadPolicy } from './gate/policy.ts';
@@ -69,6 +69,7 @@ export function layout(home: string) {
     settings: join(config, 'settings.yaml'),
     stop: join(state, 'stop.json'),
     undo: join(state, 'undo.json'),
+    limit: countPathBeside(join(state, 'undo.json')),
     log: join(state, 'actions.jsonl'),
     socket: join(run, 'inky.sock'),
     relay: join(run, 'relay.js'),
@@ -115,8 +116,9 @@ function createFile(from: string, to: string): boolean {
 }
 
 /**
- * First setup. It never overwrites anything, so it can be run again. The stop state is made only
- * together with its folder: a missing one later means stopped, and must stay so.
+ * First setup. It never overwrites anything, so it can be run again. The stop state and the count
+ * of changes are made only together with their folder: a missing stop state later means stopped, a
+ * missing count that every change is asked, and a second run must not undo either.
  */
 export function init(home: string, clock: Clock = realClock): string[] {
   const paths = layout(home);
@@ -138,9 +140,11 @@ export function init(home: string, clock: Clock = realClock): string[] {
   if (ownFolder(state)) {
     try {
       createState(paths.stop, clock);
+      createCount(paths.limit, clock);
     } catch (error) {
-      // Left empty, it would count as set up, and a second run could not repair it.
-      rmdirSync(state);
+      // Left there, it would count as set up, and a second run could not repair it. It was made
+      // just now, so it holds nothing else.
+      rmSync(state, { recursive: true, force: true });
       throw error;
     }
     lines.push(`Created the state in ${state}`);
