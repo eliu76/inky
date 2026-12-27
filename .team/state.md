@@ -29,7 +29,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | rework | backend-dev | 2 | User chose A. T14b rework 2, with the follow-ups of T8b. Sent |
-| T15 | review | reviewer | 1 | T15a rework 1 built; its second review waits for the user's word on two checks whose command was denied. T15b waits for T14 |
+| T15 | review | reviewer | 1 | T15a rework 1 built; both open checks approved by the user. Second review starts when a slot is free. T15b waits for T14 |
+| T17 | todo | backend-dev | 0 | New, asked for by the user: install the `simplifier` agent from `.team/drafts/simplifier.md` and name it in `orchestrator.md`. When a slot is free |
+| T18 | todo | simplifier | 0 | New: cleanup of the existing code, one part at a time, behaviour unchanged, each part reviewed. After T14, T15 and T16, before the final review |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
@@ -59,7 +61,7 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- T15a: may the reviewer run the earlier flood against the new code in a copy, and break the code in a copy to see whether the tests notice? The command for both was denied during the pause.
+- Nothing.
 
 ## D1: logo and visual style
 
@@ -178,3 +180,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T15a rework 1 finished during the pause; saved, not reviewed, and not checked by the lead beyond its file list. Developer: 2317 pass, 1 skipped; 151 of 151 Telegram tests in ten runs, five under load. NOT done: proof that the new tests notice broken code, and the reviewer's flood on the new code, because the command for both was denied. The denied command must not be repeated in another form without the user's word; tell the next reviewer that both are open. For T15b: in `gate/chat.ts`, faster trimming and an answer when a message is ignored as `forwarded`; a new Telegram field on every message would block "yes" and "start" (never "stop").
 - 2026-12-27: T12 PASS, 16 of 19 tasks done; result recorded during the pause. No agent is running. Minor follow-ups, not started: the source scan should allow only listed packages (it misses `googleapis`, axios, undici) and find a connection re-exported through `calendar/types.ts`; A23 accepts an unescaped guest name (`guests.test.ts` catches it); A27 never undoes a cancel; no test reliably notices two approvals reopened one turn late (A16, A25). On resuming: second review of T15a, with its two open checks; then T14b, once the user has answered.
 - 2026-12-27: RESUMED. User: "continue, fix the stop delay, and keep fixing". So: T14b is fixed (A), and in all of Phase 1 the lead may go on after a second failed review without asking, while the findings get smaller or rarer; changes to a rule still need the user. The denied command for T15a was not mentioned in that answer, so it is asked separately.
+- 2026-12-27: User: "yes, run the checks. but i also want a new subagent that reduices the amount of code written when it is able. i dont want the codebase to be sloppy. i want things to be organized, well placed, and intentional." So: (1) both T15a checks may run in a copy, with the fake server. (2) New agent `simplifier`: from now on it works after the developer and before the reviewer, so that what is reviewed is what stays; and once over the existing code (T18). It may not remove a check, limit or refusal of the gate. Largest product files now: `gate/gate.ts` 1,072 lines, `gate/write.ts` 992, `gate/undo.ts` 806, `chat/telegram.ts` 710.

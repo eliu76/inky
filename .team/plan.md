@@ -616,3 +616,7 @@ There are no tests, so none passed or failed before this change. Tools seen: nod
 **Update 2026-12-26 (lead):** aligned with the REQ-2 spec. T5 also covers R3.12. T10 also covers R4.1 (no access to the relay) and R6.6 (refusal at start). T15 also covers the relay parts of R4.1 and R5.1. Section 9 items are resolved in `spec.md`. Known and accepted: a forwarded "stop" in the assistant chat may still stop Inky, because NanoClaw hides forwarding. That is the safe direction.
 
 **Update 2026-12-26 (PLAN-3):** added T9c (the user's answer to Q2) and T16 (R13 Part A), with one addition to T15's patch. 17 tasks.
+
+**Update 2026-12-27 (lead): the `simplifier` (T17, T18), asked for by the user.**
+- **T17.** Files: `.claude/agents/simplifier.md` (new, a copy of `.team/drafts/simplifier.md`), `.claude/agents/orchestrator.md` (tools line, team table, workflow: a step "Simplify" between "Check scope" and "Review"). Nothing else in `.claude/`.
+- **T18.** Goal: organized, well placed, intentional code, with less of it. First a list of what could go or move, by file, with an estimate; the lead picks the parts. Then one part at a time: `gate/gate.ts`; `gate/write.ts` with `gate/undo.ts`; `calendar/google.ts` with `chat/telegram.ts` (both have their own copy of the request code and of `hasTooManyMarks`); the file helpers in `stop.ts`, `undo.ts`, `limit.ts`, `log.ts` and `telegram.ts`; the tests and their setup. Each part: suite and `pnpm attacks` before and after, "stop" floods for parts that touch its path, then `reviewer`.
