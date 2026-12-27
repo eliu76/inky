@@ -29,7 +29,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | done | backend-dev | 3 | PASS (4th review of T14b). "stop" at most 91 ms near idle, 111 with 8 requests at once, 99 under load; 2409 pass; 29 of 29 blocked |
-| T15 | review | reviewer | 2 | T15a rework 2, simplified; third review sent. Lead's run without the attack and boundary tests (being changed for T12b): 2188 pass, 1 skipped. T15b starts when it passes |
+| T15 | rework | backend-dev | 3 | T15a review 3 FAIL on delays: long messages 9 to 16 s, 100 oversized spread among 1,000 small 48 s. All else passes but small points. Rework 3 sent. T15b starts when it passes |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | todo | simplifier | 0 | New: cleanup of the existing code, one part at a time, behaviour unchanged, each part reviewed. After T14, T15 and T16, before the final review |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
@@ -197,3 +197,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T12b rework 1 built, scope clean. `staysDead` covers another request, waits to just short of 15 minutes, a restart, and the time after; the scan fails on unused entries and on new exports of `src/chat/telegram.ts`. Known limit: a new public method on `TelegramChat` is not found by the scan, so review has to look for it.
 - 2026-12-27: T12b simplified, 13 lines shorter, no assertion removed; the simplifier found old and new tests to fail for the same breaks. For T18: `tests/boundary.test.ts` collects exported names in two places; `tests/attacks/a14-a29.test.ts` has the approved solo cancel twice and five variants of "hold the reply, act, release".
 - 2026-12-27: T12b review 2 FAIL. The first findings are closed; the new ones are rarer (an approval reopened only at a later request, by "start", only for an undo, or after 15 minutes without a restart), so the work goes on under the user's permission. The lead fixed the list of moments in `plan.md`: a break outside it is for the final review, not for another rework.
+- 2026-12-27: T15a review 3 FAIL. The shapes of review 2 now meet the target; the new ones need a longer and cleverer flood, so the work goes on under the user's permission. The 48 s shape was not measured before. The lead closed the list of shapes and set three targets for new ones; the user is told.
