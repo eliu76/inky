@@ -295,6 +295,13 @@ function read(update: Fields): { message: ChatMessage; date?: number } | 'bad' |
   };
 }
 
+function faultOf(status: number): TelegramFault {
+  if (status === 401 || status === 404) return 'not_authorised';
+  if (status === 409) return 'another_poller';
+  if (status === 429) return 'too_many_requests';
+  return status >= 500 ? 'server_error' : 'bad_reply';
+}
+
 /** The offset, unless it is too old to ask with or the clock was set back since. */
 function fresh(held: { offset: number; at: number } | undefined): number | undefined {
   if (!held) return undefined;
@@ -321,6 +328,8 @@ export class TelegramChat implements ChatPort {
   #confirm?: { offset: number; at: number };
   /** The last of them, also after a reply that held nothing. */
   #known?: { offset: number; at: number };
+  /** Asked with when no number to go on from is known: all but that many newest are dropped. */
+  #newest?: number;
   #lastFault?: TelegramFault;
 
   constructor(options: TelegramOptions) {
@@ -406,11 +415,10 @@ export class TelegramChat implements ChatPort {
     const { pollSeconds, pollGraceMs, firstPauseMs, maxPauseMs } = this.#timing;
     let pause = 0;
     let limit = BATCH;
-    // Asked with when no number to go on from is known: all but that many newest are dropped.
-    let newest: number | undefined;
     const longer = () => (pause = Math.min(Math.max(pause * 2, firstPauseMs), maxPauseMs));
     while (!this.#closed) {
-      const offset = fresh(this.#confirm) ?? (newest === undefined ? undefined : -newest);
+      const offset =
+        fresh(this.#confirm) ?? (this.#newest === undefined ? undefined : -this.#newest);
       const asked = performance.now();
       const outcome = await this.#call(
         'getUpdates',
@@ -430,52 +438,54 @@ export class TelegramChat implements ChatPort {
           limit = 1;
           continue;
         }
-        // An update too big to be read by itself is passed over, or it would block all after it.
-        const { first } = outcome.tooBig;
-        if (first !== undefined) {
-          this.#fault('bad_update');
-          this.#goOn(first + 1);
-          // Onward without a pause, unless it is one that was passed over before.
-          if (offset === undefined || first >= offset) {
-            pause = 0;
-            continue;
-          }
-        } else {
-          this.#fault('messages_missed');
-          // One further than the last known number can drop no update but the one in the way.
-          const known = fresh(this.#known);
-          if (known !== undefined) this.#goOn(known + 1);
-          else newest = newest === undefined ? KEEP_WHEN_LOST : Math.max(1, newest >> 1);
-        }
-        await this.#sleep(longer());
+        if (this.#passOver(outcome.tooBig.first, offset)) pause = 0;
+        else await this.#sleep(longer());
         continue;
       }
-      const failed = !outcome.ok || !Array.isArray(outcome.result);
-      if (failed) {
+      if (!outcome.ok || !Array.isArray(outcome.result)) {
         this.#fault(outcome.ok ? 'bad_reply' : outcome.fault);
         const wait = outcome.ok ? 0 : (outcome.retryAfterMs ?? 0);
         await this.#sleep(Math.max(longer(), wait));
         continue;
       }
-      const updates = outcome.result as unknown[];
+      const updates: unknown[] = outcome.result;
       this.#confirm = undefined;
       this.#lastFault = undefined;
-      newest = undefined;
+      this.#newest = undefined;
       limit = BATCH;
       const highest = await this.#deliver(updates);
       if (this.#closed) return;
       if (highest !== undefined) this.#goOn(highest + 1);
-      const onward = highest !== undefined && (offset === undefined || highest >= offset);
-      if (onward) {
-        pause = 0;
-      } else if (updates.length > 0 && highest === undefined) {
+      // Updates without one usable number among them.
+      if (highest === undefined && updates.length > 0) {
         await this.#sleep(longer());
-      } else {
-        pause = 0;
-        // A server that does not hold the poll open must not be asked without end.
-        if (performance.now() - asked < firstPauseMs) await this.#sleep(firstPauseMs);
+        continue;
       }
+      pause = 0;
+      const onward = highest !== undefined && (offset === undefined || highest >= offset);
+      // A server that does not hold the poll open must not be asked without end.
+      if (!onward && performance.now() - asked < firstPauseMs) await this.#sleep(firstPauseMs);
     }
+  }
+
+  /**
+   * Goes past an update too big to be read by itself, or it would block all after it. True if the
+   * next request needs no pause: not for one that was passed over before.
+   */
+  #passOver(first: number | undefined, askedWith: number | undefined): boolean {
+    if (first !== undefined) {
+      this.#fault('bad_update');
+      this.#goOn(first + 1);
+      return askedWith === undefined || first >= askedWith;
+    }
+    this.#fault('messages_missed');
+    // One further than the last known number can drop no update but the one in the way.
+    const known = fresh(this.#known);
+    if (known !== undefined) this.#goOn(known + 1);
+    else {
+      this.#newest = this.#newest === undefined ? KEEP_WHEN_LOST : Math.max(1, this.#newest >> 1);
+    }
+    return false;
   }
 
   #goOn(offset: number): void {
@@ -653,20 +663,10 @@ export class TelegramChat implements ChatPort {
 
   async #outcome(response: IncomingMessage): Promise<Outcome> {
     const status = response.statusCode!;
-    const fault: TelegramFault =
-      status === 401 || status === 404
-        ? 'not_authorised'
-        : status === 409
-          ? 'another_poller'
-          : status === 429
-            ? 'too_many_requests'
-            : status >= 500
-              ? 'server_error'
-              : 'bad_reply';
     // A 4xx says that the request was not carried out.
     const failed: Outcome = {
       ok: false,
-      fault,
+      fault: faultOf(status),
       certainlyNotSent: status >= 400 && status < 500,
     };
     let reply: unknown;

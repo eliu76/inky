@@ -325,10 +325,7 @@ describe('sending', () => {
     const timing = _ === 'no reply in time' ? { ...TIMING, sendMs: 1000 } : TIMING;
     const error = await adapter({ timing })
       .send('x')
-      .then(
-        () => undefined,
-        (e) => e,
-      );
+      .catch((e) => e);
     expect(error).toBeInstanceOf(TelegramSendError);
     expect(error.certainlyNotSent).toBe(unsent);
     expect(error.cause).toBeUndefined();
@@ -423,11 +420,14 @@ describe('the saved offset', () => {
     await until(() => expect(saved().offset).toBe(21));
   });
 
-  test('an offset older than a day is not asked with', async () => {
+  test.each([
+    ['older than a day', 1_000_000 + 25 * 3_600_000],
+    ['from before the clock was set back', 500_000],
+  ])('an offset %s is not asked with', async (_, later) => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    api.next('getUpdates', (r) => reply(r, 200, { ok: true, result: [{ update_id: 900 }] }));
+    answerWith({ ok: true, result: [{ update_id: 900 }] });
     api.next('getUpdates', (r) => {
-      now.mockReturnValue(1_000_000 + 25 * 3_600_000);
+      now.mockReturnValue(later);
       refuse(r, 500, 'x');
     });
     listening();
@@ -861,18 +861,6 @@ describe('what else must hold', () => {
     api.say('one');
     await until(() => expect(disk).toHaveLength(3));
     expect(disk).toEqual(['sync file', 'rename', 'sync folder']);
-  });
-
-  test('a clock set back does not leave the offset in use', async () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    answerWith({ ok: true, result: [{ update_id: 900 }] });
-    api.next('getUpdates', (r) => {
-      now.mockReturnValue(500_000);
-      refuse(r, 500, 'x');
-    });
-    listening();
-    await until(() => expect(polls().length).toBeGreaterThanOrEqual(3));
-    expect(polls()[2].body.offset).toBeUndefined();
   });
 
   test('429 cannot ask for a wait of more than five minutes', async () => {

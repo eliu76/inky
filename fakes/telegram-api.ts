@@ -3,7 +3,7 @@
 // page itself could not be read. Not in those types, and so unconfirmed: the status codes and
 // descriptions of errors, and that a second poll ends the first one.
 
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 
 /** Made up. It has the shape of a token and belongs to no bot. */
@@ -46,30 +46,23 @@ export class FakeTelegramApi {
   #answers = new Map<string, Answer[]>();
   #waiting?: Waiting;
   #messages = 0;
-  #sockets: Set<Socket>;
-  #close: () => Promise<void>;
+  #server: Server;
+  #sockets = new Set<Socket>();
 
   static async start(): Promise<FakeTelegramApi> {
-    let api: FakeTelegramApi | undefined;
-    const server = createServer((incoming, response) => void api!.#serve(incoming, response));
-    const sockets = new Set<Socket>();
-    server.on('connection', (socket) => {
-      sockets.add(socket);
-      socket.on('close', () => sockets.delete(socket));
-    });
+    const server = createServer();
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address() as AddressInfo;
-    api = new FakeTelegramApi(port, sockets, async () => {
-      for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    });
-    return api;
+    return new FakeTelegramApi(server);
   }
 
-  private constructor(port: number, sockets: Set<Socket>, close: () => Promise<void>) {
-    this.port = port;
-    this.#sockets = sockets;
-    this.#close = close;
+  private constructor(server: Server) {
+    this.#server = server;
+    this.port = (server.address() as AddressInfo).port;
+    server.on('connection', (socket) => {
+      this.#sockets.add(socket);
+      socket.on('close', () => this.#sockets.delete(socket));
+    });
+    server.on('request', (incoming, response) => void this.#serve(incoming, response));
   }
 
   /** The connections to it that are open now. */
@@ -109,7 +102,8 @@ export class FakeTelegramApi {
   close(): Promise<void> {
     if (this.#waiting) clearTimeout(this.#waiting.timer);
     this.#waiting = undefined;
-    return this.#close();
+    for (const socket of this.#sockets) socket.destroy();
+    return new Promise((resolve) => this.#server.close(() => resolve()));
   }
 
   #release(): void {
