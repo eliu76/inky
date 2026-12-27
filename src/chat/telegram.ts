@@ -120,6 +120,9 @@ export class TelegramSendError extends Error {
   }
 }
 
+/** What could still be told of the first update of a reply too big to be read. */
+type TooBig = { first?: number; sender?: string };
+
 type Outcome =
   | { ok: true; result: unknown }
   | {
@@ -127,8 +130,8 @@ type Outcome =
       fault: TelegramFault;
       certainlyNotSent: boolean;
       retryAfterMs?: number;
-      /** A whole reply too big ever to be read, and what could still be told of its first update. */
-      tooBig?: { first?: number; sender?: string };
+      /** Only of a reply that can never be read, not of one that was cut off. */
+      tooBig?: TooBig;
       /** A connection kept from an earlier poll was lost. */
       again?: boolean;
     };
@@ -145,10 +148,16 @@ const numberIn = (text: string): number | undefined => {
 
 /**
  * The sender of the first update of a reply. Only from the very start of the reply, so that neither
- * a text nor a message replied to is taken for it.
+ * a text nor a message replied to is taken for it. A space here stands for any white space or none.
  */
-const SENDER =
-  /^\{\s*"ok"\s*:\s*true\s*,\s*"result"\s*:\s*\[\s*\{\s*"update_id"\s*:\s*\d+\s*,\s*"(?:edited_)?message"\s*:\s*\{\s*"message_id"\s*:\s*\d+\s*,\s*"from"\s*:\s*\{\s*"id"\s*:\s*(\d+)\s*[,}]/;
+const SENDER = new RegExp(
+  (
+    String.raw`^\{ "ok" : true , "result" : \[ \{ "update_id" : \d+ , ` +
+    String.raw`"(?:edited_)?message" : \{ "message_id" : \d+ , "from" : \{ "id" : (\d+) [,}]`
+  ).replaceAll(' ', '\\s*'),
+);
+
+const senderIn = (text: string): string | undefined => SENDER.exec(text)?.[1];
 
 type Fields = Record<string, unknown>;
 
@@ -423,18 +432,21 @@ export class TelegramChat implements ChatPort {
     }
   }
 
+  /**
+   * Asks for updates and hands them over, one request after another. After a reply too big to be
+   * read one update is asked for, and then ever more again. One that is too big by itself is passed
+   * over by its number. If that was not found, many are asked for, to find the number of a later
+   * one. A failed request is made again after a growing pause.
+   */
   async #poll(): Promise<void> {
     // Not within `onMessage`: whoever registers may not be ready yet.
     await new Promise<void>((resolve) => setImmediate(resolve));
     this.#load();
     const { pollSeconds, pollGraceMs, firstPauseMs, maxPauseMs } = this.#timing;
     let pause = 0;
-    // After a reply that was too big one is asked for, then twice as many as each time before. The
-    // first that fits does not double, or large ones would cost a failed request each.
     let limit = BATCH;
-    let fell = false;
-    // The first update waiting is too big to be read, and it holds no number that was found.
-    let unnumbered = false;
+    // `unnumbered`: the first update waiting is too big to be read, and no number was found in it.
+    let last: 'read' | 'too_big' | 'unnumbered' = 'read';
     const longer = () => (pause = Math.min(Math.max(pause * 2, firstPauseMs), maxPauseMs));
     while (!this.#closed) {
       const offset =
@@ -455,10 +467,10 @@ export class TelegramChat implements ChatPort {
       if (!outcome.ok && outcome.again) continue;
       if (!outcome.ok && outcome.tooBig) {
         const { first, sender } = outcome.tooBig;
-        fell = true;
-        if (unnumbered) {
+        const before = last;
+        last = 'too_big';
+        if (before === 'unnumbered') {
           // Asked for many: a number found now is of one after it.
-          unnumbered = false;
           limit = 1;
           if (this.#passUnnumbered(first, offset)) pause = 0;
           else await this.#sleep(firstPauseMs);
@@ -467,7 +479,7 @@ export class TelegramChat implements ChatPort {
           this.#fault('bad_reply');
           limit = 1;
         } else if (first === undefined) {
-          unnumbered = true;
+          last = 'unnumbered';
           limit = BATCH;
         } else if (this.#passOver(first, sender, offset)) pause = 0;
         else await this.#sleep(longer());
@@ -483,9 +495,9 @@ export class TelegramChat implements ChatPort {
       this.#confirm = undefined;
       this.#lastFault = undefined;
       this.#newest = undefined;
-      unnumbered = false;
-      if (!fell) limit = Math.min(limit * 2, BATCH);
-      fell = false;
+      // The first that fits does not double it, or large ones would cost a failed request each.
+      if (last === 'read') limit = Math.min(limit * 2, BATCH);
+      last = 'read';
       const highest = await this.#deliver(updates);
       if (this.#closed) return;
       if (highest !== undefined) this.#goOn(highest + 1);
@@ -724,47 +736,40 @@ export class TelegramChat implements ChatPort {
       certainlyNotSent: status >= 400 && status < 500,
     };
     let reply: unknown;
-    const chunks: Buffer[] = [];
-    // Only of a reply that can never be read, not of one that was cut off.
-    const tooBig = (start: string, first = numberIn(start)): Outcome => ({
-      ...failed,
-      tooBig: { first, sender: SENDER.exec(start)?.[1] },
-    });
-    // Once a reply is too long: its start, and the number found.
-    let start: string | undefined;
-    let first: number | undefined;
+    let tooBig: TooBig | undefined;
     try {
       let length = 0;
       const limit = status === 200 ? MAX_REPLY_BYTES : MAX_ERROR_BYTES;
-      // The end of what was looked through.
-      let tail = '';
+      // The reply so far. Once it is too long, only the end of what was looked through.
+      let chunks: Buffer[] = [];
       // Leaving the loop early drops the connection, and with it the rest of the body.
       for await (const chunk of response as AsyncIterable<Buffer>) {
         length += chunk.byteLength;
-        if (start === undefined && length <= limit) {
-          chunks.push(chunk);
-          continue;
-        }
-        if (status !== 200) return failed;
         // With the number found the rest is still read, so that the connection is kept.
-        if (first === undefined) {
-          const before = start === undefined ? Buffer.concat(chunks).toString('latin1') : tail;
-          const part = before + chunk.toString('latin1');
-          start ??= part.slice(0, 300);
-          first = numberIn(part);
-          tail = part.slice(-64);
+        if (tooBig?.first === undefined) {
+          chunks.push(chunk);
+          if (length <= limit) continue;
+          if (status !== 200) return failed;
+          const part = Buffer.concat(chunks);
+          const text = part.toString('latin1');
+          tooBig ??= { sender: senderIn(text.slice(0, 300)) };
+          tooBig.first = numberIn(text);
+          chunks = [part.subarray(-64)];
         }
         if (length > MAX_SEARCH_BYTES) break;
       }
-      if (start !== undefined) return tooBig(start, first);
+      if (tooBig) return { ...failed, tooBig };
       const text = Buffer.concat(chunks).toString('utf8');
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (hasTooManyMarks(text)) return status === 200 ? tooBig(text) : failed;
+      if (hasTooManyMarks(text)) {
+        if (status !== 200) return failed;
+        return { ...failed, tooBig: { first: numberIn(text), sender: senderIn(text) } };
+      }
       reply = JSON.parse(text);
     } catch {
       // Neither error is passed on: both can quote the reply. One cut off after it was too long
       // can never be read either.
-      return first === undefined ? failed : tooBig(start!, first);
+      return tooBig?.first === undefined ? failed : { ...failed, tooBig };
     }
     if (!isObject(reply)) return failed;
     if (status === 200 && reply.ok === true) return { ok: true, result: reply.result };

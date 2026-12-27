@@ -123,6 +123,8 @@ function listening(options: Partial<TelegramOptions> = {}): TelegramChat {
 const until = (check: () => void) => vi.waitFor(check, { timeout: 20_000, interval: 5 });
 const texts = () => received.map((one) => one.text);
 const polls = () => api.requests.filter((one) => one.method === 'getUpdates');
+const limits = () => polls().map((one) => one.body.limit);
+const offsets = () => polls().map((one) => one.body.offset);
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const saved = () => JSON.parse(readFileSync(offsetPath, 'utf8'));
 
@@ -148,6 +150,16 @@ function busiest(): () => number {
     return longest;
   };
 }
+
+/** Pauses as long as in use, and unlike every other wait, so that each is told apart. */
+const REAL = { ...TIMING, firstPauseMs: 1001, maxPauseMs: 30_000 };
+const REAL_PAUSES = [1001, 2002, 4004, 8008, 16_016, 30_000];
+
+const stranger = { id: 5, type: 'private' };
+const theirs = (text = 'hi', fields: object = {}) =>
+  api.say(text, { from: stranger, chat: stranger, ...fields });
+/** More parts than are parsed. */
+const huge = () => Array(MAX_REPLY_MARKS + 1).fill(1);
 
 /** A reply of `getUpdates` with more parts than are parsed, and these fields in its update. */
 const crowded = (fields: string) =>
@@ -563,19 +575,6 @@ describe('faults', () => {
     listening();
     await until(() => expect(texts()).toEqual(['stop']));
   });
-
-  test('after a reply that is too long, one update at a time is asked for', async () => {
-    api.next('getUpdates', (r) => reply(r, 200, ' '.repeat(MAX_REPLY_BYTES + 1)));
-    api.say('stop');
-    listening();
-    await until(() => expect(texts()).toEqual(['stop']));
-    expect(
-      polls()
-        .map((one) => one.body.limit)
-        .slice(0, 2),
-    ).toEqual([100, 1]);
-    expect(faults).toEqual(['bad_reply']);
-  });
 });
 
 describe('hostile replies', () => {
@@ -723,34 +722,27 @@ describe('fields that a typed message does not have', () => {
 });
 
 describe('messages too big to read', () => {
-  const stranger = { id: 5, type: 'private' };
-  const flood = (text: object) => api.say('', { from: stranger, chat: stranger, ...text });
-  // The pauses as they are in use.
-  const real = { ...TIMING, firstPauseMs: 1001, maxPauseMs: 30_000 };
-  const pauses = [1001, 2002, 4004, 8008, 16_016, 30_000];
-
   test.each([
-    ['of too many parts', { rich_message: Array(MAX_REPLY_MARKS + 1).fill(1) }],
+    ['of too many parts', { rich_message: huge() }],
     ['too long', { caption: 'a'.repeat(MAX_REPLY_BYTES) }],
   ])('a flood of them, each %s, delays "stop" by one request each', async (_, field) => {
-    for (let i = 0; i < 7; i++) flood(field);
+    for (let i = 0; i < 7; i++) theirs('', field);
     api.say('stop');
-    const slept = timers(...pauses);
-    listening({ timing: real });
+    const slept = timers(...REAL_PAUSES);
+    listening({ timing: REAL });
     await until(() => expect(texts()).toEqual(['stop']));
     expect(slept()).toEqual([]);
-    const limits = polls().map((one) => one.body.limit);
-    expect(limits.slice(0, 9)).toEqual([100, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(limits().slice(0, 9)).toEqual([100, 1, 1, 1, 1, 1, 1, 1, 1]);
     expect(faults).toEqual(['bad_reply', 'bad_update']);
     // Also the rest of a long one is read, so no connection is opened again.
     expect(api.connections).toBe(1);
   });
 
   test('large ones that can be read one at a time are all read, without a pause', async () => {
-    for (let i = 0; i < 4; i++) flood({ caption: 'a'.repeat(MAX_REPLY_BYTES / 2) });
+    for (let i = 0; i < 4; i++) theirs('', { caption: 'a'.repeat(MAX_REPLY_BYTES / 2) });
     api.say('stop');
-    const slept = timers(...pauses);
-    listening({ timing: real });
+    const slept = timers(...REAL_PAUSES);
+    listening({ timing: REAL });
     await until(() => expect(texts()).toContain('stop'));
     expect(received).toHaveLength(5);
     expect(slept()).toEqual([]);
@@ -801,8 +793,7 @@ describe('messages too big to read', () => {
     api.say('stop');
     listening();
     await until(() => expect(texts()).toEqual(['stop']));
-    const offsets = polls().map((one) => one.body.offset);
-    expect(offsets.slice(0, 6)).toEqual([undefined, undefined, undefined, -100, -100, -50]);
+    expect(offsets().slice(0, 6)).toEqual([undefined, undefined, undefined, -100, -100, -50]);
     expect(faults).toEqual(['bad_reply', 'messages_missed']);
     // Once something was read, its number is asked with again.
     await until(() => expect(polls().at(-1)!.body.offset).toBe(501));
@@ -819,16 +810,6 @@ describe('messages too big to read', () => {
 });
 
 describe('many messages of others', () => {
-  const stranger = { id: 5, type: 'private' };
-  const theirs = (text = 'hi', fields: object = {}) =>
-    api.say(text, { from: stranger, chat: stranger, ...fields });
-  const huge = () => Array(MAX_REPLY_MARKS + 1).fill(1);
-  const limits = () => polls().map((one) => one.body.limit);
-  const offsets = () => polls().map((one) => one.body.offset);
-  // Unlike every other wait, so that each pause is told apart.
-  const real = { ...TIMING, firstPauseMs: 1001, maxPauseMs: 30_000 };
-  const pauses = [1001, 2002, 4004, 8008, 16_016, 30_000];
-
   test('ordinary ones are asked for a hundred at once, on one connection', async () => {
     for (let i = 0; i < 250; i++) theirs();
     api.say('stop');
@@ -845,6 +826,7 @@ describe('many messages of others', () => {
     listening();
     await until(() => expect(polls().length).toBeGreaterThanOrEqual(10));
     expect(limits().slice(0, 10)).toEqual([100, 1, 1, 2, 4, 8, 16, 32, 64, 100]);
+    expect(faults).toEqual(['bad_reply']);
   });
 
   test('crowded ones cost less than a request each, on one connection', async () => {
@@ -886,8 +868,8 @@ describe('many messages of others', () => {
     for (let i = 0; i < 120; i++) theirs();
     // Those that pass it over; then the fake answers by itself again, and holds a poll.
     unnumbered(3);
-    const slept = timers(...pauses);
-    listening({ timing: real });
+    const slept = timers(...REAL_PAUSES);
+    listening({ timing: REAL });
     await until(() => expect(received).toHaveLength(121));
     expect(texts()[0]).toBe('stop');
     expect(limits().slice(0, 3)).toEqual([100, 1, 100]);
@@ -900,8 +882,8 @@ describe('many messages of others', () => {
     for (let i = 0; i < 7; i++) nameless();
     api.say('stop');
     unnumbered(3);
-    const slept = timers(...pauses);
-    listening({ timing: real });
+    const slept = timers(...REAL_PAUSES);
+    listening({ timing: REAL });
     await until(() => expect(texts()).toEqual(['stop']));
     expect(offsets().slice(0, 4)).toEqual([undefined, undefined, undefined, 507]);
     expect(slept()).toEqual([]);
@@ -910,8 +892,8 @@ describe('many messages of others', () => {
   test('with nothing behind them, each is passed over after the same short pause', async () => {
     unnumbered(50);
     theirs();
-    const slept = timers(...pauses);
-    listening({ timing: real });
+    const slept = timers(...REAL_PAUSES);
+    listening({ timing: REAL });
     await until(() => expect(received).toHaveLength(1));
     for (let i = 0; i < 3; i++) nameless();
     await until(() => expect(api.pending).toHaveLength(0));
@@ -921,16 +903,11 @@ describe('many messages of others', () => {
     expect(offsets()).toContain(504);
   });
 
-  const withReply = (fields: object) => ({
-    reply_to_message: { from: stranger, ...fields },
-    text: 'stop',
-  });
-
   test.each([
     ['too long', { caption: 'a'.repeat(MAX_REPLY_BYTES) }],
     ['of too many parts', { rich_message: huge() }],
   ])('a "stop" that replies to a message %s is told as missed', async (_, field) => {
-    api.push({ message: api.message(withReply(field)) });
+    api.say('stop', { reply_to_message: { from: stranger, ...field } });
     api.say('after');
     listening();
     await until(() => expect(texts()).toEqual(['after']));
@@ -1040,8 +1017,8 @@ describe('many messages of others', () => {
 
   test('the same lower number again and again is not asked for without pause', async () => {
     answerWith({ ok: true, result: [{ update_id: 5 }] }, 4);
-    const slept = timers(...pauses);
-    listening({ timing: real });
+    const slept = timers(...REAL_PAUSES);
+    listening({ timing: REAL });
     await until(() => expect(polls().length).toBeGreaterThanOrEqual(5));
     expect(slept()).toEqual([1001, 1001, 1001]);
   });
@@ -1085,7 +1062,7 @@ describe('the connection of the polls', () => {
     if (!after) api.next('getUpdates', (response) => void response.socket!.destroy());
     api.say('stop');
     const slept = timers(20);
-    listening({ timing: { ...TIMING, firstPauseMs: 20 } });
+    listening();
     await until(() => expect(texts()).toEqual(['stop']));
     expect(faults).toEqual([]);
     expect(api.connections).toBe(2);
