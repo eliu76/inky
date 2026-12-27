@@ -508,6 +508,8 @@ Test: `pnpm vitest run tests/write.test.ts tests/undo.test.ts tests/guests.test.
 
 **T12b rework 1 (lead, 2026-12-27, from its review):** (1) A25 and A16 also send another request, wait close to and past the 15 minutes, and build the gate again from the same files, each followed by a "yes" that must do nothing. One shared helper, `staysDead`, for all of it. (2) The scan fails on an entry of its lists that `src/` does not use; `CallToolRequestSchema` goes. (3) `src/chat/telegram.ts` may export no way to send a request.
 
+**T12b rework 2 (lead, 2026-12-27, from its second review):** (1) The moments at which a dead approval is tried are now a closed list: at once; after each of three more requests; after "stop" and after "start", and after the next request; at the ages up to just short of 15 minutes; past 15 minutes in the same gate; after a restart; for a create, a move, a cancel and both undo kinds, each used and each ended by "no", by "stop" or by a failed log. (2) `NETWORK` is one of the lists whose unused entries are found. (3) `TelegramChat` has only the methods `onMessage`, `send` and `close`, and only `main.ts` may import its file (T15b does; until then no file).
+
 ### T13. End to end (R11.1-R11.5). Depends: T10
 Files: `tests/e2e/schedule-with-sam.test.ts`, `fakes/scripted-model.ts`.
 Steps: test name and printed output say the model is scripted.
