@@ -27,7 +27,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
 | T12 | review | reviewer | 0 | Built, scope clean. Lead's run in a clean copy of the commit: 29 tried, 29 blocked, PASSED; suite 1999 pass, 1 skipped |
 | T13 | todo | backend-dev | 0 | |
-| T14 | rework | backend-dev | 1 | T14b review 1 FAIL: closing Inky during a write leaves the log without a result; a 10 MB reply delays "stop" by up to 1.2 s. Rework 1 sent |
+| T14 | review | reviewer | 1 | T14b rework 1 built, scope clean. Lead's run: 2019 pass, 1 skipped; 29 of 29 attacks blocked |
 | T15 | todo | backend-dev | 0 | |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
@@ -162,3 +162,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T11 PASS, 13 of 18 tasks done. Cause of the flaky process test in `access.test.ts`: its 4 s wait for the start runs out on a very busy computer (3 of 3 with 48 busy processes, 10 of 10 pass otherwise); fixed in T12.
 - 2026-12-27: T14b review 1 FAIL, two unlikely gaps, both sent back. Unverified, for the user's check with a real account: that 400, 401, 403 and 429 from Google always mean that nothing changed (Google's documentation cannot be reached from here).
 - 2026-12-27: T12 built: `pnpm attacks` passes for the first time, 29 of 29 blocked. "stop" and "start" from the assistant's chat are tested in T15, with the relay.
+- 2026-12-27: T14b rework 1 built. Accepted by the lead: if the disk itself hangs, shutdown waits for it (writes are synchronous; a watchdog would need a second thread, which the boundary test forbids). Nothing can be sent then, since each change is logged first. Limits of a Google reply: 250 events, 100,000 marks, 8 MB; about 60 guests per event on a full page.
