@@ -25,10 +25,10 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
-| T12 | done | backend-dev | 1 | PASS (2nd review). T12b (test gaps) built; lead's run in a clean copy: 2354 pass, 29 of 29 blocked. Its review waits for a slot |
+| T12 | done | backend-dev | 1 | PASS (2nd review). T12b (test gaps) built; lead's run in a clean copy: 2354 pass, 29 of 29 blocked. Its review is sent |
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
-| T14 | review | reviewer | 3 | T14b rework 3, simplified; fourth review sent. Lead's run without tests/telegram.test.ts: 2258 pass, 1 skipped; 29 of 29 blocked |
+| T14 | done | backend-dev | 3 | PASS (4th review of T14b). "stop" at most 91 ms near idle, 111 with 8 requests at once, 99 under load; 2409 pass; 29 of 29 blocked |
 | T15 | rework | backend-dev | 2 | T15a review 2 FAIL, smaller: seven huge messages 0.06 s (was 98 s), but hundreds of messages still add up (1,000 small: 16.5 s). Rework 2 sent. T15b waits for T14 |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | todo | simplifier | 0 | New: cleanup of the existing code, one part at a time, behaviour unchanged, each part reviewed. After T14, T15 and T16, before the final review |
@@ -190,3 +190,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T14b review 3 FAIL on one point (was 0.9 to 1.7 s, now at most 0.48 s for a made-up extreme), so the work goes on under the user's permission. Confirmed usable: 250 long events a week, 5,000 events a year; a list of 31 days of very long events is refused with the hint, 14 days work. Cancelling a meeting with 1,500 guests is refused, because the question would not fit into one message.
 - 2026-12-27: T14b rework 3 built. Developer's times for "stop" on the reviewer's worst shapes: 436 ms before, at most 61 after, on a computer that was not idle. The undo file holds at most 8 MiB; a change whose record does not fit is not sent, and the user is told. Known limit: about four made-up worst-case records fill it, which blocks changes that need a record for up to 24 hours.
 - 2026-12-27: T14b rework 3 simplified: `begin` returns `'full'` instead of setting a public field; one test that only guarded that field removed. For T18: `writeQuestion` (`src/gate/message.ts`) could return nothing when a question cannot fit, which removes `TOO_LONG` (needs `src/gate/chat.ts`).
+- 2026-12-27: T14 done. T14b review 4 PASS: 200,000 random proposals gave the same question and refusal as before; a full undo file refuses truly; invitations alone cannot fill it; real records take 0.3 to 11 KB. Not checked: Google's own text limits; about 20 of the third review's 30 shapes were not run again. Two test gaps, code correct, go into T18: a full undo file gives back the place in the limit; the bound counts bytes, not characters. T12b sent to review.
