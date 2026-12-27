@@ -2,7 +2,7 @@
 // `fakes/google-api.ts`. Every credential here is made up. No request can reach Google: the only
 // address a test can choose is a port on this computer, and `setup/no-network.ts` blocks all else.
 
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import https from 'node:https';
@@ -92,8 +92,12 @@ async function start(more: Partial<GateOptions> = {}): Promise<RunningGate> {
   return running;
 }
 
-async function ask(name: string, args: Record<string, unknown> = {}): Promise<any> {
-  const socket = connect(running!.socketPath);
+async function ask(
+  name: string,
+  args: Record<string, unknown> = {},
+  socketPath = running!.socketPath,
+): Promise<any> {
+  const socket = connect(socketPath);
   const client = new Client({ name: 'assistant', version: '1' });
   await client.connect(new StdioServerTransport(socket, socket));
   const result = await client.callTool({ name, arguments: args });
@@ -423,3 +427,187 @@ describe('the start (criteria 1 to 3)', () => {
     said.push(failed.stdout, failed.stderr);
   });
 });
+
+// The process as the owner runs it, with a chat (which `main.ts` does not have before T15). The
+// chat's messages travel over the channel between the two processes.
+const GATE_PROCESS = `
+  import { endOnSignals, startGate } from ${JSON.stringify(new URL('../src/main.ts', import.meta.url))};
+  import { FakeChat } from ${JSON.stringify(new URL('../fakes/chat.ts', import.meta.url))};
+  const now = () => new Date('2026-03-02T10:00:00-08:00');
+  const clock = { now, monotonicMs: () => performance.now() };
+  const chat = new FakeChat({ clock });
+  // After a question, a chat that hangs confirms no message.
+  chat.send = (text) => {
+    process.send({ chat: text });
+    const hangs = process.env.CHAT_HANGS && !text.startsWith('Inky asks');
+    return hangs ? new Promise(() => {}) : Promise.resolve();
+  };
+  process.on('message', (text) => void chat.asUser(text));
+  const port = Number(process.env.PORT);
+  const running = await startGate({ home: process.env.INKY_HOME, clock, chat, googleTestPort: port });
+  endOnSignals(running);
+  process.send({ ready: running.socketPath });
+`;
+
+describe('a signal while a write is under way', () => {
+  const UNKNOWN =
+    'The change was sent but its result is unknown. Check your calendar. Inky will not try again.';
+  let child: ReturnType<typeof spawn> | undefined;
+
+  afterEach(() => {
+    child?.kill('SIGKILL');
+    child = undefined;
+  });
+
+  /** The gate in a process of its own, with a write that Google does not answer. */
+  async function writing(kind: 'direct' | 'approved', env: Record<string, string> = {}) {
+    const messages: string[] = [];
+    const waiting: (() => void)[] = [];
+    const ready = Promise.withResolvers<string>();
+    child = spawn(process.execPath, ['--input-type=module', '--eval', GATE_PROCESS], {
+      env: {
+        PATH: process.env['PATH'],
+        INKY_HOME: home,
+        PORT: String(api.port),
+        ...VARIABLES,
+        ...env,
+      },
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    });
+    const stderr: string[] = [];
+    child.stderr!.on('data', (data) => stderr.push(String(data)));
+    child.on('message', (message: { ready?: string; chat?: string }) => {
+      if (message.ready) return ready.resolve(message.ready);
+      messages.push(message.chat!);
+      said.push(message.chat!);
+      for (const look of waiting) look();
+    });
+    const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+      child!.once('exit', (code, signal) => {
+        said.push(...stderr);
+        resolve({ code, signal });
+      }),
+    );
+    /** The first message of the gate that holds `words`, once it is there. */
+    const told = (words: string) =>
+      new Promise<string>((resolve) => {
+        const look = () => {
+          const found = messages.find((text) => text.includes(words));
+          if (found) resolve(found);
+        };
+        waiting.push(look);
+        look();
+      });
+
+    const socket = await ready.promise;
+    api.next((response) => reply(response, 200, { kind: 'calendar#events', items: [] }));
+    let held: Promise<unknown>;
+    if (kind === 'direct') {
+      held = hold();
+      // No reply reaches the assistant: its connection is closed at once.
+      void ask('create_event', CREATE, socket).catch(() => {});
+    } else {
+      await ask('create_event', { ...CREATE, guests: ['Sam'] }, socket);
+      // After "yes" the calendar is read once more before the write.
+      api.next((response) => reply(response, 200, { kind: 'calendar#events', items: [] }));
+      held = hold();
+      child.send(`yes ${/"yes (\d{6})"/.exec(await told('Inky asks'))![1]}`);
+    }
+    await held;
+    return { messages, told, exited, stderr, socket };
+  }
+
+  const entries = () =>
+    readFileSync(layout(home).log, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+  const result = { decision: 'result', rule: 'failed', result: 'unknown_result' };
+
+  test.each([
+    ['SIGTERM', 'direct'],
+    ['SIGINT', 'direct'],
+    ['SIGTERM', 'approved'],
+    ['SIGINT', 'approved'],
+  ] as const)('%s ends a %s write as unknown, logged and told', async (signal, kind) => {
+    const gate = await writing(kind);
+    const before = api.requests.length;
+    child!.kill(signal);
+    expect(await gate.exited).toEqual({ code: 0, signal: null });
+    const used = kind === 'approved' ? ' Its approval is used up.' : '';
+    const reports = gate.messages.filter((text) => text.includes('unknown'));
+    expect(reports).toEqual([expect.stringMatching(/^Create an event, Monday 2026-03-09 14:00/)]);
+    expect(reports[0]).toContain(`: ${UNKNOWN}${used}`);
+    expect(entries().at(-1)).toMatchObject({ action: 'create_event', ...result });
+    expect(records()).toMatchObject([{ state: 'unknown' }]);
+    // A change without a code keeps its place in the limit; an approved one has none.
+    expect(counted()).toHaveLength(kind === 'direct' ? 1 : 0);
+    expect(api.requests).toHaveLength(before);
+    expect(gate.stderr.join('')).not.toContain('Inky ends before');
+    await quiet();
+  });
+
+  test.each([
+    ['SIGTERM', 'SIGINT'],
+    ['SIGINT', 'SIGTERM'],
+  ] as const)(
+    'with a chat that hangs, %s ends the process in time, and %s does no harm',
+    async (first, second) => {
+      const gate = await writing('approved', { CHAT_HANGS: '1' });
+      const began = performance.now();
+      child!.kill(first);
+      await gate.told(UNKNOWN);
+      // It is waiting for the chat now. Nothing new is taken, but "stop" still holds.
+      const refused = await new Promise<string>((resolve) => {
+        connect(gate.socket)
+          .on('connect', () => resolve('connected'))
+          .on('error', (error: NodeJS.ErrnoException) => resolve(error.code!));
+      });
+      expect(refused).toBe('ENOENT');
+      child!.send('yes 123456');
+      await gate.told('Inky is shutting down, so that message was not taken.');
+      child!.send('stop');
+      await gate.told('Stopped.');
+      child!.kill(second);
+      child!.kill(first);
+      expect(await gate.exited).toEqual({ code: 0, signal: null });
+      expect(performance.now() - began).toBeLessThan(5000);
+      expect(gate.stderr.join('')).toContain('Inky ends before all it had begun has finished.');
+      expect(entries()).toContainEqual(expect.objectContaining(result));
+      expect(entries()).toContainEqual(expect.objectContaining({ rule: 'shutting_down' }));
+      expect(json(layout(home).stop).stopped).toBe(true);
+      expect(records()).toMatchObject([{ state: 'unknown' }]);
+    },
+    15_000,
+  );
+});
+
+describe('an unknown result after "stop"', () => {
+  test.each(['direct', 'approved'])('is told once for a %s write', async (kind) => {
+    await start();
+    api.next((response) => reply(response, 200, { kind: 'calendar#events', items: [] }));
+    let held: Promise<ServerResponse>;
+    let writing: Promise<unknown>;
+    if (kind === 'direct') {
+      held = hold();
+      writing = ask('create_event', CREATE);
+    } else {
+      await ask('create_event', { ...CREATE, guests: ['Sam'] });
+      api.next((response) => reply(response, 200, { kind: 'calendar#events', items: [] }));
+      held = hold();
+      writing = chat.asUser(`yes ${code()}`);
+    }
+    const response = await held;
+    await say1('stop');
+    reply(response, 500);
+    await writing;
+    await running!.idle();
+    expect(chat.sent.filter((text) => text.includes('its result is unknown'))).toHaveLength(1);
+  });
+});
+
+/** Says something while a reply is still held, so without waiting for everything. */
+async function say1(text: string): Promise<void> {
+  await chat.asUser(text);
+  await new Promise((resolve) => setImmediate(resolve));
+}

@@ -17,6 +17,8 @@ import {
   GOOGLE_TOKEN_URL,
   GoogleCalendar,
   MAX_REPLY_BYTES,
+  MAX_REPLY_MARKS,
+  PAGE_SIZE,
   type GoogleOptions,
 } from '../src/calendar/google.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
@@ -846,5 +848,70 @@ describe('many large replies at once', () => {
     );
     done = true;
     expect(new Set(turns).size).toBe(count);
+  });
+});
+
+describe('how much a reply may hold', () => {
+  const listed = (body: string) => async () => {
+    const connection = await ready();
+    api.next((response) => void response.end(body));
+    return connection.listEvents(week);
+  };
+  const page = (items: unknown[], more = {}) =>
+    JSON.stringify({ kind: 'calendar#events', items, ...more });
+  const events = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `e${i}` }));
+
+  test('a page holds as many events as were asked for, and not one more', async () => {
+    expect(PAGE_SIZE).toBe(250);
+    expect((await listed(page(events(PAGE_SIZE)))()).events).toHaveLength(PAGE_SIZE);
+    expect(api.requests.at(-1)!.url).toContain(`maxResults=${PAGE_SIZE}`);
+    expect(await failure(listed(page(events(PAGE_SIZE + 1)))())).toBe('unreachable');
+  });
+
+  test.each<[string, string]>([
+    ['numbers', `[${'0,'.repeat(MAX_REPLY_MARKS)}0]`],
+    ['nested lists', '['.repeat(MAX_REPLY_MARKS) + ']'.repeat(MAX_REPLY_MARKS)],
+    ['objects', `[${'{},'.repeat(MAX_REPLY_MARKS / 2)}{}]`],
+    // A quote after an even number of backslashes ends its string.
+    ['values after a backslash', `["\\\\",${'0,'.repeat(MAX_REPLY_MARKS)}0]`],
+  ])('too many %s are refused, also in a field that is not used', async (_, value) => {
+    const body = `{"kind":"calendar#events","items":[],"x":${value}}`;
+    expect(await failure(listed(body)())).toBe('unreachable');
+  });
+
+  test('what a text says is not counted', async () => {
+    const description = '",[{\\'.repeat(MAX_REPLY_MARKS);
+    const found = await listed(page([{ id: 'e', description }]))();
+    expect(found.events[0]!.description).toBe(description);
+  });
+
+  test('a reply to a write with too many values confirms nothing', async () => {
+    const connection = await ready();
+    const x = Array<number>(MAX_REPLY_MARKS + 1).fill(0);
+    api.next(status(200, { ...right, x }));
+    expect(await failure(connection.insertEvent(newEvent, { sendUpdates: 'none' }))).toBe(
+      'unknown_result',
+    );
+  });
+});
+
+describe('a closed connection sends nothing', () => {
+  test('not a request whose token is already there', async () => {
+    const connection = await ready();
+    connection.close();
+    for (const [, call] of READS) expect(await failure(call(connection))).toBe('unreachable');
+    for (const [, call] of WRITES) expect(await failure(call(connection))).toBe('unreachable');
+    expect(allowed).toEqual([]);
+    expect(api.requests).toEqual([]);
+  });
+
+  test('not a refresh of the token', async () => {
+    const connection = connect();
+    connection.close();
+    for (const [, call] of [...READS, ...WRITES]) {
+      expect(await failure(call(connection))).toBe('unreachable');
+    }
+    expect(allowed).toEqual([]);
+    expect([...api.refreshes, ...api.requests]).toEqual([]);
   });
 });

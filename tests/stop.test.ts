@@ -1647,6 +1647,18 @@ describe('the stop state is synced', () => {
     syncedBeforeRenamed();
   });
 
+  test.each(['stop', 'start'] as const)(
+    'with its folder after a "%s" has taken the place of the old state',
+    (word) => {
+      if (word === 'start') state.stop();
+      steps.length = 0;
+      state[word]();
+      const at = steps.findIndex((step) => /^rename .*stop\.json\./.test(step));
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(steps[at + 1]).toBe(`sync ${folder}`);
+    },
+  );
+
   test('where a "stop" can only empty the file', () => {
     broken.add('rename');
     broken.add('unlink');

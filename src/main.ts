@@ -40,6 +40,8 @@ import { serveAssistant } from './server/mcp.ts';
 import type { ChatPort, Clock } from './types.ts';
 
 const TICK_MS = 1000;
+/** How long a close waits for what is under way. With what follows it, under 5 seconds. */
+const CLOSE_WAIT_MS = 4000;
 /** How often the console is told again about the same fault of the log, at most. */
 const LOG_FAULT_MS = 60_000;
 /** The longest path of a Unix socket on Linux. A longer one could be cut short without a word. */
@@ -260,6 +262,10 @@ export type RunningGate = {
   tick(): void;
   /** Resolves when everything that chat messages started has finished. */
   idle(): Promise<void>;
+  /**
+   * Takes and sends nothing more, lets what is under way end, be logged and be told, and releases
+   * the folder. It gives up waiting after `CLOSE_WAIT_MS`. Again, it is the same close.
+   */
   close(): Promise<void>;
 };
 
@@ -336,22 +342,34 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       else gate.retryStopSave();
     };
     const timer = setInterval(tick, TICK_MS);
+    const close = async () => {
+      clearInterval(timer);
+      route?.close();
+      const served = server.close();
+      // A write under way ends here, as unknown.
+      gate.close();
+      const ended = async () => {
+        await served;
+        await gate.idle();
+        await route?.idle();
+      };
+      if (!(await endsWithin(ended(), CLOSE_WAIT_MS))) {
+        say('Inky ends before all it had begun has finished. Check your calendar and the log.');
+      }
+      try {
+        release();
+      } catch (error) {
+        // A full or read-only disk. The lock names a process that is ending, so it blocks nothing.
+        const { code } = error as NodeJS.ErrnoException;
+        say(`The lock could not be released (${code}). The next start takes it over.`);
+      }
+    };
+    let closing: Promise<void> | undefined;
     return {
       socketPath: paths.socket,
       tick,
       idle: async () => route?.idle(),
-      close: async () => {
-        clearInterval(timer);
-        await server.close();
-        gate.close();
-        try {
-          release();
-        } catch (error) {
-          // A full or read-only disk. The lock names a process that is ending, so it blocks nothing.
-          const { code } = error as NodeJS.ErrnoException;
-          say(`The lock could not be released (${code}). The next start takes it over.`);
-        }
-      },
+      close: () => (closing ??= close()),
     };
   } catch (error) {
     try {
@@ -363,6 +381,33 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
   }
 }
 
+/** False if the time passed first. */
+async function endsWithin(work: Promise<void>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<false>((resolve) => (timer = setTimeout(resolve, ms, false)));
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Closes the gate and ends the process on SIGINT or SIGTERM. Further signals change nothing. */
+export function endOnSignals(running: RunningGate): void {
+  let ending = false;
+  const end = () => {
+    if (ending) return;
+    ending = true;
+    void running.close().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  };
+  // Not `once`: without a handler, a second signal would end the process at once.
+  process.on('SIGINT', end);
+  process.on('SIGTERM', end);
+}
+
 async function main(command: string | undefined): Promise<void> {
   // Whatever is created is for the owner only, the socket from its first moment.
   process.umask(0o077);
@@ -370,10 +415,7 @@ async function main(command: string | undefined): Promise<void> {
   if (command === 'init') {
     for (const line of init(home)) console.log(line);
   } else if (command === 'gate') {
-    const running = await startGate({ home });
-    const end = () => void running.close().then(() => process.exit(0));
-    process.once('SIGINT', end);
-    process.once('SIGTERM', end);
+    endOnSignals(await startGate({ home }));
   } else {
     throw new Error('use "init" or "gate"');
   }

@@ -849,4 +849,17 @@ describe('the file of the count is synced', () => {
       expect(before).toContain(renamed.replace('rename', 'sync'));
     }
   });
+
+  test('and then its folder, so that the new name lasts through a crash', async () => {
+    disk.steps = [];
+    await gate.handle(
+      'create_event',
+      { title: 'Planning', ...LATER, guests: [] },
+      { conversation: 'conversation-1' },
+    );
+    const at = disk.steps.findIndex((step) => /^rename .*limit\.json\./.test(step));
+    expect(at).toBeGreaterThanOrEqual(0);
+    // At once: the undo records, in the same folder, sync it too, later.
+    expect(disk.steps[at + 1]).toBe(`sync ${folder}`);
+  });
 });

@@ -41,6 +41,8 @@ const OLD_START =
   "it looks older than Inky's last restart. If you have just sent it, the clock of the computer Inky runs on may be wrong.";
 const BAD_SETTINGS = 'the settings file is invalid. Fix it, then send "start" again.';
 
+const CLOSING = 'Inky is shutting down, so that message was not taken.';
+
 export class ChatRoute {
   #gate: Gate;
   #port: ChatPort;
@@ -67,6 +69,8 @@ export class ChatRoute {
   /** By code: what each question is about, in gate words only. */
   #summaries = new Map<string, string>();
   #running = new Set<Promise<unknown>>();
+  /** Set for the end of the gate process. */
+  #closing = false;
 
   constructor(parts: {
     gate: Gate;
@@ -159,6 +163,14 @@ export class ChatRoute {
     this.#start(this.#turnOff('relay'));
   }
 
+  /**
+   * From now on only "stop" is taken from the chat: it starts nothing, and it must hold after a
+   * restart. What is already under way is still told.
+   */
+  close(): void {
+    this.#closing = true;
+  }
+
   /** Saves a "stop" that is still unsaved, and counts strangers. Call it now and then. */
   tick(): void {
     if (this.#gate.retryStopSave()) {
@@ -232,6 +244,10 @@ export class ChatRoute {
     if (message.text.replace(STOP_EDGES, '').toLowerCase() === 'stop') {
       this.#noteStop(message.sentAt);
       return this.#start(this.#turnOff('user'));
+    }
+    if (this.#closing) {
+      this.#note('chat_ignored', 'refuse', 'shutting_down');
+      return this.#start(this.say(CLOSING));
     }
     // Without valid settings "stop" is all that is taken.
     if (!loaded.ok) {

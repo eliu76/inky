@@ -117,7 +117,12 @@ export type StartOutcome =
   | { outcome: 'not_saved' | 'restart_needed' | 'unreadable'; staysStopped: boolean };
 
 /** `what` is in gate words only: it is shown to the user. */
-export type DirectWrite = { actionId: string; what: string };
+export type DirectWrite = {
+  actionId: string;
+  what: string;
+  /** The caller tells the user of an unknown result itself, so a "stop" must not tell it too. */
+  tellsUnknown?: boolean;
+};
 
 /** True at any later moment too, whether or not a "start" has followed. */
 const STOPPED_UNSENT = '"stop" ended this before it was sent. Nothing was changed.';
@@ -307,6 +312,8 @@ export class Gate implements GateApi {
   #limit?: ChangeLimit;
   /** By action: why a question was asked about a change the policy allows. In memory, too. */
   #limited = new Map<string, Limited>();
+  /** The requests of the assistant that are not yet answered. */
+  #handling = new Set<Promise<GateResponse>>();
 
   constructor(parts: {
     clock: Clock;
@@ -362,9 +369,17 @@ export class Gate implements GateApi {
     return this.#calendar !== undefined;
   }
 
-  /** For the end of the gate process: nothing of the calendar stays open. */
+  /**
+   * For the end of the gate process: nothing of the calendar stays open, and nothing more is sent
+   * to it. A write under way fails as unknown, which `idle` waits to see logged.
+   */
   close(): void {
     this.#calendar?.close?.();
+  }
+
+  /** Resolves when every request of the assistant has been answered, and so logged. */
+  async idle(): Promise<void> {
+    while (this.#handling.size > 0) await Promise.all(this.#handling);
   }
 
   connectChat(chat: ChatHooks): void {
@@ -376,6 +391,21 @@ export class Gate implements GateApi {
    * stored event, decision, log, action. It never throws.
    */
   async handle(name: string, args: unknown, ctx: { conversation: string }): Promise<GateResponse> {
+    const answering = this.#respond(name, args, ctx);
+    this.#handling.add(answering);
+    try {
+      return await answering;
+    } finally {
+      this.#handling.delete(answering);
+    }
+  }
+
+  /** `handle`, with what was noted for the conversation added to the response. */
+  async #respond(
+    name: string,
+    args: unknown,
+    ctx: { conversation: string },
+  ): Promise<GateResponse> {
     const actionId = randomUUID();
     const entry = { action: 'unknown', actionId, conversation: undefined as string | undefined };
     const response = await this.#handle(name, args, ctx, entry);
@@ -464,7 +494,8 @@ export class Gate implements GateApi {
           log: (more) => this.#tryWrite({ ...entry, ...more }),
           ask: (question, about) => this.#askInChat(question, about),
           tell: (text) => this.#chat?.tell(text),
-          send: (what, send) => this.sendDirect(operation, { actionId, what }, send),
+          send: (what, send) =>
+            this.sendDirect(operation, { actionId, what, tellsUnknown: true }, send),
           stopped: () => this.stopped,
           requests: () => this.#guard.requests,
           take: () => {
@@ -675,7 +706,10 @@ export class Gate implements GateApi {
     this.#direct.add(entry);
     try {
       const { response } = await this.#send(actionId, operation, send, '');
-      if (state.generation !== generation) this.#lateResult?.(what, response);
+      const unknown = response.status === 'failed' && response.reason === 'unknown_result';
+      if (state.generation !== generation && !(unknown && write.tellsUnknown)) {
+        this.#lateResult?.(what, response);
+      }
       return response;
     } finally {
       this.#direct.delete(entry);

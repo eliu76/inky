@@ -34,11 +34,21 @@ export const GOOGLE_BASE_URL = 'https://www.googleapis.com/calendar/v3/';
 export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
 const TIMEOUT_MS = 20_000;
-/** More than a page of 250 ordinary events takes. A longer reply is not read to its end. */
-export const MAX_REPLY_BYTES = 10 * 1024 * 1024;
+/**
+ * A full page takes about 2 MB with descriptions of 8,000 Latin letters, and about 6 MB where each
+ * takes three bytes. A longer reply is not read to its end.
+ */
+export const MAX_REPLY_BYTES = 8 * 1024 * 1024;
 /** Of an error reply, of which only the reason is wanted. */
 const MAX_ERROR_BYTES = 64 * 1024;
-const PAGE_SIZE = 250;
+/** Events of one page: asked for, and no reply may hold more. */
+export const PAGE_SIZE = 250;
+/**
+ * Commas and opening brackets of a reply, outside strings. It bounds what parsing and checking can
+ * cost, however a reply is shaped, so that neither delays "stop" for long. A full page takes about
+ * 40 for an event, and 6 more for each of its guests.
+ */
+export const MAX_REPLY_MARKS = 100_000;
 /** A token is renewed this long before it ends. */
 const TOKEN_MARGIN_MS = 60_000;
 
@@ -64,6 +74,21 @@ const time = z.object({
   timeZone: z.string().optional(),
 });
 
+/** A list that is given up at its first bad member: a report for each of many would take long. */
+const listOf = <T extends z.ZodType>(member: T) =>
+  z.array(z.unknown()).transform((all, context) => {
+    const found: z.infer<T>[] = [];
+    for (const one of all) {
+      const read = member.safeParse(one);
+      if (!read.success) {
+        context.addIssue({ code: 'custom' });
+        return z.NEVER;
+      }
+      found.push(read.data);
+    }
+    return found;
+  });
+
 const event = z.object({
   id: z.string().min(1),
   // Without one the gate changes nothing.
@@ -78,22 +103,20 @@ const event = z.object({
   start: time.default({}),
   end: time.default({}),
   organizer: z.object({ email: z.string().optional(), self: z.boolean().optional() }).optional(),
-  attendees: z
-    .array(
-      z.object({
-        // A guest without an address is still a guest.
-        email: z.string().default(''),
-        displayName: z.string().optional(),
-        self: z.boolean().optional(),
-        resource: z.boolean().optional(),
-        responseStatus: z.enum(['needsAction', 'declined', 'tentative', 'accepted']).optional(),
-        // People this guest brings, who are not listed.
-        additionalGuests: z.number().optional(),
-      }),
-    )
-    .optional(),
+  attendees: listOf(
+    z.object({
+      // A guest without an address is still a guest.
+      email: z.string().default(''),
+      displayName: z.string().optional(),
+      self: z.boolean().optional(),
+      resource: z.boolean().optional(),
+      responseStatus: z.enum(['needsAction', 'declined', 'tentative', 'accepted']).optional(),
+      // People this guest brings, who are not listed.
+      additionalGuests: z.number().optional(),
+    }),
+  ).optional(),
   attendeesOmitted: z.boolean().optional(),
-  recurrence: z.array(z.string()).optional(),
+  recurrence: listOf(z.string()).optional(),
   recurringEventId: z.string().optional(),
   visibility: z.string().optional(),
   endTimeUnspecified: z.boolean().optional(),
@@ -102,7 +125,8 @@ const event = z.object({
 const page = z.object({
   // So that some other reply is never taken for an empty calendar.
   kind: z.literal('calendar#events'),
-  items: z.array(event),
+  // Counted first: a page that holds more than was asked for is not looked at item by item.
+  items: z.array(z.unknown()).max(PAGE_SIZE).pipe(z.array(event)),
   nextPageToken: z.string().min(1).optional(),
 });
 
@@ -131,6 +155,29 @@ function checked(value: z.infer<typeof event>): CalEvent {
   // An end that says nothing must not make the event take no time.
   if (endTimeUnspecified && !(instantOf(found.end) > instantOf(found.start))) found.end = {};
   return found;
+}
+
+/** Looked at before parsing. Strings are stepped over, so that what a text says does not count. */
+function hasTooManyMarks(text: string): boolean {
+  let marks = 0;
+  for (let at = 0; at < text.length; at++) {
+    const code = text.charCodeAt(at);
+    if (code === 34) {
+      // To the quote that ends the string: one after an even number of backslashes.
+      for (;;) {
+        at = text.indexOf('"', at + 1);
+        // Never closed: parsing fails on it.
+        if (at < 0) return false;
+        let before = at - 1;
+        while (text.charCodeAt(before) === 92) before--;
+        if ((at - before) % 2 === 1) break;
+      }
+      // `,`, `[` and `{`.
+    } else if ((code === 44 || code === 91 || code === 123) && ++marks > MAX_REPLY_MARKS) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const instantOf = (value: { dateTime?: string }) =>
@@ -402,6 +449,7 @@ export class GoogleCalendar implements CalendarConnection {
   ): Promise<z.infer<T>> {
     await nextTurn();
     try {
+      if (hasTooManyMarks(text)) throw new Error('too many values');
       return schema.parse(JSON.parse(text));
     } catch {
       // Neither error is passed on: both can quote the reply.
