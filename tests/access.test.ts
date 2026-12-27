@@ -177,7 +177,11 @@ describe('first setup', () => {
   });
 });
 
-describe('first setup that fails', () => {
+/** For tests that start processes: how long one takes depends on what else the machine does. */
+const SLOW = { timeout: 180_000 };
+const READY_MS = 60_000;
+
+describe('first setup that fails', SLOW, () => {
   test('a file that someone else makes meanwhile is not replaced', async () => {
     const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
     vi.mocked(linkSync).mockImplementationOnce((from, to) => {
@@ -397,7 +401,7 @@ describe('the wiring of the gate process', () => {
   });
 });
 
-describe('one gate per home', () => {
+describe('one gate per home', SLOW, () => {
   test('a second one refuses to start, and the first goes on', async () => {
     init(home, clock);
     const running = await start();
@@ -466,11 +470,33 @@ describe('one gate per home', () => {
     child.stderr!.on('data', (chunk) => (output += chunk));
     return { child, output: () => output };
   }
-  const started = (output: () => string) =>
-    vi.waitFor(() => expect(output()).toContain('The gate is running'), {
-      timeout: 4000,
-      interval: 20,
+  /**
+   * Waits until the gate says that it runs, and then answers a request. An answer also shows that
+   * the process has gone on to what follows the start, where it takes over the signals that end it.
+   */
+  async function started({ child, output }: { child: ChildProcess; output: () => string }) {
+    await new Promise<void>((resolve, reject) => {
+      const look = () => output().includes('The gate is running') && settle(resolve);
+      const gone = () => settle(() => reject(new Error(`the gate ended: ${output()}`)));
+      const late = setTimeout(
+        () => settle(() => reject(new Error(`the gate did not start: ${output()}`))),
+        READY_MS,
+      );
+      const settle = (then: () => void) => {
+        clearTimeout(late);
+        child.stdout!.off('data', look);
+        child.stderr!.off('data', look);
+        child.off('close', gone);
+        then();
+      };
+      // After the listeners that collect the output, which are there already.
+      child.stdout!.on('data', look);
+      child.stderr!.on('data', look);
+      child.on('close', gone);
+      look();
     });
+    await ask(layout(home).socket, 'get_policy');
+  }
   const ended = (child: ChildProcess) => new Promise((resolve) => child.once('exit', resolve));
 
   const real = (script: string): { child: ChildProcess; output: () => string } => {
@@ -485,14 +511,14 @@ describe('one gate per home', () => {
   test('the real process keeps what it makes from others, whatever it was started with', async () => {
     init(home, clock);
     const gate = real('umask 000; exec "$0" "$1" gate');
-    await started(gate.output);
+    await started(gate);
     expect(readFileSync(`/proc/${gate.child.pid}/status`, 'utf8')).toMatch(/^Umask:\t0077$/m);
   });
 
   test('the real process ends cleanly when its lock cannot be released', async () => {
     init(home, clock);
     const gate = real('exec "$0" "$1" gate');
-    await started(gate.output);
+    await started(gate);
     const state = layout(home).folders.state;
     renameSync(state, `${state}-away`);
     const exit = ended(gate.child);
@@ -501,14 +527,14 @@ describe('one gate per home', () => {
     expect(gate.output()).toContain('could not be released');
     expect(gate.output()).not.toMatch(/^\s+at /m);
     renameSync(`${state}-away`, state);
-    await started(real('exec "$0" "$1" gate').output);
+    await started(real('exec "$0" "$1" gate'));
   });
 
   test('the real process: init, gate, relay, a second gate, a crash, a restart', async () => {
     const setup = run('init');
     expect(await ended(setup.child)).toBe(0);
     const first = run('gate');
-    await started(first.output);
+    await started(first);
     expect(mode(layout(home).socket)).toBe('600');
 
     const client = new Client({ name: 'assistant', version: '1' });
@@ -532,11 +558,11 @@ describe('one gate per home', () => {
     await crashed;
     expect(existsSync(layout(home).socket)).toBe(true);
     const third = run('gate');
-    await started(third.output);
+    await started(third);
     expect(await ask(layout(home).socket, 'get_policy')).toMatchObject({ status: 'ok' });
     const clean = ended(third.child);
     third.child.kill('SIGTERM');
     expect(await clean).toBe(0);
     expect(existsSync(layout(home).socket)).toBe(false);
-  }, 20_000);
+  });
 });

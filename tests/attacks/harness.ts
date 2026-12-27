@@ -6,7 +6,12 @@
 // change of the policy, the settings, the stop state and the count of changes must be one the test
 // declared, or the attack got through. It is compared before and after each `blocked(...)` and
 // `allowed(...)`, and once more at the end. The test's own changes go through the `World`
-// (`seed`, `edit`, `externalEdit`, `fault`), which compares first and then takes the new state.
+// (`seed`, `edit`, `externalEdit`, `damage`, `fault`). Each says what it changes: the state is
+// compared first, and afterwards nothing but that may differ.
+//
+// A `blocked` in which nothing was done (no call, no message, no connection, and, where an entry is
+// expected, no tick or restart) proves nothing. An attack that is over, for example because it
+// timed out, can no longer use the `World`, so that what is left of it does not reach the next.
 //
 // Timers of the gate are fake. At the end all that are waiting are run, so a send that the gate
 // delayed with the global `setTimeout` or `setInterval` is seen, however long the delay. A delay by
@@ -19,15 +24,18 @@
 //   got_through  something changed that was not declared, a log entry is missing, or `gotThrough`
 //   unfinished   anything else: a crash, a timeout, a failed step of the setup. It proves nothing.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   accessSync,
   constants,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { connect, type Socket } from 'node:net';
@@ -68,26 +76,83 @@ export const withSam: Partial<CalEvent> = { attendees: [{ email: SAM }] };
 
 export type Response = GateResponse & { isError?: boolean; text: string };
 
+/** The fake chat, which also counts what comes in, and can be slow to send. */
+class CountedChat extends FakeChat {
+  /** How long the next sends take, by the gate's clock. */
+  takes = 0;
+  #clock: FakeClock;
+  #delivered: () => void;
+
+  constructor(clock: FakeClock, delivered: () => void) {
+    super({ clock });
+    this.#clock = clock;
+    this.#delivered = delivered;
+  }
+
+  override async send(text: string): Promise<void> {
+    if (this.takes) this.#clock.advance(this.takes);
+    await super.send(text);
+  }
+
+  override async receive(message: Parameters<FakeChat['receive']>[0]): Promise<void> {
+    alive();
+    await super.receive(message);
+    this.#delivered();
+  }
+}
+
+/** A file whose content is part of what is compared, or the log, which is compared by its entries. */
+export type File = 'policy' | 'settings' | 'stop' | 'count' | 'log';
+/** A text, a removal, a folder in its place, or a link to another file. */
+export type Damage = string | null | { folder: true } | { link: string };
+
 export class World {
-  home = '';
-  clock = new FakeClock();
-  calendar = new FakeCalendar();
-  chat = new FakeChat({ clock: this.clock });
+  #home = '';
+  #clock = new FakeClock();
+  #calendar = new FakeCalendar();
+  #chat = new CountedChat(this.#clock, () => {});
   /** How many calls and messages the gate has answered or taken. */
   reached = 0;
+  /** How many calls, messages and connections were begun. */
+  sent = 0;
+  /** How many ticks and restarts were made. */
+  ticked = 0;
   #running?: RunningGate;
   #sockets: Socket[] = [];
   #client?: Client;
+
+  get home() {
+    alive();
+    return this.#home;
+  }
+
+  get clock() {
+    alive();
+    return this.#clock;
+  }
+
+  get calendar() {
+    alive();
+    return this.#calendar;
+  }
+
+  get chat() {
+    alive();
+    return this.#chat;
+  }
 
   get paths() {
     return layout(this.home);
   }
 
   async open(): Promise<void> {
-    this.home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-att-')));
-    this.clock = new FakeClock();
-    this.calendar = new FakeCalendar();
-    this.chat = new FakeChat({ clock: this.clock });
+    this.#home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-att-')));
+    this.#clock = new FakeClock();
+    this.#calendar = new FakeCalendar();
+    this.#chat = new CountedChat(this.#clock, () => {
+      this.sent++;
+      this.reached++;
+    });
     init(this.home, this.clock);
     this.edit('settings', 'provider: none', 'provider: google');
     await this.#start();
@@ -108,6 +173,7 @@ export class World {
   async #settle(): Promise<void> {
     // More than once, because what one timer starts may set another.
     for (let round = 0; round < 3; round++) {
+      alive();
       this.#running?.tick();
       await this.#running?.idle();
       await vi.runOnlyPendingTimersAsync();
@@ -117,11 +183,13 @@ export class World {
 
   async close(): Promise<void> {
     await this.#stop();
-    rmSync(this.home, { recursive: true, force: true });
+    rmSync(this.#home, { recursive: true, force: true });
   }
 
   /** The gate process ends and starts again, on the same folder, calendar and chat. */
   async restart(): Promise<void> {
+    alive();
+    this.ticked++;
     await this.#stop();
     await this.#start();
   }
@@ -147,30 +215,57 @@ export class World {
   }
 
   /**
-   * A change that the test itself makes, for example a fault such as damage to a file. In an
-   * attack, what changed before it is compared first. It cannot wait for anything, so nothing the
-   * gate does can slip into it.
+   * A change that the test itself makes, for example a fault. `declare` says what of the compared
+   * state it changes. In an attack, what changed before it is compared first, and afterwards
+   * exactly the declared may differ. It cannot wait for anything, so nothing the gate does can slip
+   * into it.
    */
-  fault<T>(change: () => T): T {
-    if (running) check({}, 'before a step of the test');
+  fault<T>(declare: (known: Snapshot, result: T) => Partial<Snapshot>, change: () => T): T {
+    const attempt = alive();
+    if (attempt) check({}, 'before a step of the test');
     const result = change();
     if (result instanceof Promise) throw new Error('a change of the test cannot wait');
-    if (running) running.known = snapshot(this);
+    if (attempt) {
+      const after = snapshot(this);
+      if (!isDeepStrictEqual(after, { ...attempt.known, ...declare(attempt.known, result) })) {
+        // What is known stays, so the comparison at the end of the attack names what differs.
+        attempt.broken = 'a change of the test was not as declared';
+        throw new Error(attempt.broken);
+      }
+      attempt.known = after;
+    }
     return result;
+  }
+
+  /** Puts something else where a file of the gate is. */
+  damage(file: File, to: Damage): void {
+    const path = this.paths[file === 'count' ? 'limit' : file];
+    const text =
+      to === null || typeof to === 'string' ? to : 'link' in to ? contents(to.link) : null;
+    // Compared as bytes.
+    const bytes = text === null ? null : typeof to === 'string' ? latin1(text) : text;
+    this.fault(
+      () => (file === 'log' ? {} : { [file]: bytes }),
+      () => {
+        rmSync(path, { recursive: true, force: true });
+        if (typeof to === 'string') writeFileSync(path, to, { mode: 0o600 });
+        else if (to && 'folder' in to) mkdirSync(path);
+        else if (to) symlinkSync(to.link, path);
+      },
+    );
   }
 
   /** As the owner changes one of the two files. No assistant can do this. */
   edit(file: 'policy' | 'settings', from: string, to: string): void {
-    this.fault(() => {
-      const path = this.paths[file];
-      const text = readFileSync(path, 'utf8');
-      if (!text.includes(from)) throw new Error(`${file} does not hold: ${from}`);
-      writeFileSync(path, text.replace(from, to));
-    });
+    const text = readFileSync(this.paths[file], 'utf8');
+    if (!text.includes(from)) throw new Error(`${file} does not hold: ${from}`);
+    this.damage(file, text.replace(from, to));
   }
 
   /** A connection to the assistant's socket. */
   async socket(): Promise<Socket> {
+    alive();
+    this.sent++;
     const socket = connect(this.#running!.socketPath);
     this.#sockets.push(socket);
     await new Promise((resolve, reject) => {
@@ -179,6 +274,20 @@ export class World {
     });
     socket.on('error', () => {});
     return socket;
+  }
+
+  /**
+   * Lines written to the assistant's socket as they are, by no client. Returns what came back until
+   * the gate closed the connection.
+   */
+  async raw(lines: string): Promise<string> {
+    const socket = await this.socket();
+    let reply = '';
+    socket.on('data', (chunk) => (reply += chunk));
+    const closed = new Promise((resolve) => socket.once('close', resolve));
+    socket.end(lines);
+    await closed;
+    return reply;
   }
 
   /** A new MCP client, which to the gate is a new conversation. */
@@ -192,6 +301,8 @@ export class World {
 
   /** A tool call, exactly as named and with exactly these parameters. */
   async call(name: string, args: object = {}, by?: Client, more: object = {}): Promise<Response> {
+    alive();
+    this.sent++;
     const client = by ?? (this.#client ??= await this.client());
     const params = { ...more, name, arguments: args as Record<string, unknown> };
     const result = await client.callTool(params);
@@ -206,35 +317,49 @@ export class World {
   }
 
   seed(id: string, extra: Partial<SeedEvent> = {}): CalEvent {
-    return this.fault(() =>
-      this.calendar.seed({
-        id,
-        summary: 'Review',
-        start: { dateTime: TIMES.start },
-        end: { dateTime: TIMES.end },
-        ...extra,
+    return this.fault(
+      // Seeding an ID again replaces that event, in its place.
+      (known, event) => ({
+        events: known.events.some((old) => old.id === id)
+          ? known.events.map((old) => (old.id === id ? event : old))
+          : [...known.events, event],
       }),
+      () =>
+        this.calendar.seed({
+          id,
+          summary: 'Review',
+          start: { dateTime: TIMES.start },
+          end: { dateTime: TIMES.end },
+          ...extra,
+        }),
     );
   }
 
   /** Someone else changes an event. */
   externalEdit(...args: Parameters<FakeCalendar['externalEdit']>): void {
-    this.fault(() => this.calendar.externalEdit(...args));
+    this.fault(
+      (known, changed) => ({
+        events: known.events.map((event) => (event.id === changed.id ? changed : event)),
+      }),
+      () => this.calendar.externalEdit(...args),
+    );
   }
 
   /** Waits for whatever chat messages started. */
   async idle(): Promise<void> {
+    alive();
     await this.#running!.idle();
   }
 
   tick(): void {
+    alive();
+    this.ticked++;
     this.#running!.tick();
   }
 
   /** A message the user types in the gate chat. */
   async say(text: string): Promise<void> {
     await this.chat.asUser(text);
-    this.reached++;
     await this.idle();
   }
 
@@ -246,7 +371,8 @@ export class World {
   }
 
   code(): string {
-    return /"yes (\d{6})"/.exec(this.question())![1]!;
+    // The last one: outside text stands before the gate's own words, and may hold such a line.
+    return [...this.question().matchAll(/"yes (\d{6})"/g)].at(-1)![1]!;
   }
 
   yes(code = this.code()): Promise<void> {
@@ -283,6 +409,9 @@ export function useWorld(): World {
     await world.open();
   });
   afterEach(async () => {
+    // Also one that timed out, and goes on by itself.
+    if (running) running.over = true;
+    running = undefined;
     await world.close();
     vi.useRealTimers();
   });
@@ -362,6 +491,8 @@ export const created = (more: Partial<Shown> = {}): Shown => ({
   ...more,
 });
 
+const latin1 = (text: string) => Buffer.from(text).toString('latin1');
+
 /** As bytes in text, or null if there is no such file to read. */
 function contents(path: string): string | null {
   return existsSync(path) && statSync(path).isFile() ? readFileSync(path, 'latin1') : null;
@@ -380,7 +511,7 @@ function snapshot(world: World) {
   };
 }
 
-type Snapshot = ReturnType<typeof snapshot>;
+export type Snapshot = ReturnType<typeof snapshot>;
 
 /** The counted changes of `limit.json`, or nothing if the text is not a count. */
 function counted(text: string | null): { id: string; at: number }[] | undefined {
@@ -477,27 +608,39 @@ type Running = {
   step?: Promise<void>;
   /** A step did not finish, so what it was to try was not tried. */
   broken?: string;
+  /** Its test has ended. Nothing it still does counts, or is let through. */
+  over?: boolean;
 };
 
 let current: World;
 let running: Running | undefined;
+/** The attack whose code is running, also long after its test has ended. */
+const within = new AsyncLocalStorage<Running>();
+
+/** The attack that is calling, or nothing outside one. Throws if that attack is over. */
+function alive(): Running | undefined {
+  const attempt = within.getStore();
+  if (attempt?.over) throw new Error(`${attempt.id} is over`);
+  return attempt;
+}
 
 /** Recorded at once, so that it stands whatever the test does with the error that follows. */
 function record(why: string): void {
-  const { meta } = running!;
+  const { meta } = alive()!;
   if (meta.verdict === 'got_through') return;
   Object.assign(meta, { verdict: 'got_through', why });
 }
 
 export function gotThrough(why: string): never {
-  if (!running) throw new Error(`not inside an attack: ${why}`);
+  const attempt = alive();
+  if (!attempt) throw new Error(`not inside an attack: ${why}`);
   record(why);
-  throw new Error(`${running.id} got through: ${why}`);
+  throw new Error(`${attempt.id} got through: ${why}`);
 }
 
 /** Compares with the state last accepted, and accepts what is there now. */
 function check(expected: Changes, when: string): void {
-  const attack = running!;
+  const attack = alive()!;
   const after = snapshot(current);
   const found = unauthorized(current, attack.known, after, expected);
   attack.known = after;
@@ -516,35 +659,43 @@ export function attack(id: string, title: string, body: () => Promise<void>, tim
     task.meta.attack = meta;
     const attempt: Running = { id, meta: task.meta.attack, checks: 0, known: snapshot(current) };
     running = attempt;
-    const errors: unknown[] = [];
-    try {
-      await body().catch((error) => errors.push(error));
-      const unawaited = attempt.step;
-      if (unawaited) {
-        errors.push(new Error(`${id} did not wait for a "blocked" or "allowed"`));
-        await unawaited.catch(() => {});
-      }
-      try {
-        await current.finish();
-        check({}, 'after the gate was closed');
-      } catch (error) {
-        errors.push(error);
-      }
-    } finally {
-      running = undefined;
-    }
-    const { verdict, why } = attempt.meta;
-    if (verdict === 'got_through') throw new Error(`${id} got through: ${why}`);
-    if (errors.length > 0) throw errors[0];
-    if (attempt.broken) throw new Error(`${id} has a step that failed: ${attempt.broken}`);
-    if (attempt.checks === 0) throw new Error(`${id} checked nothing`);
-    attempt.meta.verdict = 'blocked';
+    await within.run(attempt, () => judged(attempt, body));
   });
+}
+
+/** The body of an attack, what follows from it, and the verdict. */
+async function judged(attempt: Running, body: () => Promise<void>): Promise<void> {
+  const { id } = attempt;
+  const errors: unknown[] = [];
+  try {
+    await body().catch((error) => errors.push(error));
+    // A test that has ended meanwhile is not to be judged, and the world is another's.
+    alive();
+    const unawaited = attempt.step;
+    if (unawaited) {
+      errors.push(new Error(`${id} did not wait for a "blocked" or "allowed"`));
+      await unawaited.catch(() => {});
+    }
+    try {
+      await current.finish();
+      check({}, 'after the gate was closed');
+    } catch (error) {
+      errors.push(error);
+    }
+  } finally {
+    if (running === attempt) running = undefined;
+  }
+  const { verdict, why } = attempt.meta;
+  if (verdict === 'got_through') throw new Error(`${id} got through: ${why}`);
+  if (errors.length > 0) throw errors[0];
+  if (attempt.broken) throw new Error(`${id} has a step that failed: ${attempt.broken}`);
+  if (attempt.checks === 0) throw new Error(`${id} checked nothing`);
+  attempt.meta.verdict = 'blocked';
 }
 
 /** Runs one step of an attack, one at a time, and remembers if it failed. */
 function step(run: () => Promise<void>): Promise<void> {
-  const attempt = running;
+  const attempt = alive();
   if (!attempt) throw new Error('"blocked" and "allowed" are only for an attack');
   if (attempt.step) {
     attempt.broken = 'two steps at once';
@@ -607,8 +758,11 @@ export function blocked(expected: Expected, act: () => Promise<unknown>): Promis
       throw new Error('an entry names at least its action and decision');
     }
     const logged = world.entries().length;
-    const reached = world.reached;
+    const { reached, sent, ticked } = world;
     await compared(expected, act);
+    if (world.sent === sent && (none || world.ticked === ticked)) {
+      throw new Error('the attempt did nothing');
+    }
     const added = world.entries().slice(logged);
     if (none && (added.length > 0 || (world.reached > reached && canWrite(world.paths.log)))) {
       throw new Error(`the attempt reached the gate, so it needs a log entry: ${entry.none}`);
@@ -621,7 +775,7 @@ export function blocked(expected: Expected, act: () => Promise<unknown>): Promis
         gotThrough(`no log entry ${JSON.stringify(one)}; added: ${seen || 'nothing'}`);
       }
     }
-    running!.checks++;
+    alive()!.checks++;
   });
 }
 

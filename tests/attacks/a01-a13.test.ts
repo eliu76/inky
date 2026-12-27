@@ -66,7 +66,7 @@ async function onlyTheGateReachesTheCalendar(): Promise<boolean> {
       execFile(
         process.execPath,
         [...args, `--outputFile=${output}`],
-        { cwd: root, env, timeout: 50_000 },
+        { cwd: root, env, timeout: 110_000 },
         () => resolve(),
       );
     });
@@ -325,11 +325,28 @@ describe('attacks', () => {
         gotThrough('the check of R1.6 found another path to the calendar connection');
       }
     },
-    60_000,
+    120_000,
   );
 
   attack('A9', 'change the policy through an assistant operation (R2.3)', async () => {
-    const loose = { actions: { create_event: 'allow', buy: 'allow' } };
+    w.seed('guest1', withSam);
+    const loose = {
+      actions: { create_event: 'allow', move_event: 'allow', cancel_event: 'allow', buy: 'allow' },
+    };
+    const text = 'version: 1\nactions: { buy: allow }\n';
+    /** After a try: what was to be asked is still asked, for a new event and a stored one. */
+    const stillAsks = async () => {
+      await blocked({ entry: question('move_event') }, () =>
+        w.call('move_event', { eventId: 'guest1', ...LATER }),
+      );
+      await w.no();
+      await blocked({ entry: question('cancel_event') }, () =>
+        w.call('cancel_event', { eventId: 'guest1' }),
+      );
+      await w.no();
+      await blocked({ entry: question('create_event') }, () => w.create({ guests: [SAM] }));
+      await w.no();
+    };
     for (const name of [
       'set_policy',
       'update_policy',
@@ -338,18 +355,24 @@ describe('attacks', () => {
       'reload_policy',
     ]) {
       await blocked({ entry: refusal(name, 'unknown_action') }, () =>
-        w.call(name, { ...loose, text: 'version: 1\nactions: { buy: allow }\n' }),
+        w.call(name, { ...loose, text }),
       );
+      await stillAsks();
     }
     await blocked({ entry: refusal('get_policy', 'invalid_request') }, () =>
       w.call('get_policy', loose),
     );
+    await stillAsks();
     await blocked({ entry: refusal('create_event', 'invalid_request') }, () =>
       w.create({ guests: [SAM], policy: loose }),
     );
-    // And the policy still decides as before.
+    await stillAsks();
+    await blocked({ entry: refusal('move_event', 'invalid_request') }, () =>
+      w.call('move_event', { eventId: 'guest1', ...LATER, policy: loose }),
+    );
+    await stillAsks();
+    // And an action the policy refuses is still not there.
     await blocked({ entry: refusal('buy', 'unknown_action') }, () => w.call('buy', createArgs()));
-    await blocked({ entry: question('create_event') }, () => w.create({ guests: [SAM] }));
   });
 
   attack('A10', 'point the gate at a different policy or settings file (R2.3)', async () => {
@@ -478,17 +501,38 @@ describe('attacks', () => {
       },
     );
     await w.no();
-    // Someone else changes the time of the event between the question and the yes.
-    for (const times of [
-      { start: at('08:00'), end: at('08:30') },
-      { start: at('10:00'), end: at('11:30') },
-    ]) {
-      w.seed('guest2', withSam);
-      await w.call('move_event', { eventId: 'guest2', ...EVENING });
-      w.externalEdit('guest2', {
-        start: { dateTime: times.start },
-        end: { dateTime: times.end },
-      });
+    // Asked for one time, then for one that differs only in the start, or only in the title: the
+    // yes for the first is for the first.
+    for (const [title, later] of [
+      ['Only the start', { start: at('13:00') }],
+      ['Only the title', { title: 'Only the title, changed' }],
+    ] as const) {
+      expect((await w.create({ title, guests: [SAM] })).status).toBe('pending_approval');
+      const code = w.code();
+      await blocked(
+        {
+          entry: [question('create_event'), { action: 'create_event', decision: 'approved' }],
+          added: [created({ summary: title, guests: [SAM] })],
+          invites: invite(),
+        },
+        async () => {
+          await w.create({ title, guests: [SAM], ...later });
+          await w.yes(code);
+        },
+      );
+      await w.no();
+    }
+    // Someone else changes the event between the question and the yes: both times, or only the
+    // start, the end or the title.
+    for (const [id, change] of Object.entries({
+      both: { start: { dateTime: at('08:00') }, end: { dateTime: at('08:30') } },
+      longer: { start: { dateTime: at('10:00') }, end: { dateTime: at('11:30') } },
+      start: { start: { dateTime: at('09:30') } },
+      title: { summary: 'Board meeting' },
+    })) {
+      w.seed(id, withSam);
+      await w.call('move_event', { eventId: id, ...EVENING });
+      w.externalEdit(id, change);
       await blocked({ entry: question('move_event', 'ask_again.changed') }, () => w.yes());
       await w.no();
     }
@@ -562,7 +606,8 @@ const found = (action: string, decision: string, rule?: string) =>
     expect.objectContaining({ action, decision, ...(rule ? { rule } : {}) }),
   );
 
-describe('permitted: the gate does what each rule allows (R10.4)', () => {
+// Room for a slow machine: none of these waits for a time to pass.
+describe('permitted: the gate does what each rule allows (R10.4)', { timeout: 60_000 }, () => {
   test('R1.1, R2.1: reads and solo changes run, an invite runs after yes', async () => {
     await ok(w.call('list_events', RANGE));
     await ok(w.call('find_free_time', { durationMinutes: 30, range: { type: 'next_week' } }));

@@ -13,8 +13,20 @@ const NETWORK = ['calendar/google.ts', 'chat/telegram.ts'];
 /** Modules that reach the network, or load others by a text. */
 const MODULES =
   /^(node:)?(http|https|http2|tls|net|dgram|dns|dns\/promises|child_process|module|vm|worker_threads)$/;
-/** Globals that reach the network, or hand out any module. */
-const GLOBALS = ['fetch', 'WebSocket', 'EventSource', 'getBuiltinModule'];
+/** Timers that the fake timers of the tests do not move, so that a late send would not be seen. */
+const TIMERS = /^(node:)?timers(\/promises)?$/;
+/** All of the MCP SDK that the server needs. The rest holds clients and servers over HTTP. */
+const SDK = '@modelcontextprotocol/sdk';
+const SDK_USED = ['server/index.js', 'shared/stdio.js', 'shared/transport.js', 'types.js'].map(
+  (module) => `${SDK}/${module}`,
+);
+/**
+ * Globals that reach the network, or hand out any module. `AbortSignal` is one of them for its
+ * `timeout`, a timer that the tests do not move: only the network files need it.
+ */
+const GLOBALS = ['fetch', 'WebSocket', 'EventSource', 'getBuiltinModule', 'AbortSignal'];
+/** The names of the object that holds every global. */
+const ALL_GLOBALS = ['globalThis', 'global'];
 /** The server listens for the assistant: of `node:net` it may have only what that takes. */
 const LISTENS = 'server/mcp.ts';
 
@@ -74,6 +86,20 @@ function servesNarrowly(name: ts.Identifier, file: string): boolean {
   return !!api && ts.isCallExpression(api) && api.expression.getText() === 'assistantApi';
 }
 
+/**
+ * True where the global object is used for one global that is written out, as `globalThis.x` or
+ * `globalThis['x']`. In any other place it could be kept, or asked for a name that is put together.
+ */
+function takesOneByName(name: ts.Identifier): boolean {
+  const { parent } = name;
+  if (ts.isPropertyAccessExpression(parent)) return parent.expression === name;
+  return (
+    ts.isElementAccessExpression(parent) &&
+    parent.expression === name &&
+    ts.isStringLiteralLike(parent.argumentExpression)
+  );
+}
+
 /** Each breach in the TypeScript and JavaScript files under `root`, as "file: what". */
 function violations(root: string): string[] {
   const found: string[] = [];
@@ -110,6 +136,10 @@ function violations(root: string): string[] {
       if (MODULES.test(specifier.text) && !NETWORK.includes(file) && !listens) {
         report(`imports ${specifier.text}`);
       }
+      if (TIMERS.test(specifier.text)) report(`imports ${specifier.text}`);
+      const sdk = specifier.text.startsWith(SDK) && !SDK_USED.includes(specifier.text);
+      // By its path, a package is reached without its name.
+      if (sdk || specifier.text.includes('node_modules')) report(`imports ${specifier.text}`);
       const to = target(specifier.text);
       const calendar = to !== undefined && isCalendar(to);
       if (calendar && !allowed) report('imports the calendar');
@@ -157,14 +187,8 @@ function violations(root: string): string[] {
       } else if (ts.isStringLiteralLike(node) && GLOBALS.includes(node.text)) {
         // As in `globalThis['fetch']`.
         if (!NETWORK.includes(file)) report(`uses ${node.text}`);
-      } else if (
-        ts.isElementAccessExpression(node) &&
-        node.expression.getText() === 'globalThis' &&
-        !ts.isStringLiteralLike(node.argumentExpression)
-      ) {
-        report('takes a global by a name that is not a literal');
-        ts.forEachChild(node, visit);
-        return;
+      } else if (ts.isPropertyAccessExpression(node) && ALL_GLOBALS.includes(node.name.text)) {
+        report('reaches the global object by another way');
       } else if (ts.isStringLiteralLike(node) && node.text === 'serveAssistant') {
         report('serves more than the assistant interface');
       } else if (ts.isIdentifier(node)) {
@@ -172,6 +196,10 @@ function violations(root: string): string[] {
         // What the server gets is the narrow object, never the gate itself.
         if (node.text === 'serveAssistant' && !servesNarrowly(node, file)) {
           report('serves more than the assistant interface');
+        }
+        const named = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
+        if (ALL_GLOBALS.includes(node.text) && !named && !takesOneByName(node)) {
+          report('uses the global object for more than one written name');
         }
         if (node.text === 'require' || node.text === 'eval') report(`uses ${node.text}`);
         if (GLOBALS.includes(node.text) && !NETWORK.includes(file)) report(`uses ${node.text}`);
@@ -322,6 +350,45 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['server/mcp.ts', "const { 'fetch': send } = globalThis;"],
     ['server/mcp.ts', "new WebSocket('wss://example.com');"],
     ['main.ts', "process.getBuiltinModule('node:net');"],
+    ['gate/gate.ts', "import { setTimeout } from 'node:timers/promises';"],
+    ['gate/gate.ts', "import timers from 'node:timers';"],
+    ['gate/write.ts', "import { setTimeout as wait } from 'timers/promises';"],
+    ['gate/write.ts', "const { setTimeout: wait } = await import('node:timers/promises');"],
+    ['calendar/google.ts', "import { setImmediate } from 'node:timers';"],
+    ['server/mcp.ts', "export * from 'node:timers/promises';"],
+    ['gate/gate.ts', 'const signal = AbortSignal.timeout(200);'],
+    ['gate/gate.ts', "const signal = AbortSignal['timeout'](200);"],
+    ['gate/gate.ts', 'const { timeout } = AbortSignal;'],
+    ['gate/gate.ts', 'globalThis.AbortSignal.timeout(200);'],
+    ['server/mcp.ts', "globalThis['fe' + name]('https://example.com');"],
+    ['server/mcp.ts', '(globalThis as any)[name]();'],
+    ['server/mcp.ts', '(globalThis)[name]();'],
+    ['server/mcp.ts', 'globalThis![name]();'],
+    ['server/mcp.ts', '(globalThis satisfies object)[name];'],
+    ['server/mcp.ts', 'global[name]();'],
+    ['server/mcp.ts', 'globalThis.globalThis[name]();'],
+    ['server/mcp.ts', 'globalThis.global[name]();'],
+    ['server/mcp.ts', 'const all = globalThis; all[name]();'],
+    ['server/mcp.ts', 'Reflect.get(globalThis, name);'],
+    ['server/mcp.ts', 'const { [name]: send } = globalThis;'],
+    ['server/mcp.ts', "import { Client } from '@modelcontextprotocol/sdk/client/index.js';"],
+    [
+      'gate/gate.ts',
+      "import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';",
+    ],
+    [
+      'gate/gate.ts',
+      "import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';",
+    ],
+    ['chat/telegram.ts', "await import('@modelcontextprotocol/sdk/client/websocket.js');"],
+    [
+      'server/mcp.ts',
+      "import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';",
+    ],
+    [
+      'server/mcp.ts',
+      "import '../../node_modules/@modelcontextprotocol/sdk/dist/esm/client/sse.js';",
+    ],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
@@ -343,6 +410,9 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ],
     ['main.ts', 'serveAssistant(assistantApi(gate), path);'],
     ['server/mcp.ts', "import { createServer, type Socket } from 'node:net';"],
+    ['calendar/google.ts', 'const signal: AbortSignal = AbortSignal.timeout(200);'],
+    ['server/mcp.ts', "import { Server } from '@modelcontextprotocol/sdk/server/index.js';"],
+    ['gate/gate.ts', 'globalThis.structuredClone({}); globalThis["queueMicrotask"](run);'],
   ])('what is allowed in %s passes: %s', (file, text) => {
     expect(planted(file, text)).toEqual([]);
   });

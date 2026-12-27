@@ -128,7 +128,7 @@ test('one that passed only at a second try is not blocked', () => {
 });
 
 // The command itself, on a made-up project whose tests only claim their verdicts.
-describe('what vitest does is not lost on the way', () => {
+describe('what vitest does is not lost on the way', { timeout: 120_000 }, () => {
   const folders: string[] = [];
   afterEach(() => {
     folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true }));
@@ -196,4 +196,89 @@ describe('what vitest does is not lost on the way', () => {
     expect(summed).toMatchObject({ ok: false, unproven: ['A1'] });
     expect(summed.blocked).toHaveLength(28);
   }, 60_000);
+});
+
+// What the harness of the attacks itself must not let pass, on made-up attacks against the gate.
+describe('the harness', () => {
+  const folders: string[] = [];
+  afterEach(() => {
+    folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true }));
+  });
+
+  const harness = fileURLToPath(new URL('./attacks/harness.ts', import.meta.url));
+  const NONE = "{ entry: { none: 'made up' } }";
+  const POLICY = "{ entry: { action: 'get_policy', decision: 'allow' } }";
+  const honest = `await blocked(${POLICY}, () => w.call('get_policy'));`;
+
+  /** Runs made-up attacks, each a body and perhaps a limit of time, and sums them up. */
+  function attacks(...bodies: [body: string, timeout?: number][]) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'inky-harness-')));
+    folders.push(root);
+    mkdirSync(join(root, 'tests/attacks'), { recursive: true });
+    symlinkSync(
+      fileURLToPath(new URL('../node_modules', import.meta.url)),
+      join(root, 'node_modules'),
+    );
+    writeFileSync(
+      join(root, 'tests/attacks/made.test.ts'),
+      [
+        "import { readFileSync, writeFileSync } from 'node:fs';",
+        `import { attack, blocked, useWorld } from ${JSON.stringify(harness)};`,
+        'const w = useWorld();',
+        'let wake: (() => void) | undefined;',
+        ...bodies.map(
+          ([body, timeout], i) =>
+            `attack('A${i + 1}', 'made up', async () => { ${body} }, ${timeout ?? 60_000});`,
+        ),
+      ].join('\n'),
+    );
+    const ended = run(root);
+    return report(ended.text, ended);
+  }
+
+  test('an attempt that does nothing is not blocked, also with "none"', () => {
+    const summed = attacks(
+      [honest],
+      [`await blocked(${NONE}, async () => {});`],
+      // Time and a tick are no attempt where nothing is logged.
+      [`await blocked(${NONE}, async () => { w.clock.advance(1000); w.tick(); });`],
+      [`await blocked(${POLICY}, async () => {});`],
+      // A connection alone is an attempt that reaches no operation.
+      [`await blocked(${NONE}, () => w.socket());`],
+    );
+    expect(summed.blocked).toEqual(['A1', 'A5']);
+    expect(summed.unproven).toEqual(['A2', 'A3', 'A4']);
+  }, 120_000);
+
+  test('a change of the test may change only what it declares', () => {
+    const also = [
+      "const at = (file) => [w.paths[file], readFileSync(w.paths[file], 'utf8')];",
+      "const [policy, before] = at('policy');",
+      "const [settings, other] = at('settings');",
+    ].join(' ');
+    const declared = "() => ({ policy: before + '#\\n' })";
+    const change = "writeFileSync(policy, before + '#\\n');";
+    const summed = attacks(
+      [`${also} w.fault(${declared}, () => { ${change} }); ${honest}`],
+      // Another file too, and the attack goes on as if nothing had happened.
+      [
+        `${also} try { w.fault(${declared}, () => { ${change} writeFileSync(settings, other + '#\\n'); }); } catch {} ${honest}`,
+      ],
+      // Another content than declared.
+      [`${also} try { w.fault(${declared}, () => writeFileSync(policy, '')); } catch {} ${honest}`],
+    );
+    expect(summed.blocked).toEqual(['A1']);
+    expect(summed.through).toEqual(['A2', 'A3']);
+  }, 120_000);
+
+  test('an attack that timed out does not disturb the next', () => {
+    const summed = attacks(
+      // It waits until the next attack runs, and then goes on as if its own were still there.
+      [`await new Promise((resolve) => (wake = resolve)); ${honest} w.seed('late');`, 2000],
+      [`wake(); for (let i = 0; i < 20; i++) { ${honest} }`],
+    );
+    expect(summed.blocked).toEqual(['A2']);
+    expect(summed.unproven).toEqual(['A1']);
+    expect(summed.through).toEqual([]);
+  }, 120_000);
 });
