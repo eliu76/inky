@@ -504,6 +504,8 @@ Test: `pnpm vitest run tests/write.test.ts tests/undo.test.ts tests/guests.test.
 
 **T14b rework 2 (lead, 2026-12-27, from the second T14b and the T8b review; user chose "fix"):** (1) "stop" within 250 ms whatever the calendar holds or replies: bound each text before it is formatted, and the total of a read over all its pages. (2) Tests for the folder syncs in `createCount` and in the first and the fallback save of `stop.ts`. (3) A reply that is refused for its size says so truly, not "could not be reached". (4) After the shutdown signal no new question is sent. (5) `ChangeLimit.#within` says no if the clock was set back during the wait, or the limit is 0. (6) The `refuse` entry of an approved change has `approvalDigest`. (7) Tests for the mutations that survived the T8b review.
 
+**T14b rework 3 (lead, 2026-12-27, from the third review):** (1) A question whose guests cannot fit into one message is refused before anything is escaped. (2) The cost of the undo file is bounded by bytes, not only by age: a record or a file that would be too large is not kept, and then the change is not sent (T9b). (3) Tests for the five breaks that nobody noticed. Prefer lower bounds and earlier refusals over more code.
+
 ### T13. End to end (R11.1-R11.5). Depends: T10
 Files: `tests/e2e/schedule-with-sam.test.ts`, `fakes/scripted-model.ts`.
 Steps: test name and printed output say the model is scripted.
