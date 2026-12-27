@@ -24,7 +24,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T10 | review | reviewer | 4 | Rework 4 built, scope clean. Lead's run without the unfinished T11 files: 1816 pass, 1 skipped; socket tests 3 of 3 |
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
-| T11 | doing | backend-dev | 0 | Sent beside T10 rework 4: no shared files, and "stop" and the socket passed review |
+| T11 | review | reviewer | 0 | Built, scope clean. Lead's run: 13 tried, 13 blocked, A14 to A29 did not run (T12); suite 1875 pass, 1 skipped |
 | T12 | todo | backend-dev | 0 | |
 | T13 | todo | backend-dev | 0 | |
 | T14 | doing | backend-dev | 0 | T14a and T14c: reviewer PASS. T14b (wiring) waits for T10 |
@@ -154,3 +154,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: User on Q10 and Q11: "yes to the AI line, and replies after purchases". Recorded in `spec.md` by the lead; both match what the plan assumed. Building replies is still not approved.
 - 2026-12-27: Review 4: T10b PASS, T10 FAIL by a few ms on the lead's own target; much smaller than review 3, so within the user's permission to keep fixing. The target is now exact in `plan.md` (median 50 ms, single 100 ms); the user is told. Accepted limit: a clock set forward plus a restart, or an old `limit.json` put back, frees places; only someone at the computer can do that. Flaky: "thousands of requests are each answered once" missed its 4 s deadline in 4 of 5 of the reviewer's repeats, also on 7b2ffa1; being fixed, not skipped.
 - 2026-12-27: T10 rework 4 built. Developer: undo work median 28 to 31 ms, at most 49.5 ms with 500 records of 8 KB. Sent to a short review of the five points.
+- 2026-12-27: T11 built: A1 to A13 all blocked. No permitted case yet for R2.6 and the "stop" relay of R4.1; both belong to T15.
