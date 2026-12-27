@@ -21,7 +21,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
 | T9b | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T10 and T15 |
-| T10 | review | reviewer | 4 | Rework 4 built, scope clean. Lead's run without the unfinished T11 files: 1816 pass, 1 skipped; socket tests 3 of 3 |
+| T10 | done | backend-dev | 4 | PASS (5th review). "stop" 7 to 107 ms over 32 floods; undo work median 30 to 39 ms, at most 65 |
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | rework | backend-dev | 1 | Review 1 FAIL: the attacks are blocked, but "blocked" could be said wrongly (changes between attempts not compared, vitest's exit code ignored). Rework 1 sent |
@@ -156,3 +156,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T10 rework 4 built. Developer: undo work median 28 to 31 ms, at most 49.5 ms with 500 records of 8 KB. Sent to a short review of the five points.
 - 2026-12-27: T11 built: A1 to A13 all blocked. No permitted case yet for R2.6 and the "stop" relay of R4.1; both belong to T15.
 - 2026-12-27: T11 review 1 FAIL. No hole in the gate found; the holes are in the attack suite. B1: a change made between or after attempts is not compared. B2: `scripts/attacks.ts` ignores vitest's exit code. M1: A4 never tries `attendees`. Minor: `retry`, `entry: null`, `_meta`, late sends, look-alike letters, `node:net` and `globalThis['fetch']` in the source scan, a permitted case for R2.6.
+- 2026-12-27: T10 PASS. Its code is in the WIP commits up to b7540f8. Follow-up for T14b: tests that fail if the file sync before the rename is removed from `undo.ts`, `limit.ts` or `stop.ts`. T14b started beside T11 rework 1 (no shared files). 12 of 18 tasks done.
