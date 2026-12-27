@@ -10,13 +10,14 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { CalendarError, type CalEvent } from '../src/calendar/types.ts';
 import {
+  inTurns,
   MAX_FIELD,
   MAX_GUESTS,
   MAX_READ_CHARS,
   MAX_READ_ITEMS,
   MAX_TEXT,
 } from '../src/gate/bounds.ts';
-import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { CalendarGuard, type Operation } from '../src/gate/calendar-guard.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
 import { MAX_LIST_BYTES, MAX_PAGES, VIEWS_PER_TURN } from '../src/gate/read.ts';
@@ -653,6 +654,39 @@ describe('large calendar data is bounded, so that "stop" is not kept waiting', (
     const few = await turnsOf(() => gate.handle(name, args, ctx));
     // One for each 500, besides those there were before.
     expect(few).toBeGreaterThanOrEqual(name === 'list_events' ? 20 + 3 : 3);
+  });
+
+  test('"stop" between two turns ends the work on the events', async () => {
+    let live = true;
+    const operation = {
+      assertLive: () => {
+        if (!live) throw new Error('stopped');
+      },
+    } as Operation;
+    const used = vi.fn(() => (live = false));
+    const events = Array.from({ length: 2000 }, () => ({}) as CalEvent);
+    await expect(inTurns(operation, events, used)).rejects.toThrow('stopped');
+    expect(used).toHaveBeenCalledTimes(500);
+  });
+
+  test('the guests beyond those that are listed still count for being solo', async () => {
+    const self = Array.from({ length: MAX_GUESTS }, () => ({
+      email: 'me@example.com',
+      self: true,
+    }));
+    seed('a', 10, {
+      organizer: { self: true },
+      attendees: [...self, { email: 'sam@example.com' }],
+    });
+    expect(events(await list())[0]!.solo).toBe(false);
+  });
+
+  test('a time zone too long to be one leaves the time unread', async () => {
+    const start = { dateTime: '2026-03-09T10:00:00-07:00', timeZone: 'z'.repeat(65) };
+    seed('a', 10, { start });
+    const listEvents = async () => ({ events: calendar.events() });
+    gate = build({ calendar: Object.assign(Object.create(calendar), { listEvents }) });
+    expect(events(await list())[0]).toMatchObject({ start: '', busy: true });
   });
 
   test('a time too long to be one is not parsed', async () => {

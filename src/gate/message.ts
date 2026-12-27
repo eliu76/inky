@@ -73,6 +73,9 @@ const LIMIT_REMEDY: Record<Limited['why'], string> = {
   not_saved: ' Check the disk.',
 };
 
+/** Stands for a question that cannot fit: longer than a message, so that it is never sent. */
+const TOO_LONG = '-'.repeat(MAX_MESSAGE_LENGTH + 1);
+
 /** More than this are counted, not listed. */
 const MAX_OVERLAPS = 5;
 /** Of an outside title where several are listed. */
@@ -207,6 +210,11 @@ export function writeQuestion(
   const guests = 'guests' in event ? event.guests : [];
   const incomplete = !creates && stored(context).guestsIncomplete === true;
   const organizer = creates ? undefined : stored(context).organizer;
+
+  // Others decide how many guests there are, and writing them out is slow. An address never gets
+  // shorter when written, so whether they can fit is known before anything is escaped.
+  const least = guests.reduce((sum, { email }) => sum + 'Guest: «»\n'.length + email.length, 0);
+  if (least > MAX_MESSAGE_LENGTH) return TOO_LONG;
 
   const before = [
     'Inky asks for your approval. Text between « and » is not from Inky.',

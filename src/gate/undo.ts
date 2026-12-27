@@ -29,7 +29,7 @@ import type { CalEvent } from '../calendar/types.ts';
 import { formatRfc3339, parseRfc3339 } from '../time.ts';
 import type { Clock, GateResponse } from '../types.ts';
 import type { FrozenProposal, Proposal } from './approvals.ts';
-import { oversized, ownTurn } from './bounds.ts';
+import { MAX_UNDO_BYTES, oversized, ownTurn } from './bounds.ts';
 import { decide } from './decide.ts';
 import type { Ruled } from './gate.ts';
 import { limitRule, type Limited, type Place } from './limit.ts';
@@ -121,6 +121,9 @@ export type UndoRecord = z.infer<typeof record>;
 /** Thrown for a file that is there and cannot be read as records. It is then left as it is. */
 export class UndoDamaged extends Error {}
 
+/** A new record would make the file larger than `MAX_UNDO_BYTES`. */
+class UndoFull extends Error {}
+
 /** Errors of opening the file that last until someone repairs it. Others may pass by themselves. */
 const LASTING = new Set(['EACCES', 'EPERM', 'ELOOP', 'EISDIR']);
 
@@ -203,6 +206,8 @@ export class UndoStore {
   /** The bytes the file had when last read or written, and the records they hold. */
   #known?: { bytes: Buffer; records: readonly UndoRecord[] };
   #json = new WeakMap<UndoRecord, string>();
+  /** True if the last `begin` recorded nothing because the file has no room. */
+  full = false;
 
   constructor(path: string, clock: Clock) {
     this.#path = path;
@@ -235,7 +240,9 @@ export class UndoStore {
     let bytes: Buffer;
     try {
       bytes = withFile(this.#file(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
-        if (!fstatSync(fd).isFile()) throw new UndoDamaged();
+        const found = fstatSync(fd);
+        // Inky never writes one much over the bound, and it is not read: that alone takes long.
+        if (!found.isFile() || found.size > 2 * MAX_UNDO_BYTES) throw new UndoDamaged();
         return readFileSync(fd);
       });
     } catch (error) {
@@ -290,11 +297,17 @@ export class UndoStore {
       after: null,
     };
     let saved = false;
+    this.full = false;
     try {
       entry = frozen({ ...entry, before: before ? snapshotOf(before, userZone) : null });
-      this.#change((all) => void all.push(entry));
+      // Only a new record is held to the bound: what is recorded can always be brought up to date.
+      this.#change((all) => void all.push(entry), MAX_UNDO_BYTES);
       saved = true;
     } catch (error) {
+      if (error instanceof UndoFull) {
+        this.full = true;
+        return undefined;
+      }
       // A damaged file refuses every undo, so the change may go on and be said to stay.
       if (!(error instanceof UndoDamaged)) {
         // The file may have been replaced all the same.
@@ -474,7 +487,7 @@ export class UndoStore {
    * Reads, edits and writes a whole new file, renamed into place. Old records are dropped from the
    * front only, so that none is ever dropped while an older one stays.
    */
-  #change<T>(edit: (all: UndoRecord[]) => T): T {
+  #change<T>(edit: (all: UndoRecord[]) => T, most = Number.POSITIVE_INFINITY): T {
     const all = this.read();
     const result = edit(all);
     const now = this.#clock.now().getTime();
@@ -482,6 +495,7 @@ export class UndoStore {
     const left = kept < 0 ? [] : all.slice(kept);
     const each = left.map((one) => this.#jsonOf(one));
     const body = Buffer.from(`{"version":1,"records":[${each.join(',')}]}\n`);
+    if (body.length > most) throw new UndoFull();
 
     const file = this.#file();
     const temporary = `${file}.${randomUUID()}.tmp`;

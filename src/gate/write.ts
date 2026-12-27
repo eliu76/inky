@@ -87,6 +87,7 @@ const ID_LETTERS = '0123456789abcdefghijklmnopqrstuv';
 export const UNCHANGED = 'Nothing was changed.';
 const NOT_UNDOABLE = 'Inky could not save what is needed to undo this, so it cannot be undone.';
 const NOT_SAVED = `Inky could not save what it needs for undo. ${UNCHANGED} Check the disk.`;
+const UNDO_FULL = `What Inky keeps to undo the changes of the last 24 hours has no room for this one. ${UNCHANGED} You can make this change in your calendar yourself.`;
 /** A connection keeps the calendar it was made for, so a changed setting needs a new one. */
 export const WRONG_CALENDAR =
   'The settings name another calendar than the one Inky is connected to. Restart Inky.';
@@ -455,7 +456,7 @@ async function performRecorded(
   // "failed": after `send`, the gate takes no answer that says "refused".
   if (recorder && !record) {
     notSent?.();
-    return { actionId, ...failed('internal_error', NOT_SAVED) };
+    return { actionId, ...failed('internal_error', recorder.full ? UNDO_FULL : NOT_SAVED) };
   }
   let written: CalEvent | undefined;
   let response: GateResponse;

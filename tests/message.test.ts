@@ -413,6 +413,28 @@ describe('long texts', () => {
     expect(whole).toHaveLength(4);
   });
 
+  test('guests who cannot all fit are not written out, and nothing else is either', () => {
+    const guests = Array.from({ length: 2000 }, (_, i) => ({
+      email: `${i}${'\u202e'.repeat(1000)}`,
+      flagged: true,
+    }));
+    const long = '\u202e'.repeat(100_000);
+    const event = stored({ title: long, location: long, description: long, guests });
+    const replace = vi.spyOn(String.prototype, 'replace');
+    const text = write(cancel, { overlaps: [], event });
+    const calls = replace.mock.calls.length;
+    replace.mockRestore();
+    expect(calls).toBe(0);
+    expect(text.length).toBeGreaterThan(MAX_MESSAGE_LENGTH);
+  });
+
+  test('many guests who do fit are all written out', () => {
+    const guests = Array.from({ length: 150 }, () => ({ email: 'a@b.example', flagged: false }));
+    const text = write(cancel, { overlaps: [], event: stored({ guests }) });
+    expect(text.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+    expect(text.match(/^Guest: «a@b\.example»$/gm)).toHaveLength(150);
+  });
+
   test.each(['create_event', 'undo_cancel'] as const)(
     'a description that %s would send is never cut',
     (action) => {

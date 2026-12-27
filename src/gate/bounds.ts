@@ -13,6 +13,11 @@ export const MAX_GUESTS = 2000;
 /** Over all pages of one read: events and guests, and the characters of their texts. */
 export const MAX_READ_ITEMS = 100_000;
 export const MAX_READ_CHARS = 16_000_000;
+/**
+ * Of the file of undo records, which is written whole at each change. Real records take a few KB
+ * each, so this holds far more than a day of them.
+ */
+export const MAX_UNDO_BYTES = 8 * 1024 * 1024;
 /** Events whose times are worked out in one turn. */
 const TIMES_PER_TURN = 500;
 

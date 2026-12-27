@@ -6,7 +6,7 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
-import { MAX_FIELD, MAX_GUESTS, MAX_TEXT } from '../src/gate/bounds.ts';
+import { MAX_FIELD, MAX_GUESTS, MAX_READ_ITEMS, MAX_TEXT } from '../src/gate/bounds.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { createCount } from '../src/gate/limit.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
@@ -1467,6 +1467,31 @@ describe('an event too large to compare and show is never changed', () => {
       expect(await gate.handle('undo', {}, ctx)).toMatchObject({ reason: 'event_changed' });
     });
     expect(longest).toBeLessThan(5000);
+  });
+});
+
+describe('a read around the new time that is too much', () => {
+  test('is said as such, and nothing is sent', async () => {
+    seed('crowd', {
+      start: { dateTime: LATER.start },
+      end: { dateTime: LATER.end },
+      attendees: Array.from({ length: MAX_READ_ITEMS }, () => ({ email: 'a@example.com' })),
+    });
+    expect(await create()).toMatchObject({
+      status: 'failed',
+      reason: 'internal_error',
+      message:
+        'Your calendar holds too much at or around that event or time to read at once, so Inky could not check it. Nothing was changed. You can make this change in your calendar yourself.',
+    });
+    expect(writes()).toEqual([]);
+  });
+
+  test('an overlapping event with an ID too long to be one is named without it', async () => {
+    seed('b'.repeat(MAX_FIELD + 1), {
+      start: { dateTime: LATER.start },
+      end: { dateTime: LATER.end },
+    });
+    expect(await create()).toMatchObject({ result: { overlaps: [{ eventId: '' }] } });
   });
 });
 

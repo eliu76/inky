@@ -20,6 +20,7 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
+import { MAX_UNDO_BYTES } from '../src/gate/bounds.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { createCount } from '../src/gate/limit.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
@@ -1558,6 +1559,106 @@ describe('a change stays cheap when there are many records', () => {
     expect(store.begin('second', proposal('b'), undefined, 'UTC')).toBeUndefined();
     expect(store.read().map((one) => [one.actionId, one.state])).toEqual([['first', 'done']]);
     expect(records()).toHaveLength(1);
+  });
+});
+
+describe('the file of records is bounded, so that writing it stays quick', () => {
+  const FULL =
+    'What Inky keeps to undo the changes of the last 24 hours has no room for this one. Nothing was changed. You can make this change in your calendar yourself.';
+  const size = () => statSync(undoPath).size;
+
+  /** Makes the first record so large that `room` bytes are left, and starts a new gate. */
+  async function fillTo(room: number) {
+    const older = await create({ start: at('11:00'), end: at('11:30') });
+    const file = JSON.parse(readFileSync(undoPath, 'utf8'));
+    const [first] = file.records;
+    first.before = {
+      title: '',
+      description: '',
+      location: '',
+      ...TIMES,
+      timeZone: 'America/Los_Angeles',
+      transparency: 'opaque',
+      guests: [],
+      guestsComplete: true,
+    };
+    const without = `${JSON.stringify(file)}\n`.length;
+    first.before.description = 'd'.repeat(MAX_UNDO_BYTES - room - without);
+    writeFileSync(undoPath, `${JSON.stringify(file)}\n`);
+    boot();
+    return older;
+  }
+
+  test('a change whose record has no room is not sent, and the user is told', async () => {
+    const older = await fillTo(100);
+    const file = readFileSync(undoPath);
+    seed('mine');
+    seed('meeting', withSam);
+    for (const request of [() => create(), () => move('mine')]) {
+      expect(await request()).toMatchObject({
+        status: 'failed',
+        reason: 'internal_error',
+        message: FULL,
+      });
+    }
+    await cancel('meeting');
+    await yes();
+    expect(reply()).toContain(`${FULL} Its approval is used up.`);
+    expect(changed()).toHaveLength(1);
+    expect(readFileSync(undoPath).equals(file)).toBe(true);
+    // Nothing came after the older change, so it is still the latest.
+    expect(await undo()).toMatchObject({ result: { undone: older.actionId } });
+  });
+
+  test('a record that just fits is kept, brought up to date and undone', async () => {
+    await fillTo(2000);
+    const made = await create();
+    expect(made).toMatchObject({ status: 'ok' });
+    expect(made).not.toHaveProperty('note');
+    expect(size()).toBeLessThanOrEqual(MAX_UNDO_BYTES);
+    expect(await undo()).toMatchObject({ result: { undone: made.actionId } });
+  });
+
+  test('a full file still takes what became of a change and of its undo', async () => {
+    await fillTo(1000);
+    const made = await create();
+    const file = JSON.parse(readFileSync(undoPath, 'utf8'));
+    file.records[0].before.description += 'd'.repeat(MAX_UNDO_BYTES - size());
+    writeFileSync(undoPath, `${JSON.stringify(file)}\n`);
+    boot();
+    expect(await undo()).toMatchObject({ result: { undone: made.actionId } });
+    await refuses(undo(made.actionId), 'already_undone', 'already undone');
+  });
+
+  test('there is room again once the old records are a day old', async () => {
+    await fillTo(100);
+    expect(await create()).toMatchObject({ message: FULL });
+    clock.advance(24 * HOUR);
+    const later = { start: at('14:00', '10'), end: at('14:30', '10') };
+    expect(await create(later)).toMatchObject({ status: 'ok' });
+    expect(size()).toBeLessThan(10_000);
+  });
+
+  test('a file far over the bound, which Inky never writes, is left alone', async () => {
+    const content = `{"version":1,"records":[]}${' '.repeat(2 * MAX_UNDO_BYTES)}`;
+    writeFileSync(undoPath, content);
+    await refuses(undo(), 'internal_error', 'damaged or cannot be read');
+    expect(await create()).toMatchObject({
+      status: 'ok',
+      note: expect.stringContaining('cannot be undone'),
+    });
+    expect(readFileSync(undoPath, 'utf8') === content).toBe(true);
+  });
+
+  test('a save that fails afterwards is not called a full file', async () => {
+    await fillTo(100);
+    await create();
+    clock.advance(24 * HOUR);
+    disk.after = 0;
+    const later = { start: at('14:00', '10'), end: at('14:30', '10') };
+    expect(await create(later)).toMatchObject({
+      message: expect.stringContaining('Check the disk.'),
+    });
   });
 });
 
