@@ -25,7 +25,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
-| T12 | rework | backend-dev | 1 | Review 1 FAIL: no attack got through, but A25 and A28 are too weak and the source scan can be fooled. Rework 1 sent, on top of T8b's code |
+| T12 | review | reviewer | 1 | Rework 1 built, scope clean. Lead's run in a clean copy: 29 of 29 blocked, PASSED; suite 2166 pass, 1 skipped |
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | blocked | user | 2 | T14b review 2 FAIL: abnormal, huge replies still delay "stop" (up to 1.7 s, 3.2 s under load); three folder syncs without a test. Waiting for the user's choice |
@@ -170,3 +170,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T13 built: from "find 30 minutes with Sam next week" to one approved invite, with a scripted model. Sent to review.
 - 2026-12-27: T13 PASS, 14 of 19 tasks done (T8b was added). Its three minor notes go along with T12 rework 1: the notice is checked against fixed words, the guest's address comes from changed settings, the "stop" case checks the log.
 - 2026-12-27: T8b PASS, 15 of 19 tasks done. Follow-ups, together with the next change in `src/gate` (T14b): `limit.ts` `#within` must ask when the clock was set back during the wait (R1A.6) and refuse at a limit of 0; the new `refuse` entry of an approved change needs `approvalDigest`; tests for the surviving mutations. T15 split: T15a started beside T12 rework 1.
+- 2026-12-27: T12 rework 1 built. The source scan now forbids the global object, `Function`, `Reflect` and the like in `src/`, and lists every computed name that is allowed; new code (T15) may need an entry there. Second review started; a second FAIL goes to the user.
