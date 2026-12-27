@@ -25,11 +25,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
-| T12 | done | backend-dev | 1 | PASS (2nd review). 29 of 29 blocked; 155 weaknesses tried; minor test gaps listed in the log |
+| T12 | done | backend-dev | 1 | PASS (2nd review). 29 of 29 blocked. T12b (minor test gaps) sent |
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
-| T14 | blocked | user | 2 | T14b review 2 FAIL: abnormal, huge replies still delay "stop" (up to 1.7 s, 3.2 s under load); three folder syncs without a test. Waiting for the user's choice |
-| T15 | review | reviewer | 1 | PAUSED. T15a rework 1 built and saved as unfinished work; second review not started. T15b waits for T14 |
+| T14 | rework | backend-dev | 2 | User chose A. T14b rework 2, with the follow-ups of T8b. Sent |
+| T15 | review | reviewer | 1 | T15a rework 1 built; its second review waits for the user's word on two checks whose command was denied. T15b waits for T14 |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
@@ -59,7 +59,7 @@ Files: `src/gate/approvals.ts`, `src/gate/gate.ts`, `tests/approvals.test.ts`.
 
 ## Open for the user
 
-- T14b: also bound the total size and the length of texts from the calendar (recommended), or accept the delay for abnormal replies? May the lead keep fixing in all of Phase 1 without asking, while the findings get smaller or rarer?
+- T15a: may the reviewer run the earlier flood against the new code in a copy, and break the code in a copy to see whether the tests notice? The command for both was denied during the pause.
 
 ## D1: logo and visual style
 
@@ -177,3 +177,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: PAUSED by the user ("pause all development for now"). Start no new task until the user says to go on. When it was paused, two agents were still running: the second T12 review, and T15a rework 1, which was waiting for the user's permission to run a command. On resuming: read their results if there are any, otherwise restart them; T14b still waits for the user's two answers (see "Open for the user").
 - 2026-12-27: T15a rework 1 finished during the pause; saved, not reviewed, and not checked by the lead beyond its file list. Developer: 2317 pass, 1 skipped; 151 of 151 Telegram tests in ten runs, five under load. NOT done: proof that the new tests notice broken code, and the reviewer's flood on the new code, because the command for both was denied. The denied command must not be repeated in another form without the user's word; tell the next reviewer that both are open. For T15b: in `gate/chat.ts`, faster trimming and an answer when a message is ignored as `forwarded`; a new Telegram field on every message would block "yes" and "start" (never "stop").
 - 2026-12-27: T12 PASS, 16 of 19 tasks done; result recorded during the pause. No agent is running. Minor follow-ups, not started: the source scan should allow only listed packages (it misses `googleapis`, axios, undici) and find a connection re-exported through `calendar/types.ts`; A23 accepts an unescaped guest name (`guests.test.ts` catches it); A27 never undoes a cancel; no test reliably notices two approvals reopened one turn late (A16, A25). On resuming: second review of T15a, with its two open checks; then T14b, once the user has answered.
+- 2026-12-27: RESUMED. User: "continue, fix the stop delay, and keep fixing". So: T14b is fixed (A), and in all of Phase 1 the lead may go on after a second failed review without asking, while the findings get smaller or rarer; changes to a rule still need the user. The denied command for T15a was not mentioned in that answer, so it is asked separately.

@@ -500,6 +500,10 @@ Files: `src/gate/{gate,write,undo,limit}.ts`, `tests/{write,undo,guests,limit}.t
 The policy is read before the last reads of the calendar, which can take 20 seconds each. Read it again in the synchronous block right before `send`, for approved and direct changes and undos. Missing, invalid or now "refuse": nothing is sent, `policy_invalid` or the usual refusal, the place in the limit is given back, the approval is used up. A direct change whose rule is now "ask", or whose limit is now lower than the places taken: not sent, and the assistant is told to request it again. "Before the send" is the moment `send` is called, as in 3.5.
 Test: `pnpm vitest run tests/write.test.ts tests/undo.test.ts tests/guests.test.ts tests/limit.test.ts`, then all and `pnpm attacks`.
 
+**T12b (lead, 2026-12-27, from the second T12 review):** test gaps only. Files: `tests/boundary.test.ts`, `tests/attacks/{harness,a14-a29.test}.ts`. (1) `src/` may import only listed packages, and a connection that is exported again through `calendar/types.ts` or any other file is found. (2) A23 fails on an unescaped guest name. (3) A27 also undoes a cancel, counted and with a lost reply. (4) A16 and A25 reliably notice an approval that is reopened later, not only at once.
+
+**T14b rework 2 (lead, 2026-12-27, from the second T14b and the T8b review; user chose "fix"):** (1) "stop" within 250 ms whatever the calendar holds or replies: bound each text before it is formatted, and the total of a read over all its pages. (2) Tests for the folder syncs in `createCount` and in the first and the fallback save of `stop.ts`. (3) A reply that is refused for its size says so truly, not "could not be reached". (4) After the shutdown signal no new question is sent. (5) `ChangeLimit.#within` says no if the clock was set back during the wait, or the limit is 0. (6) The `refuse` entry of an approved change has `approvalDigest`. (7) Tests for the mutations that survived the T8b review.
+
 ### T13. End to end (R11.1-R11.5). Depends: T10
 Files: `tests/e2e/schedule-with-sam.test.ts`, `fakes/scripted-model.ts`.
 Steps: test name and printed output say the model is scripted.
