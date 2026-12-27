@@ -48,6 +48,8 @@ export class FakeTelegramApi {
   #messages = 0;
   #server: Server;
   #sockets = new Set<Socket>();
+  /** How many connections were ever opened to it. */
+  connections = 0;
 
   static async start(): Promise<FakeTelegramApi> {
     const server = createServer();
@@ -58,7 +60,10 @@ export class FakeTelegramApi {
   private constructor(server: Server) {
     this.#server = server;
     this.port = (server.address() as AddressInfo).port;
+    // An idle connection is never ended from here, so that a test sees whether the client does.
+    server.keepAliveTimeout = 0;
     server.on('connection', (socket) => {
+      this.connections++;
       this.#sockets.add(socket);
       socket.on('close', () => this.#sockets.delete(socket));
     });

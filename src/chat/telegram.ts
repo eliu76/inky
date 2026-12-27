@@ -5,8 +5,9 @@
 // Every reply is outside data. The token is part of the path of every request, so no error of Node,
 // no address and nothing from a reply is ever passed on or reported: faults are fixed words.
 //
-// Each request leaves at most once, on a connection of its own, and no redirect is followed. Only
-// the poll is made again.
+// Each request leaves at most once, and no redirect is followed. A message goes on a connection of
+// its own. Only the poll may be made again, so polls alone keep one open. Node drops such a
+// connection if anything comes on it unasked, so no reply is taken for that of another request.
 //
 // An update is handled first and saved second, "stop" and "yes" alike. A crash in between delivers
 // it again, and that is the safe way round: a second "stop" changes nothing, while a "stop" that
@@ -17,11 +18,11 @@
 // to ask: after a week without updates the next number is chosen at random, maybe a lower one, and
 // asking past it would drop a "stop" unseen. It only tells which updates were handled before, by
 // their number and time together, and never keeps back a "stop". What is asked past is only what a
-// reply of this process held, or else one update too big to be read.
+// reply of this process held, or else what is too big to be read.
 //
-// Anyone can write to the bot, so nothing a sender can cause makes the polling wait. Each update
-// too big to be read still costs one request, one after another: passing over several at once
-// could drop a "stop" between them.
+// Anyone can write to the bot, so no pause grows with what a sender does. Updates come in order and
+// none is skipped unseen, or a "stop" could be. So the time still grows with their number: one
+// request for up to 100 ordinary ones, one for each too big to be read.
 
 import {
   closeSync,
@@ -44,11 +45,11 @@ const HOST = 'api.telegram.org';
 
 /** Telegram's limit for one text (unconfirmed here: in UTF-16 units or in characters). */
 export const MAX_TEXT_LENGTH = 4096;
-/** Updates asked for at once. */
-const BATCH = 10;
+/** Updates asked for at once, the most that Telegram gives. */
+const BATCH = 100;
 /** A longer reply is not parsed. */
 export const MAX_REPLY_BYTES = 1024 * 1024;
-/** How far a longer one is looked through for the number of its first update. */
+/** How far a longer one is read, and looked through for the number of its first update. */
 export const MAX_SEARCH_BYTES = 16 * 1024 * 1024;
 const MAX_ERROR_BYTES = 16 * 1024;
 /** Commas and opening brackets of a reply, outside strings. Bounds what parsing can cost. */
@@ -126,8 +127,10 @@ type Outcome =
       fault: TelegramFault;
       certainlyNotSent: boolean;
       retryAfterMs?: number;
-      /** A whole reply too big ever to be read, with the number of its first update if found. */
-      tooBig?: { first?: number };
+      /** A whole reply too big ever to be read, and what could still be told of its first update. */
+      tooBig?: { first?: number; sender?: string };
+      /** A connection kept from an earlier poll was lost. */
+      again?: boolean;
     };
 
 type Saved = { offset: number; date: number };
@@ -139,6 +142,13 @@ const numberIn = (text: string): number | undefined => {
   const found = UPDATE_ID.exec(text);
   return found ? Number(found[1]) : undefined;
 };
+
+/**
+ * The sender of the first update of a reply. Only from the very start of the reply, so that neither
+ * a text nor a message replied to is taken for it.
+ */
+const SENDER =
+  /^\{\s*"ok"\s*:\s*true\s*,\s*"result"\s*:\s*\[\s*\{\s*"update_id"\s*:\s*\d+\s*,\s*"(?:edited_)?message"\s*:\s*\{\s*"message_id"\s*:\s*\d+\s*,\s*"from"\s*:\s*\{\s*"id"\s*:\s*(\d+)\s*[,}]/;
 
 type Fields = Record<string, unknown>;
 
@@ -316,6 +326,8 @@ export class TelegramChat implements ChatPort {
   #offsetPath: string;
   #onFault: TelegramOptions['onFault'];
   #testPort?: number;
+  /** Keeps the connection of the polls. */
+  #polls: http.Agent;
   #timing: TelegramTiming;
   #handler?: (message: ChatMessage) => Promise<void>;
   #open = new Set<http.ClientRequest>();
@@ -348,6 +360,8 @@ export class TelegramChat implements ChatPort {
     this.#offsetPath = offsetPath;
     this.#onFault = onFault;
     this.#testPort = testPort;
+    const { Agent } = testPort === undefined ? https : http;
+    this.#polls = new Agent({ keepAlive: true, maxSockets: 1 });
     this.#timing = { ...TIMING, ...timing };
   }
 
@@ -392,6 +406,7 @@ export class TelegramChat implements ChatPort {
   close(): Promise<void> {
     this.#closed = true;
     for (const request of this.#open) request.destroy();
+    this.#polls.destroy();
     this.#wake?.();
     return this.#polling;
   }
@@ -414,7 +429,12 @@ export class TelegramChat implements ChatPort {
     this.#load();
     const { pollSeconds, pollGraceMs, firstPauseMs, maxPauseMs } = this.#timing;
     let pause = 0;
+    // After a reply that was too big one is asked for, then twice as many as each time before. The
+    // first that fits does not double, or large ones would cost a failed request each.
     let limit = BATCH;
+    let fell = false;
+    // The first update waiting is too big to be read, and it holds no number that was found.
+    let unnumbered = false;
     const longer = () => (pause = Math.min(Math.max(pause * 2, firstPauseMs), maxPauseMs));
     while (!this.#closed) {
       const offset =
@@ -431,14 +451,25 @@ export class TelegramChat implements ChatPort {
         pollSeconds * 1000 + pollGraceMs,
       );
       if (this.#closed) return;
+      // Asked once more, on a new connection, which cannot fail in this way.
+      if (!outcome.ok && outcome.again) continue;
       if (!outcome.ok && outcome.tooBig) {
-        // Fewer at once first, in case it is their number that makes the reply too big.
-        if (limit > 1) {
+        const { first, sender } = outcome.tooBig;
+        fell = true;
+        if (unnumbered) {
+          // Asked for many: a number found now is of one after it.
+          unnumbered = false;
+          limit = 1;
+          if (this.#passUnnumbered(first, offset)) pause = 0;
+          else await this.#sleep(firstPauseMs);
+        } else if (limit > 1) {
+          // Fewer at once first, in case it is their number that makes the reply too big.
           this.#fault('bad_reply');
           limit = 1;
-          continue;
-        }
-        if (this.#passOver(outcome.tooBig.first, offset)) pause = 0;
+        } else if (first === undefined) {
+          unnumbered = true;
+          limit = BATCH;
+        } else if (this.#passOver(first, sender, offset)) pause = 0;
         else await this.#sleep(longer());
         continue;
       }
@@ -452,7 +483,9 @@ export class TelegramChat implements ChatPort {
       this.#confirm = undefined;
       this.#lastFault = undefined;
       this.#newest = undefined;
-      limit = BATCH;
+      unnumbered = false;
+      if (!fell) limit = Math.min(limit * 2, BATCH);
+      fell = false;
       const highest = await this.#deliver(updates);
       if (this.#closed) return;
       if (highest !== undefined) this.#goOn(highest + 1);
@@ -472,13 +505,30 @@ export class TelegramChat implements ChatPort {
    * Goes past an update too big to be read by itself, or it would block all after it. True if the
    * next request needs no pause: not for one that was passed over before.
    */
-  #passOver(first: number | undefined, askedWith: number | undefined): boolean {
-    if (first !== undefined) {
-      this.#fault('bad_update');
-      this.#goOn(first + 1);
-      return askedWith === undefined || first >= askedWith;
+  #passOver(first: number, sender: string | undefined, askedWith: number | undefined): boolean {
+    let user: string | undefined;
+    try {
+      user = this.#chatId();
+    } catch {
+      // Not known, and that must not end the polling.
     }
+    // Unless it is known to be a stranger's, it may have been the user's "stop".
+    const stranger = sender !== undefined && user !== undefined && sender !== user;
+    this.#fault(stranger ? 'bad_update' : 'messages_missed');
+    this.#goOn(first + 1);
+    return askedWith === undefined || first >= askedWith;
+  }
+
+  /**
+   * The same for one without a number. `next` is that of a later one, if any was found: all before
+   * it are without one too, so asking from there drops nothing else. True if it was.
+   */
+  #passUnnumbered(next: number | undefined, askedWith: number | undefined): boolean {
     this.#fault('messages_missed');
+    if (next !== undefined && (askedWith === undefined || next > askedWith)) {
+      this.#goOn(next);
+      return true;
+    }
     // One further than the last known number can drop no update but the one in the way.
     const known = fresh(this.#known);
     if (known !== undefined) this.#goOn(known + 1);
@@ -609,6 +659,7 @@ export class TelegramChat implements ChatPort {
   /** One request. Resolves in every case, with nothing of Node's errors or of a failed reply. */
   async #call(method: 'getUpdates' | 'sendMessage', body: object, ms: number): Promise<Outcome> {
     const data = JSON.stringify(body);
+    const agent = method === 'getUpdates' ? this.#polls : false;
     let connected = false;
     let request: http.ClientRequest | undefined;
     let timer: NodeJS.Timeout | undefined;
@@ -616,6 +667,7 @@ export class TelegramChat implements ChatPort {
       ok: false,
       fault: 'unreachable',
       certainlyNotSent: !connected,
+      again: request?.reusedSocket,
     });
     try {
       if (this.#closed) return lost();
@@ -631,8 +683,8 @@ export class TelegramChat implements ChatPort {
             'content-type': 'application/json',
             'content-length': String(Buffer.byteLength(data)),
           },
-          // A new connection, so that none closed by the server meanwhile is ever written to.
-          agent: false,
+          // For a message a new one, so that none closed by the server meanwhile is written to.
+          agent,
           // Whatever the environment says.
           rejectUnauthorized: true,
         });
@@ -641,6 +693,8 @@ export class TelegramChat implements ChatPort {
         // The limit of the whole exchange, the reply's body included.
         timer = setTimeout(() => sending.destroy(), ms);
         sending.on('socket', (socket) => {
+          // A kept one has connected already, and would gather a listener at each poll.
+          if (sending.reusedSocket) return;
           socket.once(local ? 'connect' : 'secureConnect', () => (connected = true));
         });
         sending.on('response', resolve);
@@ -672,33 +726,45 @@ export class TelegramChat implements ChatPort {
     let reply: unknown;
     const chunks: Buffer[] = [];
     // Only of a reply that can never be read, not of one that was cut off.
-    const tooBig = (first?: number): Outcome => ({ ...failed, tooBig: { first } });
+    const tooBig = (start: string, first = numberIn(start)): Outcome => ({
+      ...failed,
+      tooBig: { first, sender: SENDER.exec(start)?.[1] },
+    });
+    // Once a reply is too long: its start, and the number found.
+    let start: string | undefined;
+    let first: number | undefined;
     try {
       let length = 0;
       const limit = status === 200 ? MAX_REPLY_BYTES : MAX_ERROR_BYTES;
-      // Set once the reply is too long: the end of what was looked through.
-      let tail: string | undefined;
+      // The end of what was looked through.
+      let tail = '';
       // Leaving the loop early drops the connection, and with it the rest of the body.
       for await (const chunk of response as AsyncIterable<Buffer>) {
         length += chunk.byteLength;
-        if (tail === undefined && length <= limit) {
+        if (start === undefined && length <= limit) {
           chunks.push(chunk);
           continue;
         }
         if (status !== 200) return failed;
-        const part = (tail ?? Buffer.concat(chunks).toString('latin1')) + chunk.toString('latin1');
-        const first = numberIn(part);
-        if (first !== undefined || length > MAX_SEARCH_BYTES) return tooBig(first);
-        tail = part.slice(-64);
+        // With the number found the rest is still read, so that the connection is kept.
+        if (first === undefined) {
+          const before = start === undefined ? Buffer.concat(chunks).toString('latin1') : tail;
+          const part = before + chunk.toString('latin1');
+          start ??= part.slice(0, 300);
+          first = numberIn(part);
+          tail = part.slice(-64);
+        }
+        if (length > MAX_SEARCH_BYTES) break;
       }
-      if (tail !== undefined) return tooBig();
+      if (start !== undefined) return tooBig(start, first);
       const text = Buffer.concat(chunks).toString('utf8');
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (hasTooManyMarks(text)) return status === 200 ? tooBig(numberIn(text)) : failed;
+      if (hasTooManyMarks(text)) return status === 200 ? tooBig(text) : failed;
       reply = JSON.parse(text);
     } catch {
-      // Neither error is passed on: both can quote the reply.
-      return failed;
+      // Neither error is passed on: both can quote the reply. One cut off after it was too long
+      // can never be read either.
+      return first === undefined ? failed : tooBig(start!, first);
     }
     if (!isObject(reply)) return failed;
     if (status === 200 && reply.ok === true) return { ok: true, result: reply.result };
