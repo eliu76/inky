@@ -29,7 +29,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | rework | backend-dev | 2 | User chose A. T14b rework 2, with the follow-ups of T8b. Sent |
-| T15 | doing | simplifier | 1 | T15a: rework 1 to the simplifier, then the second review with both checks the user approved. T15b waits for T14 |
+| T15 | review | reviewer | 1 | T15a rework 1, simplified. Second review sent, with both checks the user approved. T15b waits for T14 |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | todo | simplifier | 0 | New: cleanup of the existing code, one part at a time, behaviour unchanged, each part reviewed. After T14, T15 and T16, before the final review |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
@@ -183,3 +183,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: User: "yes, run the checks. but i also want a new subagent that reduices the amount of code written when it is able. i dont want the codebase to be sloppy. i want things to be organized, well placed, and intentional." So: (1) both T15a checks may run in a copy, with the fake server. (2) New agent `simplifier`: from now on it works after the developer and before the reviewer, so that what is reviewed is what stays; and once over the existing code (T18). It may not remove a check, limit or refusal of the gate. Largest product files now: `gate/gate.ts` 1,072 lines, `gate/write.ts` 992, `gate/undo.ts` 806, `chat/telegram.ts` 710.
 - 2026-12-27: T17 done. T12b built, not yet reviewed.
 - 2026-12-27: This session does not know the agent type `simplifier` yet ("not found"); it should load in a new session. Until then `backend-dev` does the simplify step and follows `.claude/agents/simplifier.md`. First use: T15a.
+- 2026-12-27: The agent type `simplifier` is available now. First simplify step (T15a, done by `backend-dev` under its rules): clearer polling loop, product file not shorter (710 lines), tests and fake 18 lines less. For T18: one place such as `src/net/` for `hasTooManyMarks` and the request code that `google.ts` and `telegram.ts` both hold; `STOP_EDGES` is twice in `gate/chat.ts` and `telegram.ts`.
