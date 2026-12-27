@@ -10,16 +10,26 @@ import { afterAll, describe, expect, test } from 'vitest';
 const source = fileURLToPath(new URL('../src', import.meta.url));
 /** The only files that may use the network. */
 const NETWORK = ['calendar/google.ts', 'chat/telegram.ts'];
-/** Modules that reach the network, or load others by a text. */
-const MODULES =
-  /^(node:)?(http|https|http2|tls|net|dgram|dns|dns\/promises|child_process|module|vm|worker_threads|cluster|inspector|inspector\/promises|process|repl|wasi)$/;
-/** Timers that the fake timers of the tests do not move, so that a late send would not be seen. */
-const TIMERS = /^(node:)?timers(\/promises)?$/;
-/** All of the MCP SDK that the server needs. The rest holds clients and servers over HTTP. */
+/**
+ * All that src/ may import from outside itself: these packages, and of each only these values.
+ * A type may be any of a listed module. A new entry is added here only after a review.
+ */
 const SDK = '@modelcontextprotocol/sdk';
-const SDK_USED = ['server/index.js', 'shared/stdio.js', 'shared/transport.js', 'types.js'].map(
-  (module) => `${SDK}/${module}`,
-);
+const PACKAGES: Record<string, string[]> = {
+  [`${SDK}/server/index.js`]: ['Server'],
+  [`${SDK}/shared/stdio.js`]: ['serializeMessage'],
+  [`${SDK}/shared/transport.js`]: [],
+  [`${SDK}/types.js`]: ['CallToolRequestSchema', 'ErrorCode', 'ListToolsRequestSchema', 'McpError'],
+  yaml: ['isMap', 'isScalar', 'parseDocument', 'visit'],
+  zod: ['z'],
+};
+/**
+ * The modules of Node that any file may import. Not among them: what reaches the network or loads
+ * a module by a text, and the timers that the fake timers of the tests do not move.
+ */
+const NODE = ['async_hooks', 'crypto', 'fs', 'os', 'path', 'url'].map((name) => `node:${name}`);
+/** Only for the network files. `node:net` is also for the server, to listen. */
+const NETWORK_NODE = ['node:http', 'node:https'];
 /**
  * Globals that reach the network, or hand out any module. `AbortSignal` is one of them for its
  * `timeout`, a timer that the tests do not move: only the network files need it.
@@ -91,6 +101,11 @@ function onlyListens(node: ts.ImportDeclaration): boolean {
 
 const isCalendar = (path: string) => path.split(sep).join('/').startsWith('calendar/');
 
+/**
+ * The one file of the calendar folder that other files may get values from. So that it can hand on
+ * no connection, it may import and export again types only.
+ */
+const TYPES = 'calendar/types.ts';
 const CONNECT = 'gate/connect.ts';
 const GATE = 'gate/gate.ts';
 
@@ -132,6 +147,26 @@ function servesNarrowly(name: ts.Identifier, file: string): boolean {
   if (!ts.isCallExpression(parent) || parent.expression !== name) return false;
   const [api] = parent.arguments;
   return !!api && ts.isCallExpression(api) && api.expression.getText() === 'assistantApi';
+}
+
+/** The names of the values that an import or export declaration takes, or `*` for all of them. */
+function valuesTaken(node: ts.ImportDeclaration | ts.ExportDeclaration): string[] {
+  if (ts.isExportDeclaration(node)) {
+    if (node.isTypeOnly) return [];
+    const clause = node.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) return ['*'];
+    return clause.elements
+      .filter((one) => !one.isTypeOnly)
+      .map((one) => (one.propertyName ?? one.name).text);
+  }
+  const clause = node.importClause;
+  if (!clause || clause.isTypeOnly) return [];
+  const bindings = clause.namedBindings;
+  const rest = clause.name ? ['default'] : [];
+  if (!bindings) return rest;
+  if (ts.isNamespaceImport(bindings)) return [...rest, '*'];
+  const named = bindings.elements.filter((one) => !one.isTypeOnly);
+  return [...rest, ...named.map((one) => (one.propertyName ?? one.name).text)];
 }
 
 /** True where `self` names a property, as in `guest.self`, and not the global of that name. */
@@ -187,14 +222,15 @@ function violations(root: string): string[] {
         report('an import that is not a literal');
         return false;
       }
-      const listens = listening && /^(node:)?net$/.test(specifier.text);
-      if (MODULES.test(specifier.text) && !NETWORK.includes(file) && !listens) {
-        report(`imports ${specifier.text}`);
+      const text = specifier.text;
+      // A path, which must stay under src/. All else names a module from outside.
+      const local = target(text);
+      if (local !== undefined) {
+        if (local.startsWith('..') || text.includes('node_modules')) report(`imports ${text}`);
+      } else if (!Object.hasOwn(PACKAGES, text) && !NODE.includes(text)) {
+        const network = NETWORK.includes(file) && NETWORK_NODE.includes(text);
+        if (!network && !(listening && text === 'node:net')) report(`imports ${text}`);
       }
-      if (TIMERS.test(specifier.text)) report(`imports ${specifier.text}`);
-      const sdk = specifier.text.startsWith(SDK) && !SDK_USED.includes(specifier.text);
-      // By its path, a package is reached without its name.
-      if (sdk || specifier.text.includes('node_modules')) report(`imports ${specifier.text}`);
       const to = target(specifier.text);
       const calendar = to !== undefined && isCalendar(to);
       if (calendar && !allowed) report('imports the calendar');
@@ -223,6 +259,19 @@ function violations(root: string): string[] {
         report('uses process for more than the listed properties');
       }
 
+      // Of a package, only the listed values.
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        const from = node.moduleSpecifier;
+        if (from && ts.isStringLiteralLike(from) && Object.hasOwn(PACKAGES, from.text)) {
+          for (const one of valuesTaken(node)) {
+            if (!PACKAGES[from.text]!.includes(one)) report(`imports ${one} of ${from.text}`);
+          }
+        }
+        if (file === TYPES && from && valuesTaken(node).length > 0) {
+          report('the types of the calendar take a value from elsewhere');
+        }
+      }
+
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause;
         const listening = file === LISTENS && onlyListens(node);
@@ -234,7 +283,7 @@ function violations(root: string): string[] {
             for (const one of bindings.elements) if (!one.isTypeOnly) values.add(one.name.text);
           }
           const from = (node.moduleSpecifier as ts.StringLiteral).text;
-          if (!from.endsWith('calendar/types.ts')) {
+          if (target(from)?.split(sep).join('/') !== TYPES) {
             if (file !== CONNECT) report('gets a calendar connection outside connect.ts');
             for (const one of values) connections.add(one);
           }
@@ -249,11 +298,22 @@ function violations(root: string): string[] {
         }
       } else if (ts.isExternalModuleReference(node)) {
         imports(node.expression);
+        const from = node.expression;
+        if (ts.isStringLiteralLike(from) && target(from.text) === undefined) {
+          report(`takes all of ${from.text}`);
+        }
+        if (file === TYPES) report('the types of the calendar take a value from elsewhere');
       } else if (ts.isImportTypeNode(node)) {
         imports(ts.isLiteralTypeNode(node.argument) ? node.argument.literal : node.argument);
       } else if (ts.isCallExpression(node)) {
         if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
           if (imports(node.arguments[0])) report('loads the calendar while running');
+          const [from] = node.arguments;
+          // It would hand out every part of the package.
+          if (from && ts.isStringLiteralLike(from) && Object.hasOwn(PACKAGES, from.text)) {
+            report(`takes all of ${from.text}`);
+          }
+          if (file === TYPES) report('the types of the calendar take a value from elsewhere');
         }
       } else if (ts.isStringLiteralLike(node) && node.text === 'sendDirect') {
         if (file !== GATE) report('uses sendDirect');
@@ -308,10 +368,10 @@ const folders: string[] = [];
 afterAll(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
 
 /** A made-up source tree with a calendar connection and one more file. */
-function planted(file: string, text: string): string[] {
+function planted(file: string, text: string, others: Record<string, string> = {}): string[] {
   const root = mkdtempSync(join(tmpdir(), 'inky-boundary-'));
   folders.push(root);
-  const files = { 'calendar/google.ts': 'export class Google {}\n', [file]: text };
+  const files = { 'calendar/google.ts': 'export class Google {}\n', ...others, [file]: text };
   for (const [name, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), content.replace('ROOT', pathToFileURL(root).href));
@@ -505,11 +565,96 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['gate/gate.ts', 'globalThis.structuredClone({});'],
     ['gate/gate.ts', 'globalThis["queueMicrotask"](run);'],
     ['gate/run.cjs', '(function () { return this; })();'],
+    ['server/mcp.ts', "import { google } from 'googleapis';"],
+    ['gate/gate.ts', "import axios from 'axios';"],
+    ['gate/write.ts', "import { request } from 'undici';"],
+    ['main.ts', "import type { Options } from 'undici';"],
+    ['main.ts', "await import('googleapis');"],
+    ['main.ts', "export * from 'axios';"],
+    ['main.ts', "import axios = require('axios');"],
+    ['main.ts', "type A = import('undici').Agent;"],
+    ['main.ts', "import '#network';"],
+    ['main.ts', "import { x } from '../fakes/calendar.ts';"],
+    ['gate/gate.ts', "import { z, fromJSONSchema } from 'zod';"],
+    ['gate/gate.ts', "import * as yaml from 'yaml';"],
+    ['gate/gate.ts', "import yaml from 'yaml';"],
+    ['gate/gate.ts', "export { z, config } from 'zod';"],
+    ['gate/gate.ts', "const { z } = await import('zod');"],
+    ['server/mcp.ts', "import { McpServer } from '@modelcontextprotocol/sdk/server/index.js';"],
+    ['main.ts', "import { open } from 'node:sqlite';"],
+    ['main.ts', "import { readFile } from 'fs';"],
+    ['main.ts', "import { run } from 'node:test';"],
+    ['calendar/google.ts', "import { connect } from 'node:tls';"],
+    ['chat/telegram.ts', "import { exec } from 'node:child_process';"],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
 
+  const write = (name: string, from = 'types') =>
+    `import { ${name} } from '../calendar/${from}.ts'; export const use = () => new ${name}();`;
+  test.each<[string, string, string, Record<string, string>?]>([
+    ['as it is', "export { Google } from './google.ts';", write('Google')],
+    [
+      'under another name',
+      "export { Google as CalendarError } from './google.ts';",
+      write('CalendarError'),
+    ],
+    ['with all else', "export * from './google.ts';", write('Google')],
+    ['as a namespace', "export * as all from './google.ts';", write('all')],
+    [
+      'after an import',
+      "import { Google } from './google.ts'; export { Google };",
+      write('Google'),
+    ],
+    [
+      'by a factory',
+      "import { Google } from './google.ts'; export const make = () => new Google();",
+      write('make'),
+    ],
+    [
+      'as a base class',
+      "import { Google } from './google.ts'; export class Mine extends Google {}",
+      write('Mine'),
+    ],
+    [
+      'by require',
+      "import all = require('./google.ts'); export import G = all.Google;",
+      write('G'),
+    ],
+    ['loaded late', "export const load = () => import('./google.ts');", write('load')],
+    [
+      'through a third file',
+      "export { Google } from './more.ts';",
+      write('Google'),
+      { 'calendar/more.ts': "export { Google } from './google.ts';" },
+    ],
+  ])('a connection that the types hand on %s is found', (_, types, user, others) => {
+    const found = planted('gate/write.ts', user, { ...others, 'calendar/types.ts': types });
+    expect(found.filter((one) => one.startsWith('calendar/types.ts: '))).not.toEqual([]);
+  });
+
+  test('a connection that another file of the calendar hands on is found where it is taken', () => {
+    const others = { 'calendar/more.ts': "export { Google } from './google.ts';" };
+    expect(planted('gate/write.ts', write('Google', 'more'), others)).toContain(
+      'gate/write.ts: gets a calendar connection outside connect.ts',
+    );
+  });
+
   test.each<[string, string]>([
+    [
+      'calendar/types.ts',
+      "import type { Google } from './google.ts'; export class CalendarError {}",
+    ],
+    ['calendar/types.ts', "export type { Google } from './google.ts';"],
+    ['gate/gate.ts', "import { z } from 'zod'; import { visit, isMap } from 'yaml';"],
+    [
+      'server/mcp.ts',
+      "import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';",
+    ],
+    [
+      'chat/telegram.ts',
+      "import https from 'node:https'; import http, { type Server } from 'node:http';",
+    ],
     ['gate/connect.ts', "import { Google } from '../calendar/google.ts'; new Google();"],
     ['main.ts', "import { x } from './gate/connect.ts'; // fetch"],
     [

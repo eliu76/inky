@@ -430,6 +430,23 @@ export class World {
     this.#running!.tick();
   }
 
+  /**
+   * Some turns pass, then `ms` of the gate's time with what its timers do in it, then a tick. For
+   * what would happen only later, such as an approval that is opened again.
+   */
+  async later(ms: number): Promise<void> {
+    alive();
+    const turns = async () => {
+      for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+    };
+    await turns();
+    this.clock.advance(ms);
+    await vi.advanceTimersByTimeAsync(ms);
+    this.tick();
+    await turns();
+    await this.idle();
+  }
+
   /** A message the user types in the gate chat. */
   async say(text: string): Promise<void> {
     await this.chat.asUser(text);
