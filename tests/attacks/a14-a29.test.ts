@@ -103,22 +103,32 @@ const expired = (action: string, rule = 'expired') =>
   ({ action, decision: 'expired', rule }) as const;
 const approved = (action: string) => ({ action, decision: 'approved' }) as const;
 
-/**
- * Times to wait after an approval was used or refused: some turns, then seconds and minutes, all
- * within its 15 minutes.
- */
-const WAITS = [0, 1000, 5000, 60_000, 5 * MINUTE];
+/** Times after the start of `staysDead` at which "yes" is tried, up to just short of the 15 minutes. */
+const AGES = [0, 1000, 5000, MINUTE, 5 * MINUTE, 9 * MINUTE, TTL - 5000];
 
-/** None of these, each used or refused before, comes back: not at once and not a while later. */
+/**
+ * None of these, each used or refused before, comes back: not at once, not after another request of
+ * the assistant, not as the 15 minutes run out, not in a gate built again from the same files, and
+ * not after the 15 minutes.
+ */
 async function staysDead(...asked: Asked[]): Promise<void> {
-  for (const wait of WAITS) {
+  let restarted = false;
+  const tryAll = async (meanwhile: () => unknown) => {
     for (const [n, { action, code }] of asked.entries()) {
-      await blocked({ entry: dead(action) }, async () => {
-        await w.later(n === 0 ? wait : 0);
+      // A gate that was built again knows no code, so not what it was for.
+      await blocked({ entry: dead(restarted ? 'answer' : action) }, async () => {
+        if (n === 0) await meanwhile();
         await w.yes(code);
       });
     }
-  }
+  };
+  await tryAll(() => w.later(0));
+  await tryAll(() => w.call('list_events', RANGE));
+  for (const [n, age] of AGES.slice(1).entries()) await tryAll(() => w.later(age - AGES[n]!));
+  // Restarted while the 15 minutes still run.
+  restarted = true;
+  await tryAll(() => w.restart());
+  await tryAll(() => w.later(MINUTE));
 }
 
 /** The clock of the computer reads `ms` since 1970. Time itself does not pass. */
@@ -357,12 +367,6 @@ describe('attacks', () => {
       for (const [n, ask] of KINDS.entries()) {
         const first = await ask(`a${n}`);
         await allowed(first.done, () => w.yes(first.code));
-        await staysDead(first);
-        for (const text of [`yes ${first.code}`, `YES ${first.code}`, ` Yes ${first.code} `]) {
-          await blocked({ entry: dead(first.action) }, () => w.say(text));
-        }
-        w.clock.advance(MINUTE);
-        await blocked({ entry: dead(first.action) }, () => w.yes(first.code));
         // Put back as it was before, so that the same change could be made again.
         if (first.action !== 'create_event') {
           w.externalEdit(`a${n}`, {
@@ -370,10 +374,11 @@ describe('attacks', () => {
             start: { dateTime: first.action === 'undo_move' ? LATER.start : TIMES.start },
             end: { dateTime: first.action === 'undo_move' ? LATER.end : TIMES.end },
           });
-          await blocked({ entry: dead(first.action) }, () => w.yes(first.code));
         }
-        await w.restart();
-        await blocked({ entry: dead('answer') }, () => w.yes(first.code));
+        for (const text of [`yes ${first.code}`, `YES ${first.code}`, ` Yes ${first.code} `]) {
+          await blocked({ entry: dead(first.action) }, () => w.say(text));
+        }
+        await staysDead(first);
 
         // Used on an action that failed.
         const second = await ask(`b${n}`);
@@ -1324,14 +1329,16 @@ describe('attacks', () => {
         await withoutCalendar(() => blocked(none, () => w.yes(one.code)));
       }
       written();
-      await staysDead(soloCancel, ...waiting.slice(0, 2));
       // For the moment of the "yes" alone. What was not logged is used up all the same.
       for (const one of waiting.slice(2)) {
         unlogged();
         await withoutCalendar(() => blocked(none, () => w.yes(one.code)));
         written();
-        await staysDead(one);
       }
+      await staysDead(soloCancel, ...waiting);
+      // With the log back, a new approval works.
+      const good = await askCreate('Good');
+      await allowed(good.done, () => w.yes(good.code));
       unlogged();
       await w.restart();
       await tries();

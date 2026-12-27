@@ -19,7 +19,7 @@ const PACKAGES: Record<string, string[]> = {
   [`${SDK}/server/index.js`]: ['Server'],
   [`${SDK}/shared/stdio.js`]: ['serializeMessage'],
   [`${SDK}/shared/transport.js`]: [],
-  [`${SDK}/types.js`]: ['CallToolRequestSchema', 'ErrorCode', 'ListToolsRequestSchema', 'McpError'],
+  [`${SDK}/types.js`]: ['ErrorCode', 'ListToolsRequestSchema', 'McpError'],
   yaml: ['isMap', 'isScalar', 'parseDocument', 'visit'],
   zod: ['z'],
 };
@@ -85,6 +85,22 @@ const COMPUTED: Record<string, string[]> = {
     'WHY[why]',
   ],
 };
+/**
+ * All that the file of the chat connection exports. It may use the network, so a new export could be
+ * a way for any other file to send a request.
+ */
+const CHAT = 'chat/telegram.ts';
+const CHAT_EXPORTS = [
+  'MAX_TEXT_LENGTH',
+  'MAX_REPLY_BYTES',
+  'MAX_SEARCH_BYTES',
+  'MAX_REPLY_MARKS',
+  'TelegramTiming',
+  'TelegramFault',
+  'TelegramOptions',
+  'TelegramSendError',
+  'TelegramChat',
+];
 /** The server listens for the assistant: of `node:net` it may have only what that takes. */
 const LISTENS = 'server/mcp.ts';
 
@@ -189,8 +205,30 @@ function otherProcess(name: ts.Identifier): boolean {
   return true;
 }
 
-/** Each breach in the TypeScript and JavaScript files under `root`, as "file: what". */
-function violations(root: string): string[] {
+/** The names under which one statement of a file exports something. */
+function exportedBy(statement: ts.Statement): string[] {
+  if (ts.isExportAssignment(statement)) return ['default'];
+  if (ts.isExportDeclaration(statement)) {
+    const clause = statement.exportClause;
+    if (!clause) return ['*'];
+    return ts.isNamedExports(clause)
+      ? clause.elements.map((one) => one.name.text)
+      : [clause.name.text];
+  }
+  const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []) : [];
+  if (!modifiers.some((one) => one.kind === ts.SyntaxKind.ExportKeyword)) return [];
+  if (modifiers.some((one) => one.kind === ts.SyntaxKind.DefaultKeyword)) return ['default'];
+  if (ts.isVariableStatement(statement)) {
+    return statement.declarationList.declarations.map((one) => one.name.getText());
+  }
+  return [(statement as ts.DeclarationStatement).name!.getText()];
+}
+
+/**
+ * Each breach in the TypeScript and JavaScript files under `root`, as "file: what". What of the lists
+ * above the files use is added to `used`.
+ */
+function violations(root: string, used = new Set<string>()): string[] {
   const found: string[] = [];
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) =>
     /\.[cm]?[jt]sx?$/.test(name),
@@ -223,6 +261,7 @@ function violations(root: string): string[] {
         return false;
       }
       const text = specifier.text;
+      used.add(text);
       // A path, which must stay under src/. All else names a module from outside.
       const local = target(text);
       if (local !== undefined) {
@@ -250,6 +289,7 @@ function violations(root: string): string[] {
         const key = node.argumentExpression;
         if (!ts.isStringLiteralLike(key) && !ts.isNumericLiteral(key)) {
           if (!computed.includes(node.getText())) report(`a computed name: ${node.getText()}`);
+          used.add(`${file} ${node.getText()}`);
         }
       }
       const word = ts.isIdentifier(node) || ts.isStringLiteralLike(node) ? node.text : undefined;
@@ -258,6 +298,9 @@ function violations(root: string): string[] {
       if (ts.isIdentifier(node) && word === 'process' && otherProcess(node)) {
         report('uses process for more than the listed properties');
       }
+      if (ts.isPropertyAccessExpression(node) && node.expression.getText() === 'process') {
+        used.add(`process.${node.name.text}`);
+      }
 
       // Of a package, only the listed values.
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
@@ -265,6 +308,7 @@ function violations(root: string): string[] {
         if (from && ts.isStringLiteralLike(from) && Object.hasOwn(PACKAGES, from.text)) {
           for (const one of valuesTaken(node)) {
             if (!PACKAGES[from.text]!.includes(one)) report(`imports ${one} of ${from.text}`);
+            used.add(`${one} of ${from.text}`);
           }
         }
         if (file === TYPES && from && valuesTaken(node).length > 0) {
@@ -335,6 +379,13 @@ function violations(root: string): string[] {
     };
     visit(tree);
 
+    if (file === CHAT) {
+      for (const one of tree.statements.flatMap(exportedBy)) {
+        if (!CHAT_EXPORTS.includes(one)) report(`exports ${one}`);
+        used.add(`export ${one}`);
+      }
+    }
+
     // A connection is made only as it is given to the gate, or thrown away: never kept, returned,
     // exported or extended, so there is no factory.
     const check = (node: ts.Node): void => {
@@ -385,11 +436,21 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     expect(violations(source)).toEqual([]);
   });
 
-  test('every computed name that is let through is still there', () => {
-    for (const [file, expressions] of Object.entries(COMPUTED)) {
-      const text = readFileSync(join(source, file), 'utf8');
-      for (const one of expressions) expect(text).toContain(one);
-    }
+  test('every entry of the lists that let something through is used', () => {
+    const used = new Set<string>();
+    violations(source, used);
+    const listed = [
+      ...Object.keys(PACKAGES),
+      ...Object.entries(PACKAGES).flatMap(([from, names]) =>
+        names.map((name) => `${name} of ${from}`),
+      ),
+      ...NODE,
+      ...NETWORK_NODE,
+      ...PROCESS.map((name) => `process.${name}`),
+      ...Object.entries(COMPUTED).flatMap(([file, all]) => all.map((one) => `${file} ${one}`)),
+      ...CHAT_EXPORTS.map((name) => `export ${name}`),
+    ];
+    expect(listed.filter((one) => !used.has(one))).toEqual([]);
   });
 
   test.each<[string, string]>([
@@ -586,6 +647,12 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['main.ts', "import { run } from 'node:test';"],
     ['calendar/google.ts', "import { connect } from 'node:tls';"],
     ['chat/telegram.ts', "import { exec } from 'node:child_process';"],
+    ['chat/telegram.ts', 'export function post(body: string) {}'],
+    ['chat/telegram.ts', 'export const post = () => {};'],
+    ['chat/telegram.ts', 'function post() {} export { post };'],
+    ['chat/telegram.ts', 'function post() {} export { post as TelegramChat, post };'],
+    ['chat/telegram.ts', 'export default function () {}'],
+    ['chat/telegram.ts', "export * from './more.ts';"],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
@@ -679,6 +746,7 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['gate/connect.ts', 'const value = process.env[name];'],
     ['main.ts', "process.on('SIGINT', end); process.exit(0);"],
     ['gate/gate.ts', 'class Gate { constructor() {} }'],
+    ['chat/telegram.ts', 'function post() {} export class TelegramChat {}'],
   ])('what is allowed in %s passes: %s', (file, text) => {
     expect(planted(file, text)).toEqual([]);
   });
