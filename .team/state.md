@@ -25,7 +25,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
-| T12 | doing | backend-dev | 0 | Sent, with the leftovers of the T11 review |
+| T12 | review | reviewer | 0 | Built, scope clean. Lead's run in a clean copy of the commit: 29 tried, 29 blocked, PASSED; suite 1999 pass, 1 skipped |
 | T13 | todo | backend-dev | 0 | |
 | T14 | rework | backend-dev | 1 | T14b review 1 FAIL: closing Inky during a write leaves the log without a result; a 10 MB reply delays "stop" by up to 1.2 s. Rework 1 sent |
 | T15 | todo | backend-dev | 0 | |
@@ -161,3 +161,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T11 rework 1 built. Flaky: one process test in `access.test.ts` failed once for the developer while two agents were busy; 5 of 5 in the lead's run. Watch it. T15 must allow `createServer` in `main.ts` for `control/stop.sock` in `boundary.test.ts`.
 - 2026-12-27: T11 PASS, 13 of 18 tasks done. Cause of the flaky process test in `access.test.ts`: its 4 s wait for the start runs out on a very busy computer (3 of 3 with 48 busy processes, 10 of 10 pass otherwise); fixed in T12.
 - 2026-12-27: T14b review 1 FAIL, two unlikely gaps, both sent back. Unverified, for the user's check with a real account: that 400, 401, 403 and 429 from Google always mean that nothing changed (Google's documentation cannot be reached from here).
+- 2026-12-27: T12 built: `pnpm attacks` passes for the first time, 29 of 29 blocked. "stop" and "start" from the assistant's chat are tested in T15, with the relay.
