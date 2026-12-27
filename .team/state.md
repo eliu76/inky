@@ -22,7 +22,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
 | T9b | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T10 and T15 |
 | T10 | review | reviewer | 3 | Rework 3 built, scope clean. Lead's run: 1715 pass, 1 skipped (root). Reviewed together with T10b |
-| T10b | doing | backend-dev | 0 | Limit of 20 changes an hour without a code (R1A). Sent |
+| T10b | review | reviewer | 0 | Built, scope clean. Lead's run: 1797 pass, 1 skipped (root). `policy.yaml` gained only the approved limit |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
 | T11 | todo | backend-dev | 0 | |
 | T12 | todo | backend-dev | 0 | |
@@ -150,3 +150,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: User on T10, in writing, answering "A. Speed up both places and add a limit ... after 20 changes in an hour, each further one needs your code" and "May I also keep fixing T10 without asking each time, as long as each round finds only smaller or rarer problems? I'd still ask before changing any of your rules.": "sure sure". So: the limit of 20 an hour is approved as a new rule (it only makes the gate stricter), and further T10 rounds need no question while the findings get smaller or rarer.
 - 2026-12-27: `pm` added the limit as R1A and attacks A27 to A29 (REQ-8); diff read by the lead, `plan.md` aligned. 18 tasks, 29 attacks.
 - 2026-12-27: T10 rework 3 built. Developer's times for the reviewer's floods: "stop" 11 to 33 ms (before up to 764). Results of the calendar are now handled one per turn, so requests at the same moment interleave more; the reviewer checks this. T10b started.
+- 2026-12-27: T10b built. The count is in `state/limit.json`, apart from `undo.json`. After damage or a clock set back, every solo change asks until the gate has run 60 minutes, then a new count starts by itself. Follow-ups: `.gitignore` needs `limit.json` (was not in the task's files); a solo undo question says "Guests may be notified again"; the setup guide (T15) must say that an older copy of `policy.yaml` needs the `limits` line. T10 and T10b sent to one review.
