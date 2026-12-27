@@ -28,7 +28,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T12 | done | backend-dev | 1 | PASS (2nd review). T12b (test gaps) built; lead's run in a clean copy: 2354 pass, 29 of 29 blocked. Its review waits for a slot |
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
-| T14 | doing | simplifier | 2 | T14b rework 2 built, scope clean. Lead's run: 2399 pass, 1 skipped; 29 of 29 blocked. Simplify step, then the third review |
+| T14 | review | reviewer | 2 | T14b rework 2, simplified; third review sent. Lead's run: 2397 pass, 1 skipped; 29 of 29 blocked |
 | T15 | review | reviewer | 1 | T15a rework 1, simplified. Second review sent, with both checks the user approved. T15b waits for T14 |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | todo | simplifier | 0 | New: cleanup of the existing code, one part at a time, behaviour unchanged, each part reviewed. After T14, T15 and T16, before the final review |
@@ -185,3 +185,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: This session does not know the agent type `simplifier` yet ("not found"); it should load in a new session. Until then `backend-dev` does the simplify step and follows `.claude/agents/simplifier.md`. First use: T15a.
 - 2026-12-27: The agent type `simplifier` is available now. First simplify step (T15a, done by `backend-dev` under its rules): clearer polling loop, product file not shorter (710 lines), tests and fake 18 lines less. For T18: one place such as `src/net/` for `hasTooManyMarks` and the request code that `google.ts` and `telegram.ts` both hold; `STOP_EDGES` is twice in `gate/chat.ts` and `telegram.ts`.
 - 2026-12-27: T14b rework 2 built. Developer's times for "stop": up to 845 ms before, up to 52 after. Limits: a title, description or location of 100,000 characters, 2,000 guests, 100,000 events and guests or 16 million characters in one read, 8 MiB for one list; more is refused with a hint, never skipped. New failure `too_large`: accepted by the lead, a technical detail.
+- 2026-12-27: First run of the `simplifier` agent itself (T14b): bounds moved to `src/gate/bounds.ts`, `read.ts` 399 to 323 lines, two double tests merged. For T18: the two-day margin, `LAST_MS` and the sort by start are repeated in `write.ts` and `read.ts`; `nextTurn` in `google.ts` repeats `ownTurn` with a queue of its own; `perTurn` is in two test files.
