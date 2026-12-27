@@ -4,6 +4,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { SendUpdates } from '../calendar/types.ts';
 import type { Clock } from '../types.ts';
+import type { Restoring } from './message.ts';
 
 export const APPROVAL_TTL_MS = 15 * 60_000;
 /** Enough for one person to answer; a further question is refused until one closes. */
@@ -11,7 +12,7 @@ export const MAX_OPEN_APPROVALS = 5;
 
 /** Exactly what will be sent. */
 export type Proposal =
-  | {
+  | ({
       action: 'create_event' | 'undo_cancel';
       calendarId: string;
       eventId: string;
@@ -24,7 +25,8 @@ export type Proposal =
       timeZone: string;
       transparency: 'opaque' | 'transparent';
       sendUpdates: SendUpdates;
-    }
+      // Only for `undo_cancel`.
+    } & Restoring)
   | {
       action: 'move_event' | 'undo_move';
       calendarId: string;

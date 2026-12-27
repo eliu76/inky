@@ -360,7 +360,7 @@ describe('the access token', () => {
     async (_, call) => {
       const connection = await ready();
       api.next((response) => reply(response, 401));
-      expect(await failure(call(connection))).toBe('unreachable');
+      expect(await failure(call(connection))).toBe('try_again');
       expect(api.requests).toHaveLength(1);
       expect(api.refreshes).toHaveLength(1);
       expect(allowed).toEqual(['request']);
@@ -374,7 +374,7 @@ describe('the access token', () => {
     const connection = await ready();
     calendar.seed({ id: 'abc123', ...times });
     calendar.authExpired = true;
-    expect(await failure(connection.deleteEvent('abc123', options))).toBe('unreachable');
+    expect(await failure(connection.deleteEvent('abc123', options))).toBe('try_again');
     expect(await failure(connection.deleteEvent('abc123', options))).toBe('auth_expired');
     expect(api.requests).toHaveLength(1);
     expect(calendar.events()).toMatchObject([{ status: 'confirmed' }]);
@@ -406,7 +406,7 @@ describe('the access token', () => {
     ['400', (r) => reply(r, 400, { error: 'invalid_grant' }), 'auth_expired'],
     ['401', (r) => reply(r, 401, { error: 'invalid_client' }), 'auth_expired'],
     ['403', (r) => reply(r, 403), 'auth_expired'],
-    ['429', (r) => reply(r, 429), 'unreachable'],
+    ['429', (r) => reply(r, 429), 'try_again'],
     ['500', (r) => reply(r, 500), 'unreachable'],
     ['a redirect', (r) => void r.writeHead(307, { location: '/elsewhere' }).end(), 'unreachable'],
     ['not JSON', (r) => void r.end('<html>'), 'unreachable'],
@@ -437,16 +437,16 @@ describe('the access token', () => {
 const status = (code: number, body?: unknown) => (r: ServerResponse) => reply(r, code, body);
 const rate = (reason: string) => ({ error: { errors: [{ reason }] } });
 const ERRORS: [string, (response: ServerResponse) => void, string][] = [
-  ['400', status(400), 'unreachable'],
-  ['401', status(401), 'unreachable'],
-  ['403 without a reason', status(403), 'auth_expired'],
-  ['403, no rights', status(403, rate('forbidden')), 'auth_expired'],
-  ['403, rate limit', status(403, rate('rateLimitExceeded')), 'unreachable'],
-  ['403, user rate limit', status(403, rate('userRateLimitExceeded')), 'unreachable'],
+  ['400', status(400), 'turned_down'],
+  ['401', status(401), 'try_again'],
+  ['403 without a reason', status(403), 'turned_down'],
+  ['403, no rights', status(403, rate('forbidden')), 'turned_down'],
+  ['403, rate limit', status(403, rate('rateLimitExceeded')), 'try_again'],
+  ['403, user rate limit', status(403, rate('userRateLimitExceeded')), 'try_again'],
   ['404', status(404), 'not_found'],
   ['410', status(410), 'not_found'],
   ['412', status(412), 'conflict'],
-  ['429', status(429), 'unreachable'],
+  ['429', status(429), 'try_again'],
   ['405', status(405), 'unknown_result'],
   ['408', status(408), 'unknown_result'],
   ['500', status(500), 'unknown_result'],
@@ -581,7 +581,7 @@ describe('errors (criterion 4)', () => {
   });
 
   test.each<[number, string]>([
-    [403, 'auth_expired'],
+    [403, 'turned_down'],
     [412, 'conflict'],
   ])('a %i of which the text cannot be read keeps its status', async (code, kind) => {
     const connection = await ready({ timeoutMs: 2000 });
@@ -601,9 +601,9 @@ describe('errors (criterion 4)', () => {
       padding: ' '.repeat(length),
     });
     api.next(status(403, long(60_000)));
-    expect(await failure(connection.deleteEvent('abc123', options))).toBe('unreachable');
+    expect(await failure(connection.deleteEvent('abc123', options))).toBe('try_again');
     api.next(status(403, long(70_000)));
-    expect(await failure(connection.deleteEvent('abc123', options))).toBe('auth_expired');
+    expect(await failure(connection.deleteEvent('abc123', options))).toBe('turned_down');
   });
 
   test.each<[string, object]>([

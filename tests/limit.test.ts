@@ -28,7 +28,12 @@ import { init, layout } from '../src/main.ts';
 import type { GateResponse } from '../src/types.ts';
 
 /** Faults of one file, by its name: it cannot be opened, or a new one cannot be renamed into place. */
-const disk = vi.hoisted(() => ({ unopenable: '', unrenamable: '' }));
+const disk = vi.hoisted(() => ({
+  unopenable: '',
+  unrenamable: '',
+  /** Each sync and rename, in order, by the path of the file. */
+  steps: [] as string[],
+}));
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof import('node:fs')>();
   return {
@@ -41,7 +46,12 @@ vi.mock('node:fs', async (original) => {
     },
     renameSync: (from: string, to: string) => {
       if (disk.unrenamable && to.endsWith(disk.unrenamable)) throw new Error('disk full');
+      disk.steps.push(`rename ${from}`);
       real.renameSync(from, to);
+    },
+    fsyncSync: (fd: number) => {
+      disk.steps.push(`sync ${real.readlinkSync(`/proc/self/fd/${fd}`)}`);
+      real.fsyncSync(fd);
     },
   };
 });
@@ -100,7 +110,7 @@ function boot(connection: CalendarConnection = calendar): void {
 }
 
 beforeEach(() => {
-  Object.assign(disk, { unopenable: '', unrenamable: '' });
+  Object.assign(disk, { unopenable: '', unrenamable: '', steps: [] });
   folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-limit-')));
   policyPath = join(folder, 'policy.yaml');
   settingsPath = join(folder, 'settings.yaml');
@@ -811,5 +821,32 @@ describe('an approved change past the limit works as before', () => {
     await say('start');
     await say(`yes ${code}`);
     expect(writes()).toHaveLength(20);
+  });
+});
+
+describe('the file of the count is synced', () => {
+  test('when it is first made', () => {
+    const path = join(folder, 'made', 'limit.json');
+    mkdirSync(join(folder, 'made'));
+    disk.steps = [];
+    createCount(path, clock);
+    expect(disk.steps).toContain(`sync ${path}`);
+  });
+
+  test('before it takes the place of the old one, at every save', async () => {
+    disk.steps = [];
+    await gate.handle(
+      'create_event',
+      { title: 'Planning', ...LATER, guests: [] },
+      {
+        conversation: 'conversation-1',
+      },
+    );
+    const renames = disk.steps.filter((step) => /^rename .*limit\.json\./.test(step));
+    expect(renames.length).toBeGreaterThan(0);
+    for (const renamed of renames) {
+      const before = disk.steps.slice(0, disk.steps.indexOf(renamed));
+      expect(before).toContain(renamed.replace('rename', 'sync'));
+    }
   });
 });

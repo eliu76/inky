@@ -808,3 +808,23 @@ describe('the last check and what comes back (T4b review)', () => {
     expect(results).toHaveLength(3);
   });
 });
+
+describe('the visibility of a copy is part of what is approved (R3.3)', () => {
+  test('it changes the digest, and cannot be changed afterwards', () => {
+    const asked = (more: Partial<Create>) => {
+      const result = gate.ask({
+        actionId: 'act-visibility',
+        rule: 'undo_cancel.others',
+        proposal: proposal({ action: 'undo_cancel', ...more }),
+      });
+      if (!result.ok) throw new Error('not asked');
+      return result.approval;
+    };
+    const plain = asked({});
+    const hidden = asked({ visibility: 'private' });
+    const lost = asked({ visibility: 'private', visibilityLost: { was: 'other' } });
+    expect(new Set([plain, hidden, lost].map(({ digest }) => digest)).size).toBe(3);
+    expect(Object.isFrozen((lost.proposal as Create).visibilityLost)).toBe(true);
+    expect(() => Object.assign(hidden.proposal, { visibility: 'public' })).toThrow(TypeError);
+  });
+});

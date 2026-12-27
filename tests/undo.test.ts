@@ -38,6 +38,8 @@ const disk = vi.hoisted(() => ({
   unsynced: false,
   renamed: false,
   open: '',
+  /** Each sync and rename, in order, by the path of the file. */
+  steps: [] as string[],
 }));
 vi.mock('node:fs', async (original) => {
   const real = await original<typeof import('node:fs')>();
@@ -45,6 +47,7 @@ vi.mock('node:fs', async (original) => {
     ...real,
     renameSync: (from: string, to: string) => {
       if (to.endsWith('undo.json') && disk.after-- <= 0) throw new Error('disk full');
+      disk.steps.push(`rename ${from}`);
       real.renameSync(from, to);
       disk.renamed = to.endsWith('undo.json');
     },
@@ -53,6 +56,7 @@ vi.mock('node:fs', async (original) => {
         disk.renamed = false;
         throw new Error('input/output error');
       }
+      disk.steps.push(`sync ${real.readlinkSync(`/proc/self/fd/${fd}`)}`);
       real.fsyncSync(fd);
     },
     openSync: (path: string, flags: number, mode?: number) => {
@@ -104,6 +108,7 @@ beforeEach(() => {
     unsynced: false,
     renamed: false,
     open: '',
+    steps: [],
   });
   folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-undo-')));
   policyPath = join(folder, 'policy.yaml');
@@ -1553,5 +1558,19 @@ describe('a change stays cheap when there are many records', () => {
     expect(store.begin('second', proposal('b'), undefined, 'UTC')).toBeUndefined();
     expect(store.read().map((one) => [one.actionId, one.state])).toEqual([['first', 'done']]);
     expect(records()).toHaveLength(1);
+  });
+});
+
+describe('a new file of records is synced before it takes the place of the old one', () => {
+  test('at every save', async () => {
+    disk.steps = [];
+    await create();
+    await undo();
+    const renames = disk.steps.filter((step) => /^rename .*undo\.json\./.test(step));
+    expect(renames.length).toBeGreaterThan(1);
+    for (const renamed of renames) {
+      const before = disk.steps.slice(0, disk.steps.indexOf(renamed));
+      expect(before).toContain(renamed.replace('rename', 'sync'));
+    }
   });
 });

@@ -66,10 +66,24 @@ export interface CalendarConnection {
     options: { ifMatch: string; sendUpdates: SendUpdates },
   ): Promise<CalEvent>;
   deleteEvent(id: string, options: { ifMatch: string; sendUpdates: SendUpdates }): Promise<void>;
+  /** Ends what is being sent and sends nothing more. For the end of the gate. */
+  close?(): void;
 }
 
+/**
+ * `turned_down`: the service will not do this request. `try_again`: it did not do it just now, for
+ * an old token or too many requests. Both, like every kind but `unknown_result`, say after a write
+ * that nothing changed.
+ */
 export type CalendarErrorKind =
-  'unreachable' | 'auth_expired' | 'not_found' | 'conflict' | 'duplicate' | 'unknown_result';
+  | 'unreachable'
+  | 'auth_expired'
+  | 'turned_down'
+  | 'try_again'
+  | 'not_found'
+  | 'conflict'
+  | 'duplicate'
+  | 'unknown_result';
 
 export class CalendarError extends Error {
   readonly kind: CalendarErrorKind;

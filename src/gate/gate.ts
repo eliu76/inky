@@ -126,6 +126,8 @@ const STOPPED_UNSENT = '"stop" ended this before it was sent. Nothing was change
 const failures: Record<Failure, true> = {
   unreachable: true,
   auth_expired: true,
+  turned_down: true,
+  try_again: true,
   not_found: true,
   conflict: true,
   duplicate: true,
@@ -242,6 +244,9 @@ const REFUSALS = {
 const NOT_READ: Partial<Record<Failure, string>> = {
   unreachable: 'Your calendar could not be reached. Try again later.',
   auth_expired: 'Access to your calendar has expired. It has to be connected again.',
+  turned_down:
+    'Your calendar turned the request down. Check the settings and your rights to this calendar.',
+  try_again: 'Your calendar did not take the request just now. Try again later.',
   not_found: 'The calendar was not found. Check the settings.',
   not_connected: 'No calendar is connected.',
 };
@@ -355,6 +360,11 @@ export class Gate implements GateApi {
 
   get calendarConnected(): boolean {
     return this.#calendar !== undefined;
+  }
+
+  /** For the end of the gate process: nothing of the calendar stays open. */
+  close(): void {
+    this.#calendar?.close?.();
   }
 
   connectChat(chat: ChatHooks): void {

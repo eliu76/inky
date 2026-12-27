@@ -36,6 +36,8 @@ const broken = vi.hoisted(() => new Set<string>());
 const unopenable = vi.hoisted(() => new Map<string, string>());
 // Lets a test change the folder while a file is being put in place.
 const during = vi.hoisted(() => ({ rename: undefined as (() => void) | undefined }));
+/** Each sync and rename, in order, by the path of the file. */
+const steps = vi.hoisted(() => [] as string[]);
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   const failing = <F extends (...args: never[]) => unknown>(name: string, real: F) =>
@@ -50,7 +52,12 @@ vi.mock('node:fs', async (importOriginal) => {
       if (code) throw Object.assign(new Error(`injected: ${code}`), { code });
       return fs.openSync(...args);
     },
+    fsyncSync: (fd: number) => {
+      steps.push(`sync ${fs.readlinkSync(`/proc/self/fd/${fd}`)}`);
+      fs.fsyncSync(fd);
+    },
     renameSync: failing('rename', (from: string, to: string) => {
+      steps.push(`rename ${from}`);
       fs.renameSync(from, to);
       // Only for the file that holds the state, so that a test can move folders in the hook.
       if (to.endsWith('stop.json')) during.rename?.();
@@ -157,6 +164,7 @@ beforeEach(() => {
   broken.clear();
   unopenable.clear();
   during.rename = undefined;
+  steps.length = 0;
   boot();
 });
 
@@ -1607,4 +1615,43 @@ describe('the state folder is known by its ID file', () => {
       expect(open.filter((target) => target.startsWith(folder))).toEqual([]);
     },
   );
+});
+
+describe('the stop state is synced', () => {
+  const syncedBeforeRenamed = () => {
+    const renames = steps.filter((step) => /^rename .*stop\.json\./.test(step));
+    expect(renames).toHaveLength(1);
+    const before = steps.slice(0, steps.indexOf(renames[0]!));
+    expect(before).toContain(renames[0]!.replace('rename', 'sync'));
+  };
+
+  test('when it is first made, with the ID of its folder', () => {
+    const made = join(folder, 'made');
+    mkdirSync(made);
+    steps.length = 0;
+    createState(join(made, 'stop.json'), clock);
+    expect(steps).toContain(`sync ${join(made, 'stop.json')}`);
+    expect(steps).toContain(`sync ${join(made, 'id')}`);
+  });
+
+  test('before a "stop" takes the place of the old state', () => {
+    steps.length = 0;
+    expect(state.stop()).toEqual({ saved: true });
+    syncedBeforeRenamed();
+  });
+
+  test('before a "start" takes the place of the old state', () => {
+    state.stop();
+    steps.length = 0;
+    expect(state.start()).toEqual({ started: true });
+    syncedBeforeRenamed();
+  });
+
+  test('where a "stop" can only empty the file', () => {
+    broken.add('rename');
+    broken.add('unlink');
+    steps.length = 0;
+    expect(state.stop()).toEqual({ saved: true });
+    expect(steps).toContain(`sync ${stopPath}`);
+  });
 });

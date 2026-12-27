@@ -61,6 +61,8 @@ export type Refusal =
 export type Failure =
   | 'unreachable'
   | 'auth_expired'
+  | 'turned_down'
+  | 'try_again'
   | 'not_found'
   | 'conflict'
   | 'duplicate'

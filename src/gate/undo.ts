@@ -571,7 +571,7 @@ async function inspect(
   return { subject: others ? 'others' : 'solo', target };
 }
 
-function propose(entry: UndoRecord, found: Inspected, settings: Settings): Proposal & Restoring {
+function propose(entry: UndoRecord, found: Inspected, settings: Settings): Proposal {
   const { calendarId, eventId } = entry;
   const sendUpdates = found.subject === 'solo' ? 'none' : 'all';
   if (entry.kind === 'create') {
@@ -655,7 +655,7 @@ async function performUndo(
   store.spend(original);
   const done = { ...response, result: { ...response.result, undone: original } };
   if (proposal.action !== 'undo_cancel') return done;
-  const lost = (proposal as Restoring).visibilityLost;
+  const lost = proposal.visibilityLost;
   const noted = withNote(done, NOT_RESTORED);
   return lost ? withNote(noted, VISIBILITY_NOT_RESTORED) : noted;
 }
@@ -791,7 +791,7 @@ export async function runUndo(
         giveBack,
       );
       // No question was asked, which would have named it.
-      const lost = (proposal as Restoring).visibilityLost;
+      const lost = proposal.action === 'undo_cancel' ? proposal.visibilityLost : undefined;
       if (lost && response.status === 'ok') context.tell(visibilityLost(lost));
       return response;
     },

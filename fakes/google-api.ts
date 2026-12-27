@@ -53,11 +53,14 @@ export class FakeGoogleApi {
   readonly refreshes: ApiRequest[] = [];
   readonly baseUrl: string;
   readonly tokenUrl: string;
+  /** On 127.0.0.1. */
+  readonly port: number;
   #calendar: FakeCalendar;
   #answers: Answer[] = [];
   #tokenAnswers: Answer[] = [];
   #issued = new Set<string>();
   #close: () => Promise<void>;
+  #sockets: Set<Socket>;
 
   static async start(calendar: FakeCalendar): Promise<FakeGoogleApi> {
     let api: FakeGoogleApi | undefined;
@@ -69,18 +72,30 @@ export class FakeGoogleApi {
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
-    api = new FakeGoogleApi(calendar, `http://127.0.0.1:${port}`, async () => {
+    api = new FakeGoogleApi(calendar, `http://127.0.0.1:${port}`, sockets, async () => {
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     });
     return api;
   }
 
-  private constructor(calendar: FakeCalendar, origin: string, close: () => Promise<void>) {
+  private constructor(
+    calendar: FakeCalendar,
+    origin: string,
+    sockets: Set<Socket>,
+    close: () => Promise<void>,
+  ) {
     this.#calendar = calendar;
+    this.port = Number(new URL(origin).port);
     this.baseUrl = `${origin}/calendar/v3/`;
     this.tokenUrl = `${origin}/token`;
     this.#close = close;
+    this.#sockets = sockets;
+  }
+
+  /** The connections to it that are open now. */
+  get openConnections(): number {
+    return this.#sockets.size;
   }
 
   /** The next request to the calendar gets this answer. */

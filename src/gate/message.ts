@@ -265,7 +265,7 @@ export function writeQuestion(
     `Messages to guests: ${proposal.sendUpdates === 'all' ? 'sent' : 'not sent'}`,
   );
   if (proposal.action === 'undo_cancel') {
-    const { visibility, visibilityLost: lost } = proposal as Restoring;
+    const { visibility, visibilityLost: lost } = proposal;
     if (lost) after.push(visibilityLost(lost));
     else if (visibility) after.push(`Visibility: ${visibility}`);
     after.push(NOT_RESTORED);

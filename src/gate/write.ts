@@ -16,15 +16,7 @@ import { decide } from './decide.ts';
 import type { AskRequest, AskUserResult, ConfigPaths, Executor, Prepared } from './gate.ts';
 import { limitRule, type Limited, type Place } from './limit.ts';
 import type { LogEntry } from './log.ts';
-import {
-  limitReason,
-  shortened,
-  shown,
-  span,
-  summarise,
-  type QuestionContext,
-  type Restoring,
-} from './message.ts';
+import { limitReason, shortened, shown, span, summarise, type QuestionContext } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
 import {
   instant,
@@ -95,6 +87,8 @@ export const WRONG_CALENDAR =
 const CALENDAR_FAILED: Record<Exclude<Failure, 'stopped' | 'internal_error'>, string> = {
   unreachable: `Your calendar could not be reached. ${UNCHANGED}`,
   auth_expired: `Access to your calendar has expired. It has to be connected again. ${UNCHANGED}`,
+  turned_down: `Your calendar turned the request down. ${UNCHANGED} Check the settings and your rights to this calendar.`,
+  try_again: `Your calendar did not take the request just now. ${UNCHANGED} Try again later.`,
   not_found: `The event or the calendar was not found. ${UNCHANGED}`,
   conflict: `The event was changed just before, so nothing was changed.`,
   duplicate: `The calendar says this event is there already, so nothing new was created.`,
@@ -366,8 +360,7 @@ export async function perform(
   try {
     let written: CalEvent | undefined;
     if (proposal.action === 'create_event' || proposal.action === 'undo_cancel') {
-      const { timeZone, guests } = proposal;
-      const { visibility } = proposal as Restoring;
+      const { timeZone, guests, visibility } = proposal;
       written = await writer.insertEvent(
         {
           id: eventId,

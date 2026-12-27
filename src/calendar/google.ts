@@ -156,7 +156,11 @@ type Outgoing = {
  * Sends one request, at once, and gives the reply when its head is there. It is never sent again.
  * Rejects with `false` only if it cannot have left this computer: there was no connection yet.
  */
-function exchange(url: URL, { method, headers, body, signal }: Outgoing): Promise<IncomingMessage> {
+function exchange(
+  url: URL,
+  { method, headers, body, signal }: Outgoing,
+  open: Set<http.ClientRequest>,
+): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const secure = url.protocol === 'https:';
     let connected = false;
@@ -174,6 +178,8 @@ function exchange(url: URL, { method, headers, body, signal }: Outgoing): Promis
     request.on('socket', (socket) => {
       socket.once(secure ? 'secureConnect' : 'connect', () => (connected = true));
     });
+    open.add(request);
+    request.on('close', () => open.delete(request));
     request.on('response', resolve);
     request.on('error', failed);
     // Some endings, such as an unasked-for change of protocol, come without an error.
@@ -231,6 +237,9 @@ export class GoogleCalendar implements CalendarConnection {
   #tokenUrl: string;
   #timeoutMs: number;
   #access?: { token: string; until: number };
+  /** The requests whose exchange has not ended. */
+  #open = new Set<http.ClientRequest>();
+  #closed = false;
 
   constructor(options: GoogleOptions) {
     const { calendarId, credentials, beforeRequest, clock } = options;
@@ -342,6 +351,11 @@ export class GoogleCalendar implements CalendarConnection {
     if (reply.text !== '') throw new CalendarError('unknown_result');
   }
 
+  close(): void {
+    this.#closed = true;
+    for (const request of this.#open) request.destroy();
+  }
+
   // Internals.
 
   /**
@@ -406,18 +420,19 @@ export class GoogleCalendar implements CalendarConnection {
 
   /**
    * The kind of an error status that says the request was not carried out, or nothing for one that
-   * does not say so. The kinds have none for a request the service finds wrong: `unreachable`.
+   * does not say so.
    */
   #refusal({ status, text }: Reply): CalendarErrorKind | undefined {
     switch (status) {
       case 400:
+        return 'turned_down';
       // The token was not accepted: an old one, as far as anyone knows. Only a refused refresh
-      // says that access has expired. There is no kind for "try again".
+      // says that access has expired.
       case 401:
       case 429:
-        return 'unreachable';
+        return 'try_again';
       case 403:
-        return this.#isRateLimit(text) ? 'unreachable' : 'auth_expired';
+        return this.#isRateLimit(text) ? 'try_again' : 'turned_down';
       case 404:
       case 410:
         return 'not_found';
@@ -458,8 +473,9 @@ export class GoogleCalendar implements CalendarConnection {
     const writes = method !== 'GET';
 
     // No `await` between this and the send.
+    if (this.#closed) throw new CalendarError('unreachable');
     this.#beforeRequest();
-    const sending = exchange(url, outgoing);
+    const sending = exchange(url, outgoing, this.#open);
 
     let response: IncomingMessage;
     try {
@@ -498,8 +514,9 @@ export class GoogleCalendar implements CalendarConnection {
     };
     const asked = this.#clock.monotonicMs();
 
+    if (this.#closed) throw new CalendarError('unreachable');
     this.#beforeRequest('token_refresh');
-    const sending = exchange(new URL(this.#tokenUrl), outgoing);
+    const sending = exchange(new URL(this.#tokenUrl), outgoing, this.#open);
 
     let kind: CalendarErrorKind = 'unreachable';
     try {
@@ -507,6 +524,7 @@ export class GoogleCalendar implements CalendarConnection {
       // RFC 6749 section 5.2: a grant or client that is not accepted.
       const status = response.statusCode!;
       if (status === 400 || status === 401 || status === 403) kind = 'auth_expired';
+      if (status === 429) kind = 'try_again';
       if (status !== 200) {
         response.destroy();
         throw new Error('refused');

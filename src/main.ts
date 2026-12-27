@@ -266,8 +266,13 @@ export type RunningGate = {
 export type GateOptions = {
   home: string;
   clock?: Clock;
-  /** Tests only: a fake calendar. T14 makes the real one in `gate/connect.ts`. */
+  /** Tests only: a fake calendar. With one, Google is never used. */
   connector?: Connector;
+  /**
+   * Tests only: the port of a fake Google server on this computer. Nothing the owner or the
+   * assistant can write sets it, and it cannot name another host.
+   */
+  googleTestPort?: number;
   /** The gate's own chat. T15 gives the Telegram one here when there is a token for it. */
   chat?: ChatPort;
   /** The console. */
@@ -275,7 +280,7 @@ export type GateOptions = {
 };
 
 export async function startGate(options: GateOptions): Promise<RunningGate> {
-  const { home, clock = realClock, connector, chat } = options;
+  const { home, clock = realClock, connector, chat, googleTestPort } = options;
   const say = options.say ?? ((line: string) => console.error(line));
   const paths = layout(home);
   checkLocations(paths);
@@ -292,7 +297,16 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     const log = reportingLog(new ActionLog(paths.log, clock), clock, say);
     const guard = new CalendarGuard(new StopState(paths.stop, clock));
     const config = { policyPath: paths.policy, settingsPath: paths.settings };
-    const gate = connectGate({ clock, log, guard, config, undoPath: paths.undo, connector });
+    const gate = connectGate({
+      clock,
+      log,
+      guard,
+      config,
+      undoPath: paths.undo,
+      connector,
+      chat: chat !== undefined,
+      googleTestPort,
+    });
     const route =
       chat && new ChatRoute({ gate, port: chat, clock, log, settingsPath: paths.settings });
     // T15: listen on control/stop.sock here, and call `route.stopFromRelay()` for any bytes.
@@ -306,9 +320,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     const settings = loadSettings(paths.settings);
     if (!settings.ok) say(`The settings are invalid (${settings.reason}): everything is refused.`);
     if (!gate.calendarConnected) {
-      say(
-        'No calendar is connected: every calendar operation is refused. The Google connection is not built yet.',
-      );
+      say('No calendar is connected: every calendar operation is refused.');
     }
     if (!chat) {
       say(
@@ -331,6 +343,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       close: async () => {
         clearInterval(timer);
         await server.close();
+        gate.close();
         try {
           release();
         } catch (error) {

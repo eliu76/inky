@@ -407,7 +407,8 @@ describe('at start', () => {
       return parse(text, reviver);
     });
     try {
-      running = await startGate({ home, clock, chat, say: () => {} });
+      // The settings name Google, which without a connector would be used: still no calendar.
+      running = await startGate({ home, clock, chat, say: () => {}, connector: () => undefined });
     } finally {
       spy.mockRestore();
     }
