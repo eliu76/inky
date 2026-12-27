@@ -13,6 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
@@ -21,9 +22,11 @@ import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeClock } from '../fakes/clock.ts';
 import { FAKE_TOKEN, FAKE_USER, FakeTelegramApi, refuse, reply } from '../fakes/telegram-api.ts';
+import { ChatRoute } from '../src/gate/chat.ts';
 import {
   MAX_REPLY_BYTES,
   MAX_REPLY_MARKS,
+  MAX_SEARCH_BYTES,
   MAX_TEXT_LENGTH,
   TelegramChat,
   TelegramSendError,
@@ -34,10 +37,30 @@ import {
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import type { ChatMessage } from '../src/types.ts';
 
+/** What was flushed to disk and renamed, in order. */
+const disk = vi.hoisted(() => [] as string[]);
+vi.mock('node:fs', async (original) => {
+  const real = await original<typeof import('node:fs')>();
+  return {
+    ...real,
+    fsyncSync: (fd: number) => {
+      disk.push(real.fstatSync(fd).isDirectory() ? 'sync folder' : 'sync file');
+      real.fsyncSync(fd);
+    },
+    renameSync: (from: string, to: string) => {
+      disk.push('rename');
+      real.renameSync(from, to);
+    },
+  };
+});
+
+// Long limits, so that a busy machine fails nothing. A test that waits one out sets a short one.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 const TIMING: TelegramTiming = {
   pollSeconds: 1,
-  pollGraceMs: 500,
-  sendMs: 500,
+  pollGraceMs: 10_000,
+  sendMs: 10_000,
   firstPauseMs: 20,
   maxPauseMs: 80,
   handlerMs: 200,
@@ -97,11 +120,42 @@ function listening(options: Partial<TelegramOptions> = {}): TelegramChat {
   return made;
 }
 
-const until = (check: () => void) => vi.waitFor(check, { timeout: 4000, interval: 5 });
+const until = (check: () => void) => vi.waitFor(check, { timeout: 20_000, interval: 5 });
 const texts = () => received.map((one) => one.text);
 const polls = () => api.requests.filter((one) => one.method === 'getUpdates');
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const saved = () => JSON.parse(readFileSync(offsetPath, 'utf8'));
+
+/** The delays of the timers set from now on that are among these. */
+function timers(...of: number[]): () => number[] {
+  const spy = vi.spyOn(globalThis, 'setTimeout');
+  return () => spy.mock.calls.map((call) => call[1]!).filter((ms) => of.includes(ms));
+}
+
+/** The most CPU time used between two turns of the event loop, which other processes do not add to. */
+function busiest(): () => number {
+  let longest = 0;
+  let last = process.cpuUsage();
+  const look = () => {
+    const used = process.cpuUsage(last);
+    longest = Math.max(longest, (used.user + used.system) / 1000);
+    last = process.cpuUsage();
+  };
+  const timer = setInterval(look, 1);
+  return () => {
+    clearInterval(timer);
+    look();
+    return longest;
+  };
+}
+
+/** A reply of `getUpdates` with more parts than are parsed, and these fields in its update. */
+const crowded = (fields: string) =>
+  `{"ok":true,"result":[{${fields}"x":[${'1,'.repeat(MAX_REPLY_MARKS)}1]}]}`;
+
+const answerWith = (body: unknown, times = 1) => {
+  for (let i = 0; i < times; i++) api.next('getUpdates', (r) => reply(r, 200, body));
+};
 
 /** Sends one more message and waits for it, so that all before it have been handled. */
 async function marker(text = 'marker') {
@@ -268,7 +322,8 @@ describe('sending', () => {
 
   test.each(failures)('%s: rejects, once, certainly unsent: %s', async (_, unsent, answer) => {
     api.next('sendMessage', answer);
-    const error = await adapter()
+    const timing = _ === 'no reply in time' ? { ...TIMING, sendMs: 1000 } : TIMING;
+    const error = await adapter({ timing })
       .send('x')
       .then(
         () => undefined,
@@ -421,25 +476,19 @@ describe('faults', () => {
     '%s: reported as %s, and the polling goes on',
     async (_, fault, answer) => {
       api.next('getUpdates', answer);
-      listening();
+      const short = _ === 'no reply in time' ? { pollGraceMs: 500 } : {};
+      listening({ timing: { ...TIMING, ...short } });
       await marker('stop');
       expect(faults).toEqual([fault]);
     },
   );
 
   test('the pause grows to a bound, and a fault is reported once', async () => {
-    const times: number[] = [];
-    for (let i = 0; i < 6; i++) {
-      api.next('getUpdates', (r) => {
-        times.push(performance.now());
-        refuse(r, 500, 'x');
-      });
-    }
+    for (let i = 0; i < 6; i++) api.next('getUpdates', (r) => refuse(r, 500, 'x'));
+    const slept = timers(20, 40, 80, 160, 320);
     listening();
     await marker();
-    const gaps = times.slice(1).map((time, i) => time - times[i]);
-    [20, 40, 80, 80, 80].forEach((least, i) => expect(gaps[i]).toBeGreaterThanOrEqual(least - 2));
-    expect(Math.max(...gaps)).toBeLessThan(160);
+    expect(slept().slice(0, 6)).toEqual([20, 40, 80, 80, 80, 80]);
     expect(faults).toEqual(['server_error']);
   });
 
@@ -551,15 +600,9 @@ describe('hostile replies', () => {
     ['many updates', () => `{"ok":true,"result":[${'{},'.repeat(marks / 2)}{}]}`],
   ])('%s does not hold the event loop for 100 ms', async (_, body) => {
     const made = body();
-    let longest = 0;
-    let last = 0;
-    let timer: NodeJS.Timeout | undefined;
+    let worst: (() => number) | undefined;
     api.next('getUpdates', (r) => {
-      last = performance.now();
-      timer = setInterval(() => {
-        longest = Math.max(longest, performance.now() - last);
-        last = performance.now();
-      }, 1);
+      worst = busiest();
       reply(r, 200, made);
     });
     const chat = adapter();
@@ -567,8 +610,297 @@ describe('hostile replies', () => {
     const edges = /^[\s\p{P}\p{S}\uFE0F]+|[\s\p{P}\p{S}\uFE0F]+$/gu;
     chat.onMessage(async (message) => void message.text.replace(edges, ''));
     await until(() => expect(polls().length).toBeGreaterThanOrEqual(2));
-    clearInterval(timer);
-    expect(longest).toBeLessThan(100);
+    expect(worst!()).toBeLessThan(100);
+  });
+
+  const every = (from: number, step: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({ type: 'blockquote', offset: from + step * i }));
+  const empty = (entities: object[]) => entities.map((one) => ({ ...one, length: 0 }));
+  const dots = '.'.repeat(4094);
+  const emoji = '😀'.repeat(2047);
+
+  test.each([
+    ['dots between letters', `a${dots}a`, undefined],
+    ['spaces between letters', `a${' '.repeat(4094)}a`, undefined],
+    ['emoji between letters', `a${emoji}a`, undefined],
+    ['dots after an emoji', `😀${'.'.repeat(4090)}a`, undefined],
+    ['empty quotations between emoji', `a${emoji}a`, empty(every(1, 2, 2048))],
+    ['empty quotations among dots', `a${dots}a`, empty(every(0, 1, 4096))],
+    ['runs just short of the bound', `${`${'.'.repeat(64)}a`.repeat(63)}`, undefined],
+  ])('%s costs the adapter and the gate under 100 ms', async (_, text, entities) => {
+    const settingsPath = join(folder, 'settings.yaml');
+    const example = new URL('../config.example/settings.example.yaml', import.meta.url);
+    writeFileSync(settingsPath, readFileSync(example));
+    const chat = adapter();
+    const gate = { connectChat() {}, onLateResult() {}, openQuestions: () => [], stopped: false };
+    const notes: string[] = [];
+    let worst: (() => number) | undefined;
+    api.next('getUpdates', (r) => {
+      worst = busiest();
+      const message = api.message({ text, ...(entities ? { entities } : {}) });
+      reply(r, 200, { ok: true, result: [{ update_id: 1, message }] });
+    });
+    new ChatRoute({
+      gate: gate as never,
+      port: chat,
+      clock: new FakeClock('2020-01-01T00:00:00Z'),
+      log: { write: (entry) => void notes.push(entry.rule) },
+      settingsPath,
+    });
+    await until(() => expect(notes).toEqual(['not_an_answer']));
+    await until(() => expect(api.sent).toHaveLength(1));
+    expect(worst!()).toBeLessThan(100);
+  });
+
+  test.each([
+    ['empty quotations change nothing', 'st😀op', empty(every(0, 1, 6)), 'st😀op'],
+    ['a long run inside leaves no text', `a${dots.slice(0, 65)}a`, undefined, ''],
+    ['a short one stays', `a${dots.slice(0, 64)}a`, undefined, `a${dots.slice(0, 64)}a`],
+    [
+      'dots around "stop" stay',
+      `${dots.slice(0, 2000)}stop${dots.slice(0, 2000)}`,
+      undefined,
+      null,
+    ],
+    ['an emoji and spaces before "stop" stay', `🛑${' '.repeat(4000)}stop`, undefined, null],
+    ['the same before another word leave no text', `🛑${' '.repeat(4000)}start`, undefined, ''],
+  ])('%s', async (_, text, entities, expected) => {
+    const found = await mapped(() => api.say(text, entities ? { entities } : {}));
+    expect(found.text).toBe(expected ?? text);
+  });
+});
+
+describe('fields that a typed message does not have', () => {
+  const fields: [string, unknown][] = [
+    ['is_from_offline', true],
+    ['business_connection_id', 'b'],
+    ['guest_query_id', 'g'],
+    ['guest_bot_caller_user', { id: FAKE_USER }],
+    ['sender_chat', { id: -5 }],
+    ['added_later', {}],
+  ];
+
+  test.each(fields)('%s: cannot approve, and "stop" is as before', async (name, value) => {
+    listening();
+    api.say('yes 123456', { [name]: value });
+    api.say(' STOP! 🛑', { [name]: value });
+    await until(() => expect(received).toHaveLength(2));
+    expect(received.map((one) => one.forwarded)).toEqual([true, false]);
+  });
+
+  test('every field of an ordinary message leaves it unmarked', async () => {
+    const other = { id: 1 };
+    const found = await mapped(() =>
+      api.say('yes 123456', {
+        message_thread_id: 1,
+        is_topic_message: true,
+        direct_messages_topic: other,
+        edit_date: 5,
+        sender_tag: 'x',
+        sender_boost_count: 1,
+        entities: [{ type: 'bold', offset: 0, length: 3 }],
+        link_preview_options: {},
+        effect_id: '1',
+        paid_star_count: 1,
+        has_protected_content: true,
+        reply_to_message: other,
+        reply_to_story: other,
+        reply_to_checklist_task_id: 1,
+        reply_to_poll_option_id: '1',
+        external_reply: other,
+        quote: other,
+      }),
+    );
+    expect(found).toMatchObject({ forwarded: false, text: 'yes 123456' });
+  });
+});
+
+describe('messages too big to read', () => {
+  const stranger = { id: 5, type: 'private' };
+  const flood = (text: object) => api.say('', { from: stranger, chat: stranger, ...text });
+  // The pauses as they are in use.
+  const real = { ...TIMING, firstPauseMs: 1001, maxPauseMs: 30_000 };
+  const pauses = [1001, 2002, 4004, 8008, 16_016, 30_000];
+
+  test.each([
+    ['of too many parts', { rich_message: Array(MAX_REPLY_MARKS + 1).fill(1) }],
+    ['too long', { caption: 'a'.repeat(MAX_REPLY_BYTES) }],
+  ])('a flood of them, each %s, delays "stop" by one request each', async (_, field) => {
+    for (let i = 0; i < 7; i++) flood(field);
+    api.say('stop');
+    const slept = timers(...pauses);
+    listening({ timing: real });
+    await until(() => expect(texts()).toEqual(['stop']));
+    expect(slept()).toEqual([]);
+    const limits = polls().map((one) => one.body.limit);
+    expect(limits.slice(0, 9)).toEqual([10, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(faults).toEqual(['bad_reply', 'bad_update']);
+  });
+
+  test('large ones that can be read one at a time are all read, without a pause', async () => {
+    for (let i = 0; i < 4; i++) flood({ caption: 'a'.repeat(MAX_REPLY_BYTES / 2) });
+    api.say('stop');
+    const slept = timers(...pauses);
+    listening({ timing: real });
+    await until(() => expect(texts()).toContain('stop'));
+    expect(received).toHaveLength(5);
+    expect(slept()).toEqual([]);
+  });
+
+  test.each([
+    ['after its other fields', crowded('').replace(']}]}', '],"update_id" : 500 }]}')],
+    [
+      'past what is parsed',
+      `{"ok":true,"result":[{"x":"${'a'.repeat(3 * MAX_REPLY_BYTES)}","update_id":500}]}`,
+    ],
+    ['beside a text that imitates it', crowded('"t":"\\"update_id\\":9,","update_id":500,')],
+  ])('the number is found %s', async (_, body) => {
+    answerWith(body, 2);
+    api.say('a');
+    api.say('stop');
+    listening();
+    await until(() => expect(texts()).toEqual(['stop']));
+    expect(polls()[2].body.offset).toBe(501);
+    expect(faults).toEqual(['bad_reply', 'bad_update']);
+  });
+
+  const nameless = [
+    ['no number', crowded('')],
+    [
+      'a number too far on to be looked for',
+      `"${'a'.repeat(MAX_SEARCH_BYTES + MAX_REPLY_BYTES)}","update_id":9}`,
+    ],
+  ];
+
+  test.each(nameless)('with %s, the next known one is passed over', async (_, body) => {
+    answerWith({ ok: true, result: [{ update_id: 500, message: api.message({ text: 'one' }) }] });
+    answerWith(body, 2);
+    api.nextId = 502;
+    api.say('stop');
+    listening();
+    await until(() => expect(texts()).toEqual(['one', 'stop']));
+    expect(polls()[3].body.offset).toBe(502);
+    expect(faults).toEqual(['bad_reply', 'messages_missed']);
+  });
+
+  test('with no number and none known, ever fewer of the newest are asked for', async () => {
+    answerWith(crowded(''), 3);
+    api.say('stop');
+    listening();
+    await until(() => expect(texts()).toEqual(['stop']));
+    const offsets = polls().map((one) => one.body.offset);
+    expect(offsets.slice(0, 4)).toEqual([undefined, undefined, -100, -50]);
+    expect(faults).toEqual(['bad_reply', 'messages_missed']);
+    // Once something was read, its number is asked with again.
+    await until(() => expect(polls().at(-1)!.body.offset).toBe(501));
+  });
+
+  test('one that comes again after it was passed over is not asked for without pause', async () => {
+    answerWith(crowded('"update_id":500,'), 5);
+    const slept = timers(20, 40, 80);
+    api.nextId = 501;
+    listening();
+    await marker();
+    expect(slept().slice(0, 3)).toEqual([20, 40, 80]);
+  });
+});
+
+describe('what else must hold', () => {
+  const update = (id: number, text: string, date = api.now()) => ({
+    update_id: id,
+    message: api.message({ text, date }),
+  });
+
+  test.each([
+    ['far too high a number', { offset: Number.MAX_SAFE_INTEGER, date: 2_000_000_000 }],
+    ['a higher number in the same second', { offset: 900, date: 1_700_000_000 }],
+    ['far too high a number and time', { offset: 9e15, date: 9e15 }],
+  ])('a saved offset with %s swallows no "stop"', async (_, offset) => {
+    api.now = () => (offset.date < 9e15 ? offset.date : 1_700_000_000);
+    writeFileSync(offsetPath, JSON.stringify(offset));
+    api.say('Stop.');
+    listening();
+    await until(() => expect(texts()).toEqual(['Stop.']));
+  });
+
+  test('a saved time from days ahead is not believed, so nothing is kept back', async () => {
+    writeFileSync(offsetPath, JSON.stringify({ offset: 9e15, date: 9e15 }));
+    api.say('start');
+    listening();
+    await until(() => expect(texts()).toEqual(['start']));
+    expect(faults).toEqual(['offset_unreadable']);
+  });
+
+  test('the saved time is the latest seen', async () => {
+    api.say('one', { date: 200 });
+    api.say('two', { date: 100 });
+    listening();
+    await until(() => expect(saved()).toEqual({ offset: 502, date: 200 }));
+  });
+
+  test('no more than were asked for are taken from a reply', async () => {
+    answerWith({ ok: true, result: Array.from({ length: 15 }, (_, i) => update(i + 1, `${i}`)) });
+    api.nextId = 100;
+    listening();
+    await marker();
+    expect(texts()).toEqual([...Array.from({ length: 10 }, (_, i) => `${i}`), 'marker']);
+  });
+
+  test('what was handled is remembered when it cannot be saved', async () => {
+    const same = { ok: true, result: [update(500, 'one')] };
+    answerWith(same, 2);
+    api.nextId = 501;
+    listening({ offsetPath: join(folder, 'no-such-folder', 'telegram.json') });
+    await marker();
+    expect(texts()).toEqual(['one', 'marker']);
+  });
+
+  test('the file is on disk before it takes the place of the old one', async () => {
+    listening();
+    disk.length = 0;
+    api.say('one');
+    await until(() => expect(disk).toHaveLength(3));
+    expect(disk).toEqual(['sync file', 'rename', 'sync folder']);
+  });
+
+  test('a clock set back does not leave the offset in use', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    answerWith({ ok: true, result: [{ update_id: 900 }] });
+    api.next('getUpdates', (r) => {
+      now.mockReturnValue(500_000);
+      refuse(r, 500, 'x');
+    });
+    listening();
+    await until(() => expect(polls().length).toBeGreaterThanOrEqual(3));
+    expect(polls()[2].body.offset).toBeUndefined();
+  });
+
+  test('429 cannot ask for a wait of more than five minutes', async () => {
+    api.next('getUpdates', (r) => refuse(r, 429, 'x', { retry_after: 1e9 }));
+    const slept = timers(300_000, 1e12);
+    listening();
+    await until(() => expect(slept()).toEqual([300_000]));
+  });
+
+  test.each([
+    ['connect', true],
+    ['secureConnect', false],
+  ])('over TLS, "%s" leaves a failed send certainly unsent: %s', async (event, unsent) => {
+    vi.spyOn(https, 'request').mockImplementation(() => {
+      const request = Object.assign(new EventEmitter(), {
+        destroy() {},
+        end() {
+          const socket = new EventEmitter();
+          request.emit('socket', socket);
+          socket.emit(event);
+          request.emit('error', new Error('x'));
+        },
+      });
+      return request as never;
+    });
+    await expect(adapter({ testPort: undefined }).send('x')).rejects.toMatchObject({
+      certainlyNotSent: unsent,
+    });
   });
 });
 
@@ -586,9 +918,10 @@ describe('close', () => {
     const chat = listening({ timing: { ...TIMING, pollSeconds: 30 } });
     await until(() => expect(polls()).toHaveLength(1));
     await pause(30);
-    const start = performance.now();
-    await chat.close();
-    expect(performance.now() - start).toBeLessThan(100);
+    // The waits it cuts short last 30 s and more.
+    let ended = false;
+    void chat.close().then(() => (ended = true));
+    await vi.waitFor(() => expect(ended).toBe(true), { timeout: 10_000, interval: 5 });
     api.say('stop');
     await until(() => expect(api.openConnections).toBe(0));
     // The fake's own timer for a poll ends with its connection.
@@ -725,5 +1058,15 @@ describe('with the gate', () => {
     clock.advance(1000);
     api.say('start');
     await until(() => expect(stopped()).toBe(false));
+  });
+
+  test('a scheduled "stop" stops it, and a scheduled "start" does not start it', async () => {
+    await start();
+    api.say('stop', { is_from_offline: true });
+    await until(() => expect(stopped()).toBe(true));
+    clock.advance(1000);
+    api.say('start', { is_from_offline: true });
+    await until(() => expect(api.pending).toHaveLength(0));
+    expect(stopped()).toBe(true);
   });
 });

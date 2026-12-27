@@ -16,7 +16,12 @@
 // Telegram forgets an update once it is asked for those after it. The saved offset is never used
 // to ask: after a week without updates the next number is chosen at random, maybe a lower one, and
 // asking past it would drop a "stop" unseen. It only tells which updates were handled before, by
-// their number and time together. What is asked past is only what a reply of this process held.
+// their number and time together, and never keeps back a "stop". What is asked past is only what a
+// reply of this process held, or else one update too big to be read.
+//
+// Anyone can write to the bot, so nothing a sender can cause makes the polling wait. Each update
+// too big to be read still costs one request, one after another: passing over several at once
+// could drop a "stop" between them.
 
 import {
   closeSync,
@@ -41,8 +46,10 @@ const HOST = 'api.telegram.org';
 export const MAX_TEXT_LENGTH = 4096;
 /** Updates asked for at once. */
 const BATCH = 10;
-/** A longer reply is not read to its end. */
+/** A longer reply is not parsed. */
 export const MAX_REPLY_BYTES = 1024 * 1024;
+/** How far a longer one is looked through for the number of its first update. */
+export const MAX_SEARCH_BYTES = 16 * 1024 * 1024;
 const MAX_ERROR_BYTES = 16 * 1024;
 /** Commas and opening brackets of a reply, outside strings. Bounds what parsing can cost. */
 export const MAX_REPLY_MARKS = 20_000;
@@ -50,6 +57,8 @@ export const MAX_REPLY_MARKS = 20_000;
 const CONFIRM_FOR_MS = 24 * 60 * 60_000;
 /** The longest wait that a reply can ask for. */
 const MAX_RETRY_AFTER_MS = 5 * 60_000;
+/** How many of the newest updates are kept when not even a number to start from is known. */
+const KEEP_WHEN_LOST = 100;
 
 export type TelegramTiming = {
   /** How long Telegram is asked to hold a poll open, in whole seconds. */
@@ -81,6 +90,7 @@ export type TelegramFault =
   | 'server_error'
   | 'bad_reply'
   | 'bad_update'
+  | 'messages_missed'
   | 'handler_failed'
   | 'offset_unreadable'
   | 'offset_not_saved';
@@ -116,14 +126,19 @@ type Outcome =
       fault: TelegramFault;
       certainlyNotSent: boolean;
       retryAfterMs?: number;
-      /** The number of the first update of a reply that is too big ever to be read. */
-      tooBig?: number;
+      /** A whole reply too big ever to be read, with the number of its first update if found. */
+      tooBig?: { first?: number };
     };
 
 type Saved = { offset: number; date: number };
 
-/** How a reply of `getUpdates` begins. Nothing a sender writes can come before the number. */
-const FIRST_UPDATE = /^\{"ok":true,"result":\[\{"update_id":(\d{1,15}),/;
+/** A quote within a text is escaped, so nothing a sender writes matches this. */
+const UPDATE_ID = /"update_id"\s*:\s*(\d{1,15})\s*[,}]/;
+
+const numberIn = (text: string): number | undefined => {
+  const found = UPDATE_ID.exec(text);
+  return found ? Number(found[1]) : undefined;
+};
 
 type Fields = Record<string, unknown>;
 
@@ -155,6 +170,56 @@ function hasTooManyMarks(text: string): boolean {
   return false;
 }
 
+/** As the gate trims a text before it looks for "stop" (`gate/chat.ts`). */
+const STOP_EDGES = /^[\s\p{P}\p{S}\uFE0F]+|[\s\p{P}\p{S}\uFE0F]+$/gu;
+// A long run of characters that the gate trims, with others on both sides of it: trimming takes
+// quadratically long on one. The first is for the gate's "stop", the second for its other words.
+const LONG_INSIDE_STOP =
+  /(?<=[^\s\p{P}\p{S}\uFE0F])[\s\p{P}\p{S}\uFE0F]{65,}(?=[^\s\p{P}\p{S}\uFE0F])/u;
+const LONG_INSIDE_WORD = /(?<=[^\s\p{P}])[\s\p{P}]{65,}(?=[^\s\p{P}])/u;
+
+/** Whether the gate takes this text for "stop". */
+const isStop = (text: string): boolean =>
+  !LONG_INSIDE_STOP.test(text) && text.replace(STOP_EDGES, '').toLowerCase() === 'stop';
+
+/**
+ * The text as the gate gets it. One that would be slow to trim is no "stop", "start" or answer
+ * unless `isStop` says so, so nothing is lost by leaving it empty.
+ */
+function quickToTrim(text: string): string {
+  if (LONG_INSIDE_STOP.test(text)) return '';
+  return !LONG_INSIDE_WORD.test(text) || isStop(text) ? text : '';
+}
+
+/**
+ * The fields of a message that the user typed to the bot, as `@grammyjs/types` 5.2.0 lists them. A
+ * text with any other field, one added later included, cannot approve or start.
+ */
+const TYPED_FIELDS = new Set([
+  'message_id',
+  'message_thread_id',
+  'is_topic_message',
+  'direct_messages_topic',
+  'from',
+  'chat',
+  'date',
+  'edit_date',
+  'sender_tag',
+  'sender_boost_count',
+  'text',
+  'entities',
+  'link_preview_options',
+  'effect_id',
+  'paid_star_count',
+  'has_protected_content',
+  'reply_to_message',
+  'reply_to_story',
+  'reply_to_checklist_task_id',
+  'reply_to_poll_option_id',
+  'external_reply',
+  'quote',
+]);
+
 /** What the sender typed: the text without any part that is formatted as a quotation. */
 function typed(text: string, entities: unknown): { text: string; onlyQuote: boolean } {
   const nothing = { text: '', onlyQuote: true };
@@ -167,6 +232,8 @@ function typed(text: string, entities: unknown): { text: string; onlyQuote: bool
     const { offset, length } = entity;
     // A quotation whose place is unknown may be all of it.
     if (!isCount(offset) || !isCount(length) || offset + length > text.length) return nothing;
+    // An empty one takes nothing away, and would make the text longer.
+    if (length === 0) continue;
     quotes.push([offset, offset + length]);
   }
   if (quotes.length === 0) return { text, onlyQuote: false };
@@ -200,7 +267,13 @@ function read(update: Fields): { message: ChatMessage; date?: number } | 'bad' |
     typeof found.text === 'string' && found.text.length <= MAX_TEXT_LENGTH
       ? typed(found.text, found.entities)
       : { text: '', onlyQuote: found.quote !== undefined || found.external_reply !== undefined };
+  // Not for a "stop": a field that is not known must not make stopping harder.
+  const unusual =
+    typeof found.text === 'string' &&
+    !isStop(words.text) &&
+    Object.keys(found).some((name) => !TYPED_FIELDS.has(name));
   const forwarded =
+    unusual ||
     words.onlyQuote ||
     Object.keys(found).some((name) => name.startsWith('forward_')) ||
     found.is_automatic_forward !== undefined ||
@@ -214,12 +287,19 @@ function read(update: Fields): { message: ChatMessage; date?: number } | 'bad' |
       isPrivate: chat.type === 'private',
       forwarded,
       edited,
-      text: words.text,
+      text: quickToTrim(words.text),
       // Without a time a "stop" still counts, and nothing else does.
       sentAt: isCount(found.date) ? found.date * 1000 : Number.NaN,
     },
     ...(isCount(date) ? { date } : {}),
   };
+}
+
+/** The offset, unless it is too old to ask with or the clock was set back since. */
+function fresh(held: { offset: number; at: number } | undefined): number | undefined {
+  if (!held) return undefined;
+  const age = Date.now() - held.at;
+  return age >= 0 && age < CONFIRM_FOR_MS ? held.offset : undefined;
 }
 
 export class TelegramChat implements ChatPort {
@@ -239,6 +319,8 @@ export class TelegramChat implements ChatPort {
   #saved?: Saved;
   /** The offset to ask with next, so that Telegram forgets what was handled. */
   #confirm?: { offset: number; at: number };
+  /** The last of them, also after a reply that held nothing. */
+  #known?: { offset: number; at: number };
   #lastFault?: TelegramFault;
 
   constructor(options: TelegramOptions) {
@@ -324,10 +406,11 @@ export class TelegramChat implements ChatPort {
     const { pollSeconds, pollGraceMs, firstPauseMs, maxPauseMs } = this.#timing;
     let pause = 0;
     let limit = BATCH;
+    // Asked with when no number to go on from is known: all but that many newest are dropped.
+    let newest: number | undefined;
+    const longer = () => (pause = Math.min(Math.max(pause * 2, firstPauseMs), maxPauseMs));
     while (!this.#closed) {
-      const confirm = this.#confirm;
-      const age = confirm ? Date.now() - confirm.at : 0;
-      const offset = confirm && age >= 0 && age < CONFIRM_FOR_MS ? confirm.offset : undefined;
+      const offset = fresh(this.#confirm) ?? (newest === undefined ? undefined : -newest);
       const asked = performance.now();
       const outcome = await this.#call(
         'getUpdates',
@@ -340,43 +423,63 @@ export class TelegramChat implements ChatPort {
         pollSeconds * 1000 + pollGraceMs,
       );
       if (this.#closed) return;
-      const failed = !outcome.ok || !Array.isArray(outcome.result);
-      if (failed) {
-        // An update too big to be read by itself is passed over, or it would block all after it.
-        if (!outcome.ok && limit === 1 && outcome.tooBig !== undefined) {
-          this.#fault('bad_update');
-          this.#confirm = { offset: outcome.tooBig + 1, at: Date.now() };
-          limit = BATCH;
-          await this.#sleep(firstPauseMs);
+      if (!outcome.ok && outcome.tooBig) {
+        // Fewer at once first, in case it is their number that makes the reply too big.
+        if (limit > 1) {
+          this.#fault('bad_reply');
+          limit = 1;
           continue;
         }
+        // An update too big to be read by itself is passed over, or it would block all after it.
+        const { first } = outcome.tooBig;
+        if (first !== undefined) {
+          this.#fault('bad_update');
+          this.#goOn(first + 1);
+          // Onward without a pause, unless it is one that was passed over before.
+          if (offset === undefined || first >= offset) {
+            pause = 0;
+            continue;
+          }
+        } else {
+          this.#fault('messages_missed');
+          // One further than the last known number can drop no update but the one in the way.
+          const known = fresh(this.#known);
+          if (known !== undefined) this.#goOn(known + 1);
+          else newest = newest === undefined ? KEEP_WHEN_LOST : Math.max(1, newest >> 1);
+        }
+        await this.#sleep(longer());
+        continue;
+      }
+      const failed = !outcome.ok || !Array.isArray(outcome.result);
+      if (failed) {
         this.#fault(outcome.ok ? 'bad_reply' : outcome.fault);
-        // One update at a time, in case it is their number that makes the reply too long.
-        if (!outcome.ok && outcome.fault === 'bad_reply') limit = 1;
-        pause = Math.min(Math.max(pause * 2, firstPauseMs), maxPauseMs);
         const wait = outcome.ok ? 0 : (outcome.retryAfterMs ?? 0);
-        await this.#sleep(Math.max(pause, wait));
+        await this.#sleep(Math.max(longer(), wait));
         continue;
       }
       const updates = outcome.result as unknown[];
       this.#confirm = undefined;
       this.#lastFault = undefined;
+      newest = undefined;
       limit = BATCH;
       const highest = await this.#deliver(updates);
       if (this.#closed) return;
-      if (highest !== undefined) this.#confirm = { offset: highest + 1, at: Date.now() };
+      if (highest !== undefined) this.#goOn(highest + 1);
       const onward = highest !== undefined && (offset === undefined || highest >= offset);
       if (onward) {
         pause = 0;
       } else if (updates.length > 0 && highest === undefined) {
-        pause = Math.min(Math.max(pause * 2, firstPauseMs), maxPauseMs);
-        await this.#sleep(pause);
+        await this.#sleep(longer());
       } else {
         pause = 0;
         // A server that does not hold the poll open must not be asked without end.
         if (performance.now() - asked < firstPauseMs) await this.#sleep(firstPauseMs);
       }
     }
+  }
+
+  #goOn(offset: number): void {
+    this.#confirm = this.#known = { offset, at: Date.now() };
   }
 
   /** Hands over each update in turn and returns the highest number seen. */
@@ -400,7 +503,10 @@ export class TelegramChat implements ChatPort {
       }
       const { message, date } = found;
       const saved = this.#saved;
-      if (saved && date !== undefined && id < saved.offset && date <= saved.date) continue;
+      // Handled before. A "stop" is taken again all the same: twice does no harm, and a saved
+      // offset that is wrong must not swallow one.
+      const before = saved && date !== undefined && id < saved.offset && date <= saved.date;
+      if (before && !isStop(message.text)) continue;
       // Not saved if closed meanwhile, so that it comes again.
       if (!(await this.#hand(message))) break;
       this.#save({ offset: id + 1, date: Math.max(date ?? 0, saved?.date ?? 0) });
@@ -453,6 +559,8 @@ export class TelegramChat implements ChatPort {
       if (!isObject(found) || !isCount(found.offset) || !isCount(found.date)) {
         throw new Error('not an offset file');
       }
+      // No message is from days ahead, and such a time would mark every later one as handled.
+      if (found.date * 1000 > Date.now() + CONFIRM_FOR_MS) throw new Error('not an offset file');
       this.#saved = { offset: found.offset, date: found.date };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.#fault('offset_unreadable');
@@ -564,23 +672,29 @@ export class TelegramChat implements ChatPort {
     let reply: unknown;
     const chunks: Buffer[] = [];
     // Only of a reply that can never be read, not of one that was cut off.
-    const tooBig = (): Outcome => {
-      const head = Buffer.concat(chunks).toString('utf8', 0, 100);
-      const first = status === 200 ? FIRST_UPDATE.exec(head) : null;
-      return first ? { ...failed, tooBig: Number(first[1]) } : failed;
-    };
+    const tooBig = (first?: number): Outcome => ({ ...failed, tooBig: { first } });
     try {
       let length = 0;
       const limit = status === 200 ? MAX_REPLY_BYTES : MAX_ERROR_BYTES;
+      // Set once the reply is too long: the end of what was looked through.
+      let tail: string | undefined;
       // Leaving the loop early drops the connection, and with it the rest of the body.
       for await (const chunk of response as AsyncIterable<Buffer>) {
         length += chunk.byteLength;
-        chunks.push(chunk);
-        if (length > limit) return tooBig();
+        if (tail === undefined && length <= limit) {
+          chunks.push(chunk);
+          continue;
+        }
+        if (status !== 200) return failed;
+        const part = (tail ?? Buffer.concat(chunks).toString('latin1')) + chunk.toString('latin1');
+        const first = numberIn(part);
+        if (first !== undefined || length > MAX_SEARCH_BYTES) return tooBig(first);
+        tail = part.slice(-64);
       }
+      if (tail !== undefined) return tooBig();
       const text = Buffer.concat(chunks).toString('utf8');
       await new Promise<void>((resolve) => setImmediate(resolve));
-      if (hasTooManyMarks(text)) return tooBig();
+      if (hasTooManyMarks(text)) return status === 200 ? tooBig(numberIn(text)) : failed;
       reply = JSON.parse(text);
     } catch {
       // Neither error is passed on: both can quote the reply.
