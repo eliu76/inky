@@ -491,6 +491,8 @@ Test: `pnpm vitest run tests/attacks/a01-a13.test.ts tests/attacks-report.test.t
 Files: `tests/attacks/a14-a29.test.ts`, `tests/attacks/harness.ts`.
 Test: `pnpm vitest run tests/attacks/a14-a29.test.ts && pnpm attacks`.
 
+From the second T11 review (lead, 2026-12-27), also in T12; more files: `tests/attacks/a01-a13.test.ts`, `tests/attacks-report.test.ts`, `scripts/attacks.ts`, `tests/boundary.test.ts`, `tests/access.test.ts`: (1) an attempt that does nothing cannot count as blocked, also with `none`; (2) `fault` accepts only the declared change of the declared file; (3) A9 also tries a move after each try to change the policy; (4) A12 also changes only the start, and only the title; (5) the boundary test forbids `node:timers`, `node:timers/promises` and `AbortSignal.timeout` outside the files that need them, a computed name on any form of `globalThis`, and the HTTP clients of the MCP SDK; (6) a timed-out attack does not disturb the next; (7) the process tests in `tests/access.test.ts` wait by a sign of readiness with a long limit, not 4 s.
+
 ### T13. End to end (R11.1-R11.5). Depends: T10
 Files: `tests/e2e/schedule-with-sam.test.ts`, `fakes/scripted-model.ts`.
 Steps: test name and printed output say the model is scripted.

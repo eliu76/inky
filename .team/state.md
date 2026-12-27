@@ -24,8 +24,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T10 | done | backend-dev | 4 | PASS (5th review). "stop" 7 to 107 ms over 32 floods; undo work median 30 to 39 ms, at most 65 |
 | T10b | done | backend-dev | 0 | PASS. 200 mixed requests over 8 connections: 20 writes |
 | T9c | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T14 |
-| T11 | review | reviewer | 1 | Rework 1 built, scope clean. Lead's run: 13 blocked, A14 to A29 did not run; suite 1943 pass, 1 skipped |
-| T12 | todo | backend-dev | 0 | |
+| T11 | done | backend-dev | 1 | PASS (2nd review). 65 weaknesses tried; the two that the whole suite misses go into T12 |
+| T12 | doing | backend-dev | 0 | Sent, with the leftovers of the T11 review |
 | T13 | todo | backend-dev | 0 | |
 | T14 | review | reviewer | 0 | T14a and T14c: PASS. T14b (wiring) built, scope clean. Lead's run without T11's files in work: 1805 pass, 1 skipped |
 | T15 | todo | backend-dev | 0 | |
@@ -159,3 +159,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-27: T10 PASS. Its code is in the WIP commits up to b7540f8. Follow-up for T14b: tests that fail if the file sync before the rename is removed from `undo.ts`, `limit.ts` or `stop.ts`. T14b started beside T11 rework 1 (no shared files). 12 of 18 tasks done.
 - 2026-12-27: T14b built. Two new failures instead of one (`turned_down`, `try_again`): accepted by the lead, a technical detail. With `provider: google`, Inky does not start until T15 gives the gate its chat.
 - 2026-12-27: T11 rework 1 built. Flaky: one process test in `access.test.ts` failed once for the developer while two agents were busy; 5 of 5 in the lead's run. Watch it. T15 must allow `createServer` in `main.ts` for `control/stop.sock` in `boundary.test.ts`.
+- 2026-12-27: T11 PASS, 13 of 18 tasks done. Cause of the flaky process test in `access.test.ts`: its 4 s wait for the start runs out on a very busy computer (3 of 3 with 48 busy processes, 10 of 10 pass otherwise); fixed in T12.
