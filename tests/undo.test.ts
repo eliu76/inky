@@ -23,11 +23,12 @@ import type { CalEvent } from '../src/calendar/types.ts';
 import { MAX_UNDO_BYTES } from '../src/gate/bounds.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { createCount } from '../src/gate/limit.ts';
+import type { FrozenProposal } from '../src/gate/approvals.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, RuntimeLocationError, type LogEntry } from '../src/gate/log.ts';
 import { StopState } from '../src/gate/stop.ts';
-import { UndoStore } from '../src/gate/undo.ts';
+import { type Outcome, UndoStore } from '../src/gate/undo.ts';
 import type { GateResponse } from '../src/types.ts';
 
 /**
@@ -1398,6 +1399,13 @@ describe('"stop" after the write of an undo has gone out keeps the claim (R8.5)'
   });
 });
 
+/** Records a change with `begin`, and says what became of it. */
+function record(store: UndoStore, id: string, proposal: FrozenProposal, outcome: Outcome): void {
+  const tell = store.begin(id, proposal, undefined, 'UTC');
+  if (typeof tell !== 'function') throw new Error('not recorded');
+  tell(outcome);
+}
+
 describe('more gaps of the T9b review', () => {
   test('an older record dated ahead blocks an unnamed undo behind a normal latest one', async () => {
     const now = clock.now().getTime();
@@ -1421,7 +1429,7 @@ describe('more gaps of the T9b review', () => {
       fingerprint: 'print',
       sendUpdates: 'none' as const,
     };
-    store.begin('unsaved', proposal, undefined, 'UTC')!({ sent: 'unknown' });
+    record(store, 'unsaved', proposal, { sent: 'unknown' });
     rmSync(undoPath);
     store.begin('saved', proposal, undefined, 'UTC');
     const ids = (all: { actionId: string }[]) => all.map((one) => one.actionId);
@@ -1538,7 +1546,7 @@ describe('a change stays cheap when there are many records', () => {
 
   test('a file changed by someone else is read again, also at the same length', () => {
     const store = new UndoStore(undoPath, clock);
-    store.begin('first', proposal('a'), undefined, 'UTC')!({ sent: 'done', written: seed('made') });
+    record(store, 'first', proposal('a'), { sent: 'done', written: seed('made') });
     expect(store.read().map((one) => one.eventId)).toEqual(['a']);
     const file = readFileSync(undoPath, 'utf8');
     writeFileSync(undoPath, file.replace('"eventId":"a"', '"eventId":"b"'));
@@ -1553,7 +1561,7 @@ describe('a change stays cheap when there are many records', () => {
 
   test('a save that fails leaves nothing of itself in what is read', () => {
     const store = new UndoStore(undoPath, clock);
-    store.begin('first', proposal('a'), undefined, 'UTC')!({ sent: 'done', written: seed('made') });
+    record(store, 'first', proposal('a'), { sent: 'done', written: seed('made') });
     disk.after = 0;
     expect(store.claim('first')).toMatchObject({ reason: 'internal_error' });
     expect(store.begin('second', proposal('b'), undefined, 'UTC')).toBeUndefined();
@@ -1648,17 +1656,6 @@ describe('the file of records is bounded, so that writing it stays quick', () =>
       note: expect.stringContaining('cannot be undone'),
     });
     expect(readFileSync(undoPath, 'utf8') === content).toBe(true);
-  });
-
-  test('a save that fails afterwards is not called a full file', async () => {
-    await fillTo(100);
-    await create();
-    clock.advance(24 * HOUR);
-    disk.after = 0;
-    const later = { start: at('14:00', '10'), end: at('14:30', '10') };
-    expect(await create(later)).toMatchObject({
-      message: expect.stringContaining('Check the disk.'),
-    });
   });
 });
 

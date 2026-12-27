@@ -206,8 +206,6 @@ export class UndoStore {
   /** The bytes the file had when last read or written, and the records they hold. */
   #known?: { bytes: Buffer; records: readonly UndoRecord[] };
   #json = new WeakMap<UndoRecord, string>();
-  /** True if the last `begin` recorded nothing because the file has no room. */
-  full = false;
 
   constructor(path: string, clock: Clock) {
     this.#path = path;
@@ -269,15 +267,16 @@ export class UndoStore {
 
   /**
    * Records a change that is about to be sent. Nothing means that the record could not be saved, and
-   * the change must then not be sent. Otherwise the result must be told what became of it; it
-   * answers false if a change that was made cannot be undone. Neither ever throws.
+   * "full" that the file has no room for it: the change must then not be sent. Otherwise the result
+   * must be told what became of it; it answers false if a change that was made cannot be undone.
+   * Neither ever throws.
    */
   begin(
     actionId: string,
     proposal: FrozenProposal,
     before: CalEvent | undefined,
     userZone: string,
-  ): ((outcome: Outcome) => boolean) | undefined {
+  ): ((outcome: Outcome) => boolean) | 'full' | undefined {
     const kind =
       proposal.action === 'create_event'
         ? 'create'
@@ -297,17 +296,13 @@ export class UndoStore {
       after: null,
     };
     let saved = false;
-    this.full = false;
     try {
       entry = frozen({ ...entry, before: before ? snapshotOf(before, userZone) : null });
       // Only a new record is held to the bound: what is recorded can always be brought up to date.
       this.#change((all) => void all.push(entry), MAX_UNDO_BYTES);
       saved = true;
     } catch (error) {
-      if (error instanceof UndoFull) {
-        this.full = true;
-        return undefined;
-      }
+      if (error instanceof UndoFull) return 'full';
       // A damaged file refuses every undo, so the change may go on and be said to stay.
       if (!(error instanceof UndoDamaged)) {
         // The file may have been replaced all the same.

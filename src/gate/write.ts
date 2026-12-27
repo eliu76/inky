@@ -454,9 +454,9 @@ async function performRecorded(
 ): Promise<GateResponse> {
   const record = recorder?.begin(actionId, proposal, before, timeZone);
   // "failed": after `send`, the gate takes no answer that says "refused".
-  if (recorder && !record) {
+  if (record === 'full' || (recorder && !record)) {
     notSent?.();
-    return { actionId, ...failed('internal_error', recorder.full ? UNDO_FULL : NOT_SAVED) };
+    return { actionId, ...failed('internal_error', record === 'full' ? UNDO_FULL : NOT_SAVED) };
   }
   let written: CalEvent | undefined;
   let response: GateResponse;

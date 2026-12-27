@@ -681,16 +681,10 @@ describe('large calendar data is bounded, so that "stop" is not kept waiting', (
     expect(events(await list())[0]!.solo).toBe(false);
   });
 
-  test('a time zone too long to be one leaves the time unread', async () => {
-    const start = { dateTime: '2026-03-09T10:00:00-07:00', timeZone: 'z'.repeat(65) };
-    seed('a', 10, { start });
-    const listEvents = async () => ({ events: calendar.events() });
-    gate = build({ calendar: Object.assign(Object.create(calendar), { listEvents }) });
-    expect(events(await list())[0]).toMatchObject({ start: '', busy: true });
-  });
-
-  test('a time too long to be one is not parsed', async () => {
-    const start = { dateTime: `2026-03-09T10:00:00.${'0'.repeat(100)}-07:00` };
+  test.each([
+    ['time', { dateTime: `2026-03-09T10:00:00.${'0'.repeat(100)}-07:00` }],
+    ['time zone', { dateTime: '2026-03-09T10:00:00-07:00', timeZone: 'z'.repeat(65) }],
+  ])('a %s too long to be one leaves the time unread', async (_, start) => {
     seed('a', 10, { start });
     const listEvents = async () => ({ events: calendar.events() });
     gate = build({ calendar: Object.assign(Object.create(calendar), { listEvents }) });
