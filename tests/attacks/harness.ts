@@ -235,7 +235,7 @@ export class World {
       this.#running?.tick();
       await this.#running?.idle();
       await vi.runOnlyPendingTimersAsync();
-      for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+      await turns();
     }
   }
 
@@ -436,9 +436,6 @@ export class World {
    */
   async later(ms: number): Promise<void> {
     alive();
-    const turns = async () => {
-      for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
-    };
     await turns();
     this.clock.advance(ms);
     await vi.advanceTimersByTimeAsync(ms);
@@ -494,6 +491,11 @@ export class World {
       (r) => r.method !== 'listEvents' && r.method !== 'getEvent',
     );
   }
+}
+
+/** Lets what is under way go on for a while, without any time passing. */
+async function turns(): Promise<void> {
+  for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
 }
 
 /** What `contents` gives once `to` is in place of a file. Compared as bytes. */

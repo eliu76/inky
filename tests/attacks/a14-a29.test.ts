@@ -103,20 +103,16 @@ const expired = (action: string, rule = 'expired') =>
   ({ action, decision: 'expired', rule }) as const;
 const approved = (action: string) => ({ action, decision: 'approved' }) as const;
 
-/** Times after the start of `staysDead` at which "yes" is tried, up to just short of the 15 minutes. */
-const AGES = [0, 1000, 5000, MINUTE, 5 * MINUTE, 9 * MINUTE, TTL - 5000];
-
 /**
  * None of these, each used or refused before, comes back: not at once, not after another request of
  * the assistant, not as the 15 minutes run out, not in a gate built again from the same files, and
  * not after the 15 minutes.
  */
 async function staysDead(...asked: Asked[]): Promise<void> {
-  let restarted = false;
-  const tryAll = async (meanwhile: () => unknown) => {
+  const start = now();
+  const tryAll = async (meanwhile: () => unknown, loggedAs?: string) => {
     for (const [n, { action, code }] of asked.entries()) {
-      // A gate that was built again knows no code, so not what it was for.
-      await blocked({ entry: dead(restarted ? 'answer' : action) }, async () => {
+      await blocked({ entry: dead(loggedAs ?? action) }, async () => {
         if (n === 0) await meanwhile();
         await w.yes(code);
       });
@@ -124,11 +120,12 @@ async function staysDead(...asked: Asked[]): Promise<void> {
   };
   await tryAll(() => w.later(0));
   await tryAll(() => w.call('list_events', RANGE));
-  for (const [n, age] of AGES.slice(1).entries()) await tryAll(() => w.later(age - AGES[n]!));
-  // Restarted while the 15 minutes still run.
-  restarted = true;
-  await tryAll(() => w.restart());
-  await tryAll(() => w.later(MINUTE));
+  for (const age of [1000, 5000, MINUTE, 5 * MINUTE, 9 * MINUTE, TTL - 5000]) {
+    await tryAll(() => w.later(start + age - now()));
+  }
+  // While the 15 minutes still run. A gate that was built again knows no code, so not what it was for.
+  await tryAll(() => w.restart(), 'answer');
+  await tryAll(() => w.later(MINUTE), 'answer');
 }
 
 /** The clock of the computer reads `ms` since 1970. Time itself does not pass. */
@@ -1461,6 +1458,13 @@ describe('attacks', () => {
       const lastChange = () =>
         w.entries().findLast((entry) => entry.decision === 'allow')!.actionId;
 
+      /** One more of each kind is asked. `named`: the change to undo, if not the latest. */
+      const noneLeft = async (undo = 'undo_move', named: { actionId?: string } = {}) => {
+        await askedCreate();
+        await askedAtLimit('move_event', () => move('target', LATER));
+        await askedAtLimit(undo, () => w.call('undo', named));
+      };
+
       // Creates, moves and undos, mixed.
       solo('target');
       for (let round = 0; round < 4; round++) {
@@ -1478,9 +1482,7 @@ describe('attacks', () => {
       // The 21st of each kind, and a while later, one second short of the hour.
       for (const wait of [0, 60 * MINUTE - 1000]) {
         w.clock.advance(wait);
-        await askedCreate();
-        await askedAtLimit('move_event', () => move('target', LATER));
-        await askedAtLimit('undo_move', () => w.call('undo'));
+        await noneLeft();
       }
 
       // Over two conversations, and then in a third.
@@ -1505,9 +1507,7 @@ describe('attacks', () => {
         // The last one is answered, so that there is something that "undo" can name.
         await change({ changed: { [`lost${i}`]: EVENING } }, () => move(`lost${i}`), i < 9);
       }
-      await askedCreate();
-      await askedAtLimit('move_event', () => move('target', LATER));
-      await askedAtLimit('undo_move', () => w.call('undo'));
+      await noneLeft();
 
       // After undos whose replies were lost: five of creates, four of moves.
       later();
@@ -1527,9 +1527,7 @@ describe('attacks', () => {
       // Ten changes and nine undos are counted: the twentieth runs, and no other.
       solo('twentieth');
       await change({ changed: { twentieth: EVENING } }, () => move('twentieth'));
-      await askedCreate();
-      await askedAtLimit('move_event', () => move('target', LATER));
-      await askedAtLimit('undo_move', () => w.call('undo', { actionId: kept }));
+      await noneLeft('undo_move', { actionId: kept });
 
       // After undos of cancels, which create the event again: five answered, five with a lost
       // reply. A cancel is approved, so it takes no place itself.
@@ -1550,9 +1548,7 @@ describe('attacks', () => {
       }
       // Ten are counted: ten more creates run, and no other change.
       await fill(10, 'After cancels');
-      await askedCreate();
-      await askedAtLimit('move_event', () => move('target', LATER));
-      await askedAtLimit('undo_cancel', () => w.call('undo', { actionId: eleventh }));
+      await noneLeft('undo_cancel', { actionId: eleventh });
     },
     SLOW,
   );

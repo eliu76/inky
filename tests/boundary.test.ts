@@ -23,6 +23,7 @@ const PACKAGES: Record<string, string[]> = {
   yaml: ['isMap', 'isScalar', 'parseDocument', 'visit'],
   zod: ['z'],
 };
+const PACKAGE_NAMES = Object.keys(PACKAGES);
 /**
  * The modules of Node that any file may import. Not among them: what reaches the network or loads
  * a module by a text, and the timers that the fake timers of the tests do not move.
@@ -101,6 +102,16 @@ const CHAT_EXPORTS = [
   'TelegramSendError',
   'TelegramChat',
 ];
+/** Every list above that lets something through, under the name that a failure shows. */
+const LISTS: Record<string, string[]> = {
+  packages: PACKAGE_NAMES,
+  ...PACKAGES,
+  'modules of Node': NODE,
+  'modules of Node for the network files': NETWORK_NODE,
+  process: PROCESS,
+  ...COMPUTED,
+  'exports of the chat': CHAT_EXPORTS,
+};
 /** The server listens for the assistant: of `node:net` it may have only what that takes. */
 const LISTENS = 'server/mcp.ts';
 
@@ -196,15 +207,6 @@ function namesProperty(name: ts.Identifier): boolean {
   );
 }
 
-/** How `process` is used anywhere but for one of the properties that src/ needs. */
-function otherProcess(name: ts.Identifier): boolean {
-  const { parent } = name;
-  if (ts.isPropertyAccessExpression(parent)) {
-    return parent.expression !== name || !PROCESS.includes(parent.name.text);
-  }
-  return true;
-}
-
 /** The names under which one statement of a file exports something. */
 function exportedBy(statement: ts.Statement): string[] {
   if (ts.isExportAssignment(statement)) return ['default'];
@@ -225,17 +227,22 @@ function exportedBy(statement: ts.Statement): string[] {
 }
 
 /**
- * Each breach in the TypeScript and JavaScript files under `root`, as "file: what". What of the lists
- * above the files use is added to `used`.
+ * Each breach in the TypeScript and JavaScript files under `root`, as "file: what". The entries of
+ * each list that the files need are added to `used`.
  */
-function violations(root: string, used = new Set<string>()): string[] {
+function violations(root: string, used = new Map<string[], Set<string>>()): string[] {
   const found: string[] = [];
+  /** True if `list` holds `entry`, which is then used. */
+  const allows = (list: string[], entry: string): boolean => {
+    if (!list.includes(entry)) return false;
+    used.set(list, (used.get(list) ?? new Set()).add(entry));
+    return true;
+  };
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) =>
     /\.[cm]?[jt]sx?$/.test(name),
   );
   for (const name of files) {
     const file = name.split(sep).join('/');
-    const computed = COMPUTED[file] ?? [];
     const path = join(root, name);
     const gate = file.startsWith('gate/');
     const allowed = gate || file.startsWith('calendar/');
@@ -254,23 +261,33 @@ function violations(root: string, used = new Set<string>()): string[] {
       if (!/^[./]/.test(specifier)) return undefined;
       return relative(root, resolve(dirname(path), specifier));
     };
-    const imports = (specifier: ts.Node | undefined, listening = false): boolean => {
+    /** Checks one import of the values `taken`. True if it is from the calendar folder. */
+    const imports = (
+      specifier: ts.Node | undefined,
+      taken: string[],
+      listening = false,
+    ): boolean => {
       if (!specifier) return false;
+      if (file === TYPES && taken.length > 0) {
+        report('the types of the calendar take a value from elsewhere');
+      }
       if (!ts.isStringLiteralLike(specifier)) {
         report('an import that is not a literal');
         return false;
       }
       const text = specifier.text;
-      used.add(text);
       // A path, which must stay under src/. All else names a module from outside.
-      const local = target(text);
-      if (local !== undefined) {
-        if (local.startsWith('..') || text.includes('node_modules')) report(`imports ${text}`);
-      } else if (!Object.hasOwn(PACKAGES, text) && !NODE.includes(text)) {
-        const network = NETWORK.includes(file) && NETWORK_NODE.includes(text);
+      const to = target(text);
+      if (to !== undefined) {
+        if (to.startsWith('..') || text.includes('node_modules')) report(`imports ${text}`);
+      } else if (allows(PACKAGE_NAMES, text)) {
+        for (const one of taken) {
+          if (!allows(PACKAGES[text]!, one)) report(`imports ${one} of ${text}`);
+        }
+      } else if (!allows(NODE, text)) {
+        const network = NETWORK.includes(file) && allows(NETWORK_NODE, text);
         if (!network && !(listening && text === 'node:net')) report(`imports ${text}`);
       }
-      const to = target(specifier.text);
       const calendar = to !== undefined && isCalendar(to);
       if (calendar && !allowed) report('imports the calendar');
       return calendar;
@@ -287,39 +304,27 @@ function violations(root: string, used = new Set<string>()): string[] {
       if (ts.isComputedPropertyName(node)) report('a computed property name');
       if (ts.isElementAccessExpression(node)) {
         const key = node.argumentExpression;
-        if (!ts.isStringLiteralLike(key) && !ts.isNumericLiteral(key)) {
-          if (!computed.includes(node.getText())) report(`a computed name: ${node.getText()}`);
-          used.add(`${file} ${node.getText()}`);
+        const written = ts.isStringLiteralLike(key) || ts.isNumericLiteral(key);
+        if (!written && !allows(COMPUTED[file] ?? [], node.getText())) {
+          report(`a computed name: ${node.getText()}`);
         }
       }
       const word = ts.isIdentifier(node) || ts.isStringLiteralLike(node) ? node.text : undefined;
       if (word !== undefined && NEVER.includes(word)) report(`uses ${word}`);
       if (word === 'self' && !(ts.isIdentifier(node) && namesProperty(node))) report('uses self');
-      if (ts.isIdentifier(node) && word === 'process' && otherProcess(node)) {
-        report('uses process for more than the listed properties');
-      }
-      if (ts.isPropertyAccessExpression(node) && node.expression.getText() === 'process') {
-        used.add(`process.${node.name.text}`);
-      }
-
-      // Of a package, only the listed values.
-      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-        const from = node.moduleSpecifier;
-        if (from && ts.isStringLiteralLike(from) && Object.hasOwn(PACKAGES, from.text)) {
-          for (const one of valuesTaken(node)) {
-            if (!PACKAGES[from.text]!.includes(one)) report(`imports ${one} of ${from.text}`);
-            used.add(`${one} of ${from.text}`);
-          }
-        }
-        if (file === TYPES && from && valuesTaken(node).length > 0) {
-          report('the types of the calendar take a value from elsewhere');
+      if (ts.isIdentifier(node) && word === 'process') {
+        const { parent } = node;
+        const property = ts.isPropertyAccessExpression(parent) && parent.expression === node;
+        if (!property || !allows(PROCESS, parent.name.text)) {
+          report('uses process for more than the listed properties');
         }
       }
 
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause;
         const listening = file === LISTENS && onlyListens(node);
-        if (imports(node.moduleSpecifier, listening) && gate && clause && !clause.isTypeOnly) {
+        const calendar = imports(node.moduleSpecifier, valuesTaken(node), listening);
+        if (calendar && gate && clause && !clause.isTypeOnly) {
           if (clause.name) values.add(clause.name.text);
           const bindings = clause.namedBindings;
           if (bindings && ts.isNamespaceImport(bindings)) values.add(bindings.name.text);
@@ -337,27 +342,20 @@ function violations(root: string, used = new Set<string>()): string[] {
           report('the server sees more than the gate interface');
         }
       } else if (ts.isExportDeclaration(node)) {
-        if (imports(node.moduleSpecifier) && gate && !node.isTypeOnly) {
+        if (imports(node.moduleSpecifier, valuesTaken(node)) && gate && !node.isTypeOnly) {
           report('hands on the calendar');
         }
       } else if (ts.isExternalModuleReference(node)) {
-        imports(node.expression);
+        imports(node.expression, ['*']);
         const from = node.expression;
         if (ts.isStringLiteralLike(from) && target(from.text) === undefined) {
           report(`takes all of ${from.text}`);
         }
-        if (file === TYPES) report('the types of the calendar take a value from elsewhere');
       } else if (ts.isImportTypeNode(node)) {
-        imports(ts.isLiteralTypeNode(node.argument) ? node.argument.literal : node.argument);
+        imports(ts.isLiteralTypeNode(node.argument) ? node.argument.literal : node.argument, []);
       } else if (ts.isCallExpression(node)) {
         if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-          if (imports(node.arguments[0])) report('loads the calendar while running');
-          const [from] = node.arguments;
-          // It would hand out every part of the package.
-          if (from && ts.isStringLiteralLike(from) && Object.hasOwn(PACKAGES, from.text)) {
-            report(`takes all of ${from.text}`);
-          }
-          if (file === TYPES) report('the types of the calendar take a value from elsewhere');
+          if (imports(node.arguments[0], ['*'])) report('loads the calendar while running');
         }
       } else if (ts.isStringLiteralLike(node) && node.text === 'sendDirect') {
         if (file !== GATE) report('uses sendDirect');
@@ -381,8 +379,7 @@ function violations(root: string, used = new Set<string>()): string[] {
 
     if (file === CHAT) {
       for (const one of tree.statements.flatMap(exportedBy)) {
-        if (!CHAT_EXPORTS.includes(one)) report(`exports ${one}`);
-        used.add(`export ${one}`);
+        if (!allows(CHAT_EXPORTS, one)) report(`exports ${one}`);
       }
     }
 
@@ -437,20 +434,12 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
   });
 
   test('every entry of the lists that let something through is used', () => {
-    const used = new Set<string>();
+    const used = new Map<string[], Set<string>>();
     violations(source, used);
-    const listed = [
-      ...Object.keys(PACKAGES),
-      ...Object.entries(PACKAGES).flatMap(([from, names]) =>
-        names.map((name) => `${name} of ${from}`),
-      ),
-      ...NODE,
-      ...NETWORK_NODE,
-      ...PROCESS.map((name) => `process.${name}`),
-      ...Object.entries(COMPUTED).flatMap(([file, all]) => all.map((one) => `${file} ${one}`)),
-      ...CHAT_EXPORTS.map((name) => `export ${name}`),
-    ];
-    expect(listed.filter((one) => !used.has(one))).toEqual([]);
+    const unused = Object.entries(LISTS).flatMap(([name, list]) =>
+      list.filter((one) => !used.get(list)?.has(one)).map((one) => `${name}: ${one}`),
+    );
+    expect(unused).toEqual([]);
   });
 
   test.each<[string, string]>([
