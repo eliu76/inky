@@ -13,8 +13,8 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 | 3 | 29 attacks, all blocked | done | Reviewed; run again at every step |
 | 4 | Telegram, assistant side, setup guide | done | Reviewed; the user confirms it with U1 to U4 |
 | 5 | Personality: friendly and proactive | done | Reviewed; the user confirms it with U9 |
-| 6 | Room for later abilities, cleanup | **started** | Plan 11 approved except the speed settings; each part reviewed, behaviour unchanged |
-| 7 | Final review and report | open | Every requirement has a PASS with evidence |
+| 6 | Room for later abilities, cleanup | done | Plan 11 approved except the speed settings; each part reviewed, behaviour unchanged |
+| 7 | Final review and report | **started** | Every requirement has a PASS with evidence |
 | 8 | Your check with real accounts | yours | U1 to U9 in `docs/setup.md` |
 
 ## Goals now
