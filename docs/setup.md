@@ -363,7 +363,8 @@ run that ended without errors, in `~/nanoclaw`, with `INKY` and `ID` as in step 
 
 No output means that patch is still in. If one prints an error, apply it with `git apply` and the
 same file. If that fails too, **keep the gate ended and do not use Inky with this NanoClaw** until
-it applies, or go back (see "Going back to before an update" below). When both patches are in, do these in order, as in step 7:
+it applies, or go back (see "Going back to before an update" below). When both patches are in, do
+these in order, as in step 7:
 
 1. `git branch --show-current` prints a name. If not, run `git switch -c NAME` with a new name.
 2. Run the `git add` and `git commit` of step 7. `nothing to commit` is fine.
@@ -391,13 +392,16 @@ Then, in `~/nanoclaw`, with that ID for `TID`:
 
     pnpm exec tsx scripts/update-nanoclaw.ts status --id TID
 
-Look at `phase`:
+Look for a `rollback` line, which means that going back is offered, and at `phase`. Take the first
+row that fits:
 
-| `phase` | What to do |
+| What `status` shows | What to do |
 |---|---|
-| `conflict`, `prepared`, `validated` or `abandoned` | NanoClaw itself was not changed: there is nothing to go back from |
-| `rolled-back` | It is already back |
-| `cutover` (stopped halfway) or `complete` | Go back with the command below |
+| `phase` is `rolled-back` | It is already back |
+| A `rollback` line | Go back with the command below |
+| No `rollback` line, and `phase` is `conflict` or `prepared` | NanoClaw itself was not changed: there is nothing to go back from |
+| `phase` is `validated`, with no `rollback`, `lastError` or `snapshotStale` line | The same |
+| Anything else, such as `validated` with a `lastError` line and no `rollback` line | It is not clear. Keep the gate ended and get help with what it printed |
 
     pnpm exec tsx scripts/update-nanoclaw.ts rollback --id TID
 
