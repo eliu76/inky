@@ -41,7 +41,7 @@ import {
 import { readAll, type ReadOnlyCalendar, type Source } from './read.ts';
 import type { FrozenProposal, Proposal, Request } from './operations.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
-import type { UndoStore } from './undo.ts';
+import type { UndoStore } from './undo-store.ts';
 
 export type OneWrite = Readonly<
   Pick<CalendarConnection, 'insertEvent' | 'patchEventTime' | 'deleteEvent'>

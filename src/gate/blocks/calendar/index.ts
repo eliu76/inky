@@ -5,7 +5,8 @@ import type { Block, OperationSpec } from '../../block.ts';
 import { descriptions, explain, schemas, type FrozenProposal } from './operations.ts';
 import { words } from './question.ts';
 import { answerRead, type ReadOnlyCalendar } from './read.ts';
-import { runUndo, undoCheck, UndoStore } from './undo.ts';
+import { runUndo, undoCheck } from './undo.ts';
+import { UndoStore } from './undo-store.ts';
 import {
   runWrite,
   WRONG_CALENDAR,

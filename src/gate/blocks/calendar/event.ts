@@ -1,6 +1,6 @@
-// What the fields of a stored event mean: when it is, whether it takes time, whom it involves. Pure,
-// but for the ID of a new one. The calendar's fields are outside text, so none is trusted to be
-// there or to be what it should.
+// What the fields of an event mean: when it is, whether it takes time, whom it involves. Nothing here
+// asks the calendar for it. The fields are outside text, so none is trusted to be there or to be what
+// it should be.
 
 import { createHash, randomBytes } from 'node:crypto';
 import type { CalEvent, EventTime } from '../../../calendar/types.ts';
