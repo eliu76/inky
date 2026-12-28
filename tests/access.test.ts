@@ -41,6 +41,7 @@ import {
   type RunningGate,
 } from '../src/main.ts';
 import { askOnce, turnOnCalendar } from './support/running-gate.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 // Passes everything on. One test lets a rival get in just before a link is made.
 vi.mock('node:fs', async (original) => {
@@ -75,7 +76,13 @@ afterEach(async () => {
 });
 
 async function start(options: Partial<GateOptions> = {}): Promise<RunningGate> {
-  const gate = await startGate({ home, clock, say: (line) => said.push(line), ...options });
+  const gate = await startGate({
+    home,
+    clock,
+    say: (line) => said.push(line),
+    toolLimit: inPlace,
+    ...options,
+  });
   gates.push(gate);
   return gate;
 }
@@ -543,7 +550,9 @@ describe('one gate per home', SLOW, () => {
     );
     expect((await client.listTools()).tools).toHaveLength(8);
     const result = await client.callTool({ name: 'get_policy', arguments: {} });
-    expect((result.content as { text: string }[])[0]!.text).toContain('"status":"ok"');
+    expect((result.content as { text: string }[])[0]!.text).toContain(
+      '"reason":"tool_limit_unconfirmed"',
+    );
     await client.close();
 
     const second = run('gate');
@@ -556,7 +565,10 @@ describe('one gate per home', SLOW, () => {
     expect(existsSync(layout(home).socket)).toBe(true);
     const third = run('gate');
     await started(third);
-    expect(await ask(layout(home).socket, 'get_policy')).toMatchObject({ status: 'ok' });
+    expect(await ask(layout(home).socket, 'get_policy')).toMatchObject({
+      status: 'refused',
+      reason: 'tool_limit_unconfirmed',
+    });
     const clean = ended(third.child);
     third.child.kill('SIGTERM');
     expect(await clean).toBe(0);

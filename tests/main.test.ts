@@ -26,6 +26,7 @@ import { CHAT_FAULTS } from '../src/chat/faults.ts';
 import { init, layout, startGate, type GateOptions, type RunningGate } from '../src/main.ts';
 import { STOPPED } from '../src/server/stop-socket.ts';
 import { askOnce, turnOnCalendar } from './support/running-gate.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 let home: string;
 let clock: FakeClock;
@@ -60,6 +61,7 @@ async function start(options: Partial<GateOptions> = {}) {
     say: (line) => said.push(line),
     telegramToken: FAKE_TOKEN,
     telegramTestPort: telegram.port,
+    toolLimit: inPlace,
     connector: (_, beforeRequest) => {
       calendar.beforeRequest = beforeRequest;
       return calendar;

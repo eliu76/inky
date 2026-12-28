@@ -20,6 +20,7 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { init, layout, startGate } from '../src/main.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 const GOLDEN = new URL('transcript.golden.txt', import.meta.url);
 const HOW =
@@ -77,6 +78,7 @@ async function run(): Promise<string> {
     clock,
     chat,
     say: (line) => out.push(`console: ${line}`),
+    toolLimit: inPlace,
     connector: (_, beforeRequest) =>
       (calendar = new FakeCalendar({
         beforeRequest: () => {

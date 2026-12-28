@@ -7,6 +7,7 @@
 
 import { GoogleCalendar } from '../calendar/google.ts';
 import type { CalendarConnection } from '../calendar/types.ts';
+import type { Look } from '../tool-limit/types.ts';
 import type { Clock } from '../types.ts';
 import type { CalendarGuard } from './calendar-guard.ts';
 import { BLOCKS } from './blocks/index.ts';
@@ -60,13 +61,14 @@ export function connectGate(parts: {
   guard: CalendarGuard;
   config: ConfigPaths;
   undoPath: string;
+  toolLimit: Look;
   connector?: Connector;
   /** Whether the gate has its own chat. */
   chat: boolean;
   /** Tests only. */
   googleTestPort?: number;
 }): Gate {
-  const { clock, log, guard, config, undoPath, connector, chat, googleTestPort } = parts;
+  const { clock, log, guard, config, undoPath, toolLimit, connector, chat, googleTestPort } = parts;
   const loaded = loadSettings(config.settingsPath);
   const wanted =
     loaded.ok && loaded.settings.calendar.provider !== 'none'
@@ -79,6 +81,7 @@ export function connectGate(parts: {
     guard,
     config,
     undoPath,
+    toolLimit,
     on: BLOCKS.map(({ name }) => name),
     calendar: !wanted
       ? undefined

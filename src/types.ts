@@ -37,6 +37,7 @@ export type Refusal =
   | 'cannot_restore'
   | 'too_many_open'
   | 'settings_invalid'
+  | 'tool_limit_unconfirmed'
   | 'internal_error';
 
 export type Failure =

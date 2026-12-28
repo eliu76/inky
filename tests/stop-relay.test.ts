@@ -23,6 +23,7 @@ import {
 import { ChatRoute } from '../src/gate/chat.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import { serveStop, type StopServer } from '../src/server/stop-socket.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 const OWNER = '1000001';
 const STRANGER = '2000002';
@@ -264,7 +265,7 @@ describe('with the real stop socket', () => {
     const home = join(folder, 'home');
     const clock = new FakeClock();
     init(home, clock);
-    gate = await startGate({ home, clock, say: () => {} });
+    gate = await startGate({ home, clock, say: () => {}, toolLimit: inPlace });
     await relay({ socketPath: layout(home).stopSocket })(from(OWNER, 'stop'));
     expect(await reply()).toBe(STOPPED_REPLY);
     expect(JSON.parse(readFileSync(layout(home).stop, 'utf8')).stopped).toBe(true);

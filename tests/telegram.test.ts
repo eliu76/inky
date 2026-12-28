@@ -43,6 +43,7 @@ import {
 } from '../src/chat/telegram.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import type { ChatMessage } from '../src/types.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 /** What was flushed to disk and renamed, in order. */
 const disk = vi.hoisted(() => [] as string[]);
@@ -1927,7 +1928,7 @@ describe('with the gate', () => {
   });
 
   const start = async () => {
-    running = await startGate({ home, clock, chat: adapter(), say: () => {} });
+    running = await startGate({ home, clock, chat: adapter(), say: () => {}, toolLimit: inPlace });
   };
   const stopped = () => JSON.parse(readFileSync(layout(home).stop, 'utf8')).stopped;
 

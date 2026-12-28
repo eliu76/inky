@@ -15,6 +15,7 @@ import { FakeClock } from '../../fakes/clock.ts';
 import { ScriptedModel } from '../../fakes/scripted-model.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import { init, layout, startGate, type RunningGate } from '../../src/main.ts';
+import { inPlace } from '../support/tool-limit.ts';
 
 const NOTICE =
   'The AI model here is a SCRIPTED stand-in, so understanding the sentence is not verified. ' +
@@ -93,6 +94,7 @@ beforeEach(async () => {
     clock,
     chat: gateChat,
     say: () => {},
+    toolLimit: inPlace,
     connector: (_, beforeRequest) => {
       calendar.beforeRequest = beforeRequest;
       return calendar;

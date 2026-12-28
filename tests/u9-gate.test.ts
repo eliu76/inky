@@ -15,6 +15,7 @@ import { FAKE_TOKEN, FakeTelegramApi } from '../fakes/telegram-api.ts';
 import { startU9Gate } from '../scripts/u9-gate.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import { askOnce } from './support/running-gate.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 const GOOGLE = {
   GOOGLE_CLIENT_ID: 'made-up-client',
@@ -60,6 +61,7 @@ const options = () => ({
   say: (line: string) => said.push(line),
   telegramToken: FAKE_TOKEN,
   telegramTestPort: telegram.port,
+  toolLimit: inPlace,
 });
 
 async function ask(name: string, args: Record<string, unknown>) {

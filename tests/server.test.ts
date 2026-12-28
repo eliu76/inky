@@ -36,6 +36,7 @@ import {
 } from '../src/server/mcp.ts';
 import type { GateApi, GateResponse } from '../src/types.ts';
 import { turnOnCalendar } from './support/running-gate.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 // Nothing here is about what survives a power cut, and how long a sync takes is up to the disk. So
 // that no test here depends on that, syncing does nothing. Everything is still written.
@@ -66,6 +67,7 @@ beforeEach(async () => {
     clock,
     chat,
     say: () => {},
+    toolLimit: inPlace,
     connector: ({ id }, beforeRequest) => {
       calendar = new FakeCalendar({ beforeRequest, calendarId: id });
       return calendar;
@@ -405,7 +407,14 @@ describe('at start', () => {
     });
     try {
       // The settings name Google, which without a connector would be used: still no calendar.
-      running = await startGate({ home, clock, chat, say: () => {}, connector: () => undefined });
+      running = await startGate({
+        home,
+        clock,
+        chat,
+        say: () => {},
+        toolLimit: inPlace,
+        connector: () => undefined,
+      });
     } finally {
       spy.mockRestore();
     }

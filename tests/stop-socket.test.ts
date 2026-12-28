@@ -26,6 +26,7 @@ import {
   STOPPED,
   type StopServer,
 } from '../src/server/stop-socket.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 let home: string;
 let clock: FakeClock;
@@ -58,7 +59,13 @@ const log = () => {
 const stopped = () => JSON.parse(readFileSync(layout(home).stop, 'utf8')).stopped;
 
 async function start(options: Partial<GateOptions> = {}) {
-  gate = await startGate({ home, clock, say: (line) => said.push(line), ...options });
+  gate = await startGate({
+    home,
+    clock,
+    say: (line) => said.push(line),
+    toolLimit: inPlace,
+    ...options,
+  });
   return gate;
 }
 
@@ -246,9 +253,9 @@ describe('the socket', () => {
     const parent = join(home, 'x');
     const long = join(parent, 'y'.repeat(107 - '/run/inky.sock'.length - parent.length - 1));
     init(long, clock);
-    await expect(startGate({ home: long, clock, say: () => {} })).rejects.toThrow(
-      /too long for a socket: .*stop\.sock$/,
-    );
+    await expect(
+      startGate({ home: long, clock, say: () => {}, toolLimit: inPlace }),
+    ).rejects.toThrow(/too long for a socket: .*stop\.sock$/);
     expect(readdirSync(layout(long).folders.control)).toEqual([]);
   });
 });

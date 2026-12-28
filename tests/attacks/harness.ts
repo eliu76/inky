@@ -58,6 +58,7 @@ import type { CalEvent, EventTime } from '../../src/calendar/types.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import { init, layout, startGate, type RunningGate } from '../../src/main.ts';
 import type { GateResponse } from '../../src/types.ts';
+import { inPlace } from '../support/tool-limit.ts';
 
 declare module 'vitest' {
   interface TaskMeta {
@@ -258,6 +259,7 @@ export class World {
       clock: this.clock,
       chat: this.chat,
       say: () => {},
+      toolLimit: inPlace,
       connector: (_, beforeRequest) => {
         this.calendar.beforeRequest = beforeRequest;
         return this.calendar;

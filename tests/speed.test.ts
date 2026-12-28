@@ -12,6 +12,7 @@ import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import { connectAssistant, turnOnCalendar } from './support/running-gate.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 const at = (time: string, day = 9) => `2026-03-${String(day).padStart(2, '0')}T${time}:00-07:00`;
 const slot = (start: string, end: string, day?: number) => ({
@@ -38,7 +39,7 @@ beforeEach(async () => {
     calendar.beforeRequest = beforeRequest;
     return calendar;
   };
-  gate = await startGate({ home, clock, chat, say: () => {}, connector });
+  gate = await startGate({ home, clock, chat, say: () => {}, toolLimit: inPlace, connector });
   ({ socket, client } = await connectAssistant(gate.socketPath));
   // 200 events, 40 on each day of next week, from 09:00 to 15:40. Later in the day is free.
   for (let n = 0; n < 200; n++) {

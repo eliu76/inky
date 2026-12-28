@@ -343,8 +343,15 @@ function connection(
   });
 }
 
-/** Listens on `socketPath`, which must be free, with access for its owner only. */
-export async function serveAssistant(api: GateApi, socketPath: string): Promise<AssistantServer> {
+/**
+ * Listens on `socketPath`, which must be free, with access for its owner only. `connected` is
+ * told of each new connection.
+ */
+export async function serveAssistant(
+  api: GateApi,
+  socketPath: string,
+  connected?: () => void,
+): Promise<AssistantServer> {
   const sockets = new Set<Socket>();
   const turn = turns();
   const mayLog = refusalCap();
@@ -360,6 +367,7 @@ export async function serveAssistant(api: GateApi, socketPath: string): Promise<
   const server = createServer({ allowHalfOpen: true }, (socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
+    connected?.();
     connection(api, tools, socket, turn, mayLog);
   });
   server.maxConnections = MAX_CONNECTIONS;

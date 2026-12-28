@@ -44,7 +44,10 @@ import { createState, StopState } from './gate/stop.ts';
 import { lockHome } from './home-lock.ts';
 import { serveAssistant } from './server/mcp.ts';
 import { serveStop, type StopServer } from './server/stop-socket.ts';
+import { check } from './tool-limit/check.ts';
 import { confirm } from './tool-limit/confirm.ts';
+import type { Look, Verdict } from './tool-limit/types.ts';
+import { Watch } from './tool-limit/watch.ts';
 import type { ChatPort, Clock } from './types.ts';
 
 const TICK_MS = 1000;
@@ -201,6 +204,21 @@ function reportingLog(real: ActionLog, clock: Clock, say: (line: string) => void
   };
 }
 
+/** A change in what the looks at NanoClaw's code find (R34.6). */
+function logFinding(log: Pick<ActionLog, 'write'>, found: Verdict): void {
+  const inPlace = found.result === 'in_place';
+  try {
+    log.write({
+      action: 'tool_limit',
+      decision: inPlace ? 'allow' : 'refuse',
+      rule: inPlace ? found.result : `${found.result}:${found.reason}`,
+      actionId: randomUUID(),
+    });
+  } catch {
+    // The console has been told. Whether a request is refused does not depend on this entry.
+  }
+}
+
 export type RunningGate = {
   socketPath: string;
   /** What the interval does. Tests with their own clock call it. */
@@ -224,6 +242,8 @@ export type GateOptions = {
    * assistant can write sets it, and it cannot name another host.
    */
   googleTestPort?: number;
+  /** Tests only: what a look at NanoClaw's code finds, in place of the real look at its files. */
+  toolLimit?: Look;
   /** Tests only: a fake chat. With one, Telegram is never used. */
   chat?: ChatPort;
   /** The token of the gate's Telegram bot. Without one, or with an empty one, there is no chat. */
@@ -287,12 +307,18 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     const log = reportingLog(new ActionLog(paths.log, clock), clock, say);
     const guard = new CalendarGuard(new StopState(paths.stop, clock));
     const config = { policyPath: paths.policy, settingsPath: paths.settings };
+    const watch = new Watch({
+      look: options.toolLimit ?? check({ recordPath: paths.nanoclaw }),
+      clock,
+      changed: (found) => logFinding(log, found),
+    });
     const gate = connectGate({
       clock,
       log,
       guard,
       config,
       undoPath: paths.undo,
+      toolLimit: () => watch.check(),
       connector,
       chat: chat !== undefined,
       googleTestPort,
@@ -320,7 +346,8 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     stopSocket = await serveStop(paths.stopSocket, () =>
       route ? route.stopFromRelay() : gate.stop('relay').saved,
     );
-    const server = await serveAssistant(assistantApi(gate), paths.socket);
+    const server = await serveAssistant(assistantApi(gate), paths.socket, () => void watch.check());
+    void watch.check();
 
     const policy = loadPolicy(paths.policy);
     if (!policy.ok) say(`The policy is invalid (${policy.reason}): everything is refused.`);
@@ -353,6 +380,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       if (route) route.tick();
       else gate.retryStopSave();
       daily?.tick();
+      watch.tick();
     };
     const timer = setInterval(tick, TICK_MS);
     const close = async () => {
@@ -361,6 +389,8 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       route?.close();
       const served = server.close();
       daily?.close();
+      // Requests that wait for a look are refused.
+      watch.close();
       // A write under way ends here, as unknown.
       gate.close();
       const ended = async () => {

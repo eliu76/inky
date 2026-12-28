@@ -20,6 +20,7 @@ import { MAX_REPLY_MARKS } from '../src/calendar/google.ts';
 import { init, layout, startGate, type GateOptions, type RunningGate } from '../src/main.ts';
 import type { GateResponse } from '../src/types.ts';
 import { askOnce, turnOnCalendar } from './support/running-gate.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 const VARIABLES = {
   GOOGLE_CLIENT_ID: FAKE_CREDENTIALS.clientId,
@@ -83,6 +84,7 @@ async function start(more: Partial<GateOptions> = {}): Promise<RunningGate> {
     chat,
     say: (line) => said.push(line),
     googleTestPort: api.port,
+    toolLimit: inPlace,
     ...more,
   });
   return running;
@@ -454,6 +456,7 @@ describe('the start (criteria 1 to 3)', () => {
 const GATE_PROCESS = `
   import { endOnSignals, startGate } from ${JSON.stringify(new URL('../src/main.ts', import.meta.url))};
   import { FakeChat } from ${JSON.stringify(new URL('../fakes/chat.ts', import.meta.url))};
+  import { inPlace } from ${JSON.stringify(new URL('./support/tool-limit.ts', import.meta.url))};
   const now = () => new Date('2026-03-02T10:00:00-08:00');
   const clock = { now, monotonicMs: () => performance.now() };
   const chat = new FakeChat({ clock });
@@ -465,7 +468,8 @@ const GATE_PROCESS = `
   };
   process.on('message', (text) => void chat.asUser(text));
   const port = Number(process.env.PORT);
-  const running = await startGate({ home: process.env.INKY_HOME, clock, chat, googleTestPort: port });
+  const home = process.env.INKY_HOME;
+  const running = await startGate({ home, clock, chat, googleTestPort: port, toolLimit: inPlace });
   endOnSignals(running);
   process.send({ ready: running.socketPath });
 `;

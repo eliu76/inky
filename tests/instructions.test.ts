@@ -25,6 +25,7 @@ import { FakeClock } from '../fakes/clock.ts';
 import { schemas } from '../src/gate/requests.ts';
 import { init, layout, startGate } from '../src/main.ts';
 import { turnOnCalendar } from './support/running-gate.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const file = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -160,6 +161,7 @@ async function transcript(instructions: string | undefined) {
     clock,
     chat,
     say: () => {},
+    toolLimit: inPlace,
     connector: (_, beforeRequest) => new FakeCalendar({ beforeRequest }),
   });
   const socket = connect(gate.socketPath);

@@ -14,6 +14,7 @@ import { FakeClock } from '../fakes/clock.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { init, layout, startGate } from '../src/main.ts';
 import { schemas } from '../src/gate/requests.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const file = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -298,7 +299,7 @@ describe('the setup guide', () => {
     const clock = new FakeClock();
     const inky = join(home, '.inky');
     init(inky, clock);
-    const gate = await startGate({ home: inky, clock, say: () => {} });
+    const gate = await startGate({ home: inky, clock, say: () => {}, toolLimit: inPlace });
     try {
       const [, script] = /node -e "(.+)"/.exec(guide)!;
       // Not `spawnSync`: the gate is in this process and has to answer.

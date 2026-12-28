@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import type { Look } from '../tool-limit/types.ts';
 import type { Clock, GateApi, GateResponse, OperationDef, Refusal, Subject } from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
 import type { Answer, BlockContext, OperationSpec, Opened, Source } from './block.ts';
@@ -182,6 +183,7 @@ const REFUSALS = {
   policy_invalid: `The policy file is missing or invalid, so everything is refused. ${NOT_DONE}`,
   settings_invalid: `The settings file is missing or invalid, so everything is refused. ${NOT_DONE}`,
   stopped: `Inky is stopped. ${NOT_DONE}`,
+  tool_limit_unconfirmed: `Inky cannot confirm the assistant's tool limit, so this is refused. ${NOT_DONE} The user can see why in the chat with Inky's own bot.`,
   log_unavailable: `The action log cannot be written, so this is refused. ${NOT_DONE}`,
   internal_error: 'Something went wrong inside Inky, so this is refused. Nothing was changed.',
 };
@@ -222,6 +224,7 @@ export class Gate implements GateApi {
   #connection?: Connection;
   #sending: Sending;
   #chat?: ChatHooks;
+  #toolLimit?: Look;
   /** By conversation: what the assistant learns with its next response. */
   #notices = new Map<string, string[]>();
   /** Beside the undo records, so there whenever there can be a change. */
@@ -252,6 +255,8 @@ export class Gate implements GateApi {
     on?: readonly string[];
     /** Writes one line to the gate's window. */
     say?: (line: string) => void;
+    /** Looked at before every request of the assistant. Only direct tests leave it out. */
+    toolLimit?: Look;
   }) {
     // The guard carries "stop": there is no gate without it.
     if (!(parts.guard instanceof CalendarGuard)) throw new Error('a gate needs a calendar guard');
@@ -263,6 +268,7 @@ export class Gate implements GateApi {
     this.#guard = guard;
     this.#config = config;
     this.#log = parts.log;
+    this.#toolLimit = parts.toolLimit;
     this.#approvals = new Approvals(clock);
     this.#connection = parts.calendar;
     const { opened, refused } = openBlocks(parts.blocks ?? BLOCKS, {
@@ -464,6 +470,15 @@ export class Gate implements GateApi {
       if (spec.action !== undefined) entry.action = spec.action;
 
       if (!this.#config) return refuse('internal_error', 'not_set_up');
+      if (this.#toolLimit) {
+        const { generation } = this.#guard.state;
+        const found = await this.#toolLimit();
+        // A "stop" during the look ends this request, also if "start" followed (R33.3).
+        if (this.#guard.state.generation !== generation) return refuse('stopped');
+        if (found.result !== 'in_place') {
+          return refuse('tool_limit_unconfirmed', `tool_limit:${found.reason}`);
+        }
+      }
       if (spec.local) return this.#local(entry, spec.local, refuse);
       const policy = loadPolicy(this.#config.policyPath);
       if (!policy.ok) return refuse('policy_invalid', `policy_invalid:${policy.reason}`);
