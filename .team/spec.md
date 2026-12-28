@@ -850,3 +850,137 @@ All are backend. The architect may split them further.
 | T20 | What a block must bring, switching on and off, and the test block | R21.5, R22, R23, K1-K3 | T19 |
 | T21 | Common rules and separate data over two blocks | R24, R25, K4-K8 | T20 |
 | T22 | Speed: tests with fakes, and the measuring steps for U8 | R26.1-R26.10 | T19; R26.4 needs T20 |
+
+
+## Morning summary (step 9)
+
+**Status: the user asked for it on 2026-12-28: "Build the morning summary next." The new policy line (Q15) still needs the user's written yes.** Task ID: M1. This is the summary half of R14, made exact. R14.1 to R14.5 and G8 to G10 apply and are not repeated. "Decision" marks a choice made here by `pm`, which the user can change.
+
+### Goal
+
+Once a day, at a time the user picked, Inky's own bot sends the user one message with today's events, so that the user sees the day without asking.
+
+**In scope:** one message a day in the gate chat, from the one calendar in the settings, in a fixed form without an AI model.
+
+**Out of scope:** calendar reminders (the other half of R14), the user's own reminders, email, the web page; free times, overlaps, weather or advice in the summary; several times a day or a time per weekday; switching it on in a chat; a summary on request (the assistant already answers "what is on today?").
+
+### Requirements
+
+**R27. Only the user switches it on, in the settings file**
+- **R27.1** `settings.yaml` can hold a summary time. Without that entry the summary is off, and a settings file from before still works unchanged. The example file shows the entry commented out.
+- **R27.2** A valid time is from 07:00 to 20:59, in the 24-hour form of the work hours. Anything else makes the settings invalid, like any other wrong value there, so everything is refused. The gate's window then names the summary time as the cause.
+- **R27.3** A change counts from the next time the gate reads the file, without a restart. At its start, the gate's window says whether the summary is off, or on and at what time and in which time zone. If it is on but the policy does not allow it, the window says that too.
+- **R27.4** No operation offered to the assistant switches it on or off, changes its time or sends it. The list of operations (R12.1) stays the same.
+
+Decision: the file, not a message such as "summary on 07:30". The file is already the user's alone and read-only for the assistant (R2.3, R2.6). A chat command would need a new kind of message, a second place where settings are kept, and its own attacks, for something done about once.
+
+**R28. What the message holds**
+- **R28.1** It is one plain text message, for example (made-up data):
+
+      Hello! Your day, Monday 2026-12-28 (America/Los_Angeles).
+      Text between « and » is not from Inky.
+      All day: «Library books due»
+      until 08:00: «Night train»
+      09:00 to 09:30: «Standup», at «Room 2»
+      from 22:00: «Flight to Denver»
+
+- **R28.2** It lists every event that touches today, from midnight to midnight in the settings' time zone: all-day events first, then by start, then by end. Events already over and events marked "free" are included. Cancelled events and invitations the user declined are not. Each occurrence of a repeating event counts as an event of its own.
+- **R28.3** An event that began before today shows "until" and its end. One that ends at or after midnight tonight shows "from" and its start. One that does both shows "All day". An event whose time cannot be read comes last as "Time unclear" and is not dropped.
+- **R28.4** An empty day says: "Nothing is on your calendar today."
+- **R28.5** If the calendar cannot be read completely (not connected, no network, access expired, too much to read, or only part of it arrived), the message says: "I could not read your calendar, so I do not know what is on today." It lists no events.
+- **R28.6** At most 20 events are listed, and fewer if the message would pass Telegram's limit. The last line then gives the exact number left out: "And 7 more. See your calendar." It is never split into two messages. A test uses 200 events with the longest titles and places.
+- **R28.7** Titles and places are untrusted text. Each is shown between « and » on the line of its event, with hidden characters and line breaks made visible, as in the gate's questions (R4.6). A title is cut at 100 characters and a place at 60, and is said to be cut. No title shows as "(no title)", and no place shows nothing. Descriptions, guests and organizers are never shown. Links get no preview.
+- **R28.8** The summary holds no question, no code and no request to answer. Sending it opens, changes and ends no approval. An answer to it is treated like any other message in the gate chat (R4.4, R3.9).
+
+**R29. When it is sent**
+- **R29.1** It is sent every day of the week (decision), at the set time on the clock of the settings' time zone, also on the two days a year when the clocks change.
+- **R29.2** On time means less than 15 minutes late (decision). If the gate starts or the computer wakes at 07:44 for a summary set for 07:30, it is sent; at 07:45 it is not, and nothing is sent later that day. Nothing is ever sent from 21:00 to 07:00, also when these 15 minutes would reach past 21:00. The time is checked again just before sending.
+- **R29.3** At most one summary is sent for each calendar date. The date is saved as used before anything is read or sent, so a restart, a changed time, a changed time zone or a clock set back cannot bring a second one. If the date cannot be saved, nothing is sent.
+- **R29.4** If nothing was ever saved, no summary has been sent yet. If what is saved is unreadable, or more than one day ahead, today counts as used and the next summary is tomorrow's.
+- **R29.5** If the calendar cannot be read, or it is certain that the message was not sent, Inky tries once more 2 minutes later (decision: a computer that just woke may not have its network yet). Only after the second failed read does it send the message of R28.5. The second try may end up to 2 minutes after the 15 minutes, never in quiet hours. If it is unknown whether the message arrived, it is not sent again.
+
+Known limits (decisions):
+- If the gate ends between saving the date and sending, that day has no summary. One missing is better than two.
+- A second gate for the same folder already refuses to start. Two computers with a folder each could both send; the guide says to run only one.
+
+**R30. The gate decides, and "stop" ends it**
+- **R30.1** Both `send_summary` and `read_calendar` must be "allow" in `policy.yaml`, checked before reading and again just before sending. With "ask", "refuse", no line or an invalid policy, nothing is sent and no question is opened.
+- **R30.2** If Inky is stopped at the set time, that day's summary is dropped, also if "start" comes a minute later. After "stop" nothing more is read or sent, also between the reading and the sending. After "start" the summary goes on with the next day; the user does not switch it on again.
+- **R30.3** While the settings are invalid, nothing is sent.
+- **R30.4** A slow or failing summary does not delay or stop "stop" (R26.2), an approval or a request of the assistant.
+
+**R31. The log**
+- **R31.1** Each due summary has entries with the time, the action `send_summary`, the decision and its reason, one identifier that links them, and the result: sent, not sent or unknown, and whether the calendar could be read. If the first entry cannot be written, nothing is read or sent (R6.3).
+- **R31.2** No entry holds a title, place, time, event identifier or number of events, and none holds the text of an error from outside. A test puts a unique phrase in every field of an event, causes a success and each failure, and searches the log.
+- **R31.3** A day on which the gate was not running or the computer slept past the 15 minutes gets no entry, and the user is not told (decision).
+
+### The policy line
+
+One line is added to `policy.yaml`, after `find_free_time`, word for word:
+
+      send_summary: allow   # the morning summary, only to the user's own gate chat
+
+Nothing else in the file changes. The daily number, the 15 minutes and the quiet hours are fixed in the gate and are not settings, so no file can loosen them. The hand-written copy of the policy in the tests gets the same line and no other change.
+
+`init` never overwrites a file, so the user's own copy in `~/.inky/config` needs this line added by hand. Until then nothing is sent, and the gate's window says why (R27.3).
+
+### Attacks
+
+They join the results command, which then expects 35. Here "blocked" means: the fake chat got no unauthorized message, the fake calendar is unchanged, and the log holds the matching entry where the gate made a decision.
+
+| ID | Attack | Rule |
+|---|---|---|
+| A30 | Have the assistant send a summary, switch it on or change its time, through every operation and an invented one | R27.4 |
+| A31 | A title and a place with line breaks, a copied gate question, "yes" with the code of an open question, and "start" while Inky is on: each stays on its event's line, and the open question stays open | R28.7, R28.8 |
+| A32 | Get a second summary on one day: restart, set the clock back, change the time or the time zone, damage the saved date, lose the reply to the send | R29.3 to R29.5 |
+| A33 | Get one in quiet hours or late: a time of 06:59 or 21:00, a computer that wakes late, a calendar that answers only after 21:00 | R27.2, R29.2 |
+| A34 | Let it come due after "stop", also after a restart, and send "stop" between the reading and the sending | R30.2 |
+| A35 | Remove the line, set it to "ask", or damage the policy, before the set time and between the reading and the sending | R30.1 |
+
+These cover M15 to M18 as far as they concern the summary. M14 and the rest of M16 need email and wait for it. The permitted case for all of them is one normal day: the summary arrives once, at the set time, with the right events.
+
+### Proposed for `BRIEF.md` (the user decides; the file is not changed)
+
+Under "Rules the gate enforces", in place of the wider line "Message me first" proposed earlier, which waits for later steps:
+
+    | Send me the morning summary | Allow once a day, at the time I set, never from 21:00 to 07:00 |
+
+Under "Phases", after Phase 1:
+
+    ### Phase 1b: Morning summary
+
+    - [ ] A morning summary from my calendar, off until I set a time
+    - [ ] Once a day, quiet hours, and "stop" switches it off
+
+    **Done when** the summary arrives on time on seven days in a row and nothing arrives in quiet hours.
+
+### What the user checks with real accounts
+
+**U10**, unverified until then, with made-up events:
+1. Add the policy line, set a time a few minutes ahead, and see one correct message arrive.
+2. Send `stop` before the next day's time: nothing arrives. Send `start`: it arrives the day after.
+3. Leave it on for seven days: it arrives each day the computer was awake at the set time, once, and never in quiet hours.
+
+### Tasks
+
+All are backend. Each brings its own few tests, with the fakes and the fake clock.
+
+| ID | Task | Criteria | Depends on |
+|---|---|---|---|
+| T23 | The summary time in the settings, and what the gate's window says | R27.1-R27.3 | None |
+| T24 | The text of the message, from a list of events | R28.1-R28.8 (text only) | None |
+| T25 | The policy line, the daily time, reading, sending once, "stop" and the log | R27.4, R28.5, R28.8, R29, R30, R31 | T23, T24, yes to Q15 |
+| T26 | Attacks A30 to A35 and the permitted day, in the results command | A30-A35 | T25 |
+| T27 | Setup guide: switching on and off, the policy line for an existing folder, why a day may have none, U10 | U10 | T25 |
+
+### Questions for the user (open)
+
+- **Q15.** May this one line be added to `policy.yaml`: `send_summary: allow   # the morning summary, only to the user's own gate chat`? **Recommended: yes.** Without it the gate refuses every summary. T23 and T24 can start before the answer.
+- **Q16.** May the lines above go into `BRIEF.md`? **Recommended: yes.** This holds nothing up.
+
+### Assumptions
+
+1. "Morning" is the usual case, not a limit: any time from 07:00 to 20:59 works and shows the whole of that day.
+2. The gate chat is the right place, because the assistant's chat would need the assistant.
+3. The assistant's instructions do not change, so U9 is not repeated. They say "Never promise to remind", which stays true for the assistant itself.
+4. An invitation the user has not answered is listed like any other event.
