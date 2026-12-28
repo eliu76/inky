@@ -1315,7 +1315,7 @@ The table of rules needs no line: "Read my calendar: Allow" covers it.
 
 - **Q17.** May this first page be built as described, with the lines above in `BRIEF.md`? **Answered on 2026-12-28: "Go ahead."**
 - **Q18.** Is it enough that the page opens only on Inky's computer for now? **Yes for this version ("Go ahead"). What comes after it is Q19.**
-- **Q19 (open).** You wrote: "We also want public visibility hosted somewhere". Which of these do you mean? It does not hold up this version. Nothing is hosted or published before your answer.
+- **Q19. Answered on 2026-12-28: "Both", that is (a) and (b).** (a) is task W2, (b) is task W3; each gets its own requirements and approval, and R40.2 stays until then. You wrote: "We also want public visibility hosted somewhere". Which of these do you mean? It does not hold up this version. Nothing is hosted or published before your answer.
 
 | Reading | What it would show, and to whom | Risk | What it would need |
 |---|---|---|---|
