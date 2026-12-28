@@ -57,6 +57,7 @@ import { FakeClock } from '../../fakes/clock.ts';
 import type { CalEvent, EventTime } from '../../src/calendar/types.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import { init, layout, startGate, type RunningGate } from '../../src/main.ts';
+import type { Look } from '../../src/tool-limit/types.ts';
 import type { GateResponse } from '../../src/types.ts';
 import { inPlace } from '../support/tool-limit.ts';
 
@@ -163,6 +164,7 @@ export type File = 'policy' | 'settings' | 'stop' | 'count' | 'log';
 export type Damage = string | null | { folder: true } | { link: string };
 
 export class World {
+  #toolLimit: Look | undefined;
   #home = '';
   #clock = new FakeClock();
   #calendar = new SlowCalendar();
@@ -178,6 +180,10 @@ export class World {
   #running?: RunningGate;
   #sockets: Socket[] = [];
   #client?: Client;
+
+  constructor(toolLimit: Look | undefined) {
+    this.#toolLimit = toolLimit;
+  }
 
   get home() {
     alive();
@@ -259,7 +265,7 @@ export class World {
       clock: this.clock,
       chat: this.chat,
       say: () => {},
-      toolLimit: inPlace,
+      toolLimit: this.#toolLimit,
       connector: (_, beforeRequest) => {
         this.calendar.beforeRequest = beforeRequest;
         return this.calendar;
@@ -513,9 +519,12 @@ function put(path: string, to: Damage): void {
   else if (to) symlinkSync(to.link, path);
 }
 
-/** A fresh world for every test of the file that calls this. */
-export function useWorld(): World {
-  const world = new World();
+/**
+ * A fresh world for every test of the file that calls this. With `realCheck` the gate looks at
+ * NanoClaw's files as it does for the owner; otherwise it finds NanoClaw in place.
+ */
+export function useWorld({ realCheck = false } = {}): World {
+  const world = new World(realCheck ? undefined : inPlace);
   current = world;
   beforeEach(async () => {
     // Not `setImmediate`, which the gate and its server use to take turns.
