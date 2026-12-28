@@ -29,7 +29,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T8b | done | backend-dev | 0 | PASS. "stop" at most 101 ms over 32 floods; 24 races sent exactly the places left |
 | T13 | done | backend-dev | 0 | PASS. 22 of 23 breaks noticed; the other is caught by `stop.test.ts` and `chat.test.ts` |
 | T14 | done | backend-dev | 3 | PASS (4th review of T14b). "stop" at most 91 ms near idle, 111 with 8 requests at once, 99 under load; 2409 pass; 29 of 29 blocked |
-| T15 | rework | backend-dev | 3 | T15a (adapter): rework 3 built and simplified, lead's run in a clean copy: 2467 pass, 1 skipped, 29 of 29 blocked; fourth review sent. T15b (wiring in `main.ts`, stop socket, `gate/chat.ts`): done, PASS (1st review), 2533 pass, 29 of 29 blocked, "stop" answered in at most 20 ms. T15c (NanoClaw files, setup guide): after T15b |
+| T15 | rework | backend-dev | 3 | T15a (adapter): rework 3 built and simplified, lead's run in a clean copy: 2467 pass, 1 skipped, 29 of 29 blocked; fourth review sent. T15b (wiring in `main.ts`, stop socket, `gate/chat.ts`): done, PASS (1st review), 2533 pass, 29 of 29 blocked, "stop" answered in at most 20 ms. T15c (NanoClaw files, setup guide): started |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | todo | simplifier | 0 | New: cleanup of the existing code, one part at a time, behaviour unchanged, each part reviewed. After T14, T15 and T16, before the final review |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
