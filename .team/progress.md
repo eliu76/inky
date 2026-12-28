@@ -31,3 +31,13 @@ Ideas so far, none decided:
 
 - One command that checks the setup and says in plain words what is missing.
 - A check that shows by itself when a NanoClaw update has dropped the tool limit. (A command to check it by hand is going into the guide now.)
+
+## Room for more (the user's wish, 2026-12-28)
+
+In the user's words: "i want us to build room for further functionality with this assitant, open blocks that we can fit in pieces later. things like: shopping online, finding movies to watch based on letterboxed, reminders to do laundry, restaurant reservations and recommendations based on viral trends or reviews, planning a trip, nutrition and meal prep, fitness, just to name a few of the top of my head".
+
+This asks for room, not yet for any of these features. Next, as soon as a review ends and an agent is free:
+
+1. `pm` sorts the ideas: what each needs, its risks, what it shares with others, and where it fits in the approved order of later steps.
+2. `architect` plans how the calendar becomes the first block and what a new block has to bring (operations, policy lines, words of its question, undo or "cannot be undone", fake, attacks). Seen by the lead: the calendar's actions are named in 8 files of `src/gate/`, so there is no such place today.
+3. The user approves the plan. It would then be done with the cleanup (T18), without changing what Inky does.
