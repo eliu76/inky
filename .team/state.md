@@ -70,7 +70,6 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | W2 | doing | pm | 0 | Public page about Inky, made-up data only: requirements (tasks/w2-spec.md). Nothing is published without a separate yes |
 | T37 | done | lead | 0 | Page: server, link, sign-in (`src/web/server.ts`, `src/page-link.ts`), the approved change of tests/boundary.test.ts exactly as in plan 14.4. Read and applied by the lead: 2972 pass, 1 skipped, 35 of 35 blocked. No page starts before T39. In the one review of W1; its limits for hanging connections and the cap of 64 are untested, for T40 and the review |
 | T39, T40, T41 | todo | | 0 | Page: together; attacks; guide |
-| W2 | todo | pm | 0 | Public page about Inky, made-up data only. Wanted by the user. Requirements when an agent is free; nothing is published without a yes to that |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
