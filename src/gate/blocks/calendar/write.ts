@@ -24,8 +24,7 @@ import type { Proposal, Request } from './operations.ts';
 import { findOverlaps, NO_OVERLAPS } from './overlaps.ts';
 import { performRecorded } from './perform.ts';
 import {
-  CALENDAR_FAILED,
-  failed,
+  NOT_CONNECTED,
   PAST,
   POLICY_REFUSES,
   readProblem,
@@ -147,7 +146,7 @@ export async function runWrite(
   };
 
   if (settings.calendar.provider === 'none' || !source) {
-    return end(failed('not_connected', CALENDAR_FAILED.not_connected));
+    return end(NOT_CONNECTED);
   }
   const { operation } = source;
   let proposal: Proposal;

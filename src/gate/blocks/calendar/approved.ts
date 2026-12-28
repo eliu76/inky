@@ -13,8 +13,7 @@ import type { FrozenProposal, Proposal } from './operations.ts';
 import { findOverlaps, NO_OVERLAPS, overlapNote } from './overlaps.ts';
 import { performRecorded, withNote, type OneWrite } from './perform.ts';
 import {
-  CALENDAR_FAILED,
-  failed,
+  NOT_CONNECTED,
   PAST,
   POLICY_REFUSES,
   readProblem,
@@ -87,7 +86,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
     const { settings } = loaded;
     const { timezone } = settings;
     if (settings.calendar.provider === 'none') {
-      return stop(failed('not_connected', CALENDAR_FAILED.not_connected));
+      return stop(NOT_CONNECTED);
     }
     // The settings, the connection and the question must all name one calendar, before any read.
     const connected = parts.connected ?? proposal.calendarId;

@@ -45,9 +45,9 @@ export const CALENDAR_FAILED: Record<Exclude<Failure, 'stopped' | 'internal_erro
 
 export const POLICY_REFUSES = refused('policy', `The policy does not allow this. ${UNCHANGED}`);
 
-export const PAST_MESSAGE = `The start is in the past. ${UNCHANGED}`;
+export const PAST = refused('invalid_request', `The start is in the past. ${UNCHANGED}`);
 
-export const PAST = refused('invalid_request', PAST_MESSAGE);
+export const NOT_CONNECTED = failed('not_connected', CALENDAR_FAILED.not_connected);
 
 /** A failure of a read, which changed nothing. Anything unexpected is thrown on. */
 export function readProblem(error: unknown, operation: Operation): Problem {

@@ -22,11 +22,11 @@ import {
 import { fingerprint, isSolo, newEventId } from './event.ts';
 import { notListed } from './guests.ts';
 import { schemas, type FrozenProposal, type Proposal, type Restoring } from './operations.ts';
-import { findOverlaps, type Overlaps } from './overlaps.ts';
+import { findOverlaps, NO_OVERLAPS } from './overlaps.ts';
 import { perform, unsentSince, withNote, type OneWrite } from './perform.ts';
 import {
-  failed,
-  PAST_MESSAGE,
+  NOT_CONNECTED,
+  PAST,
   POLICY_REFUSES,
   readProblem,
   refused,
@@ -237,7 +237,7 @@ export async function runUndo(
   };
 
   if (settings.calendar.provider === 'none' || !source) {
-    return end(failed('not_connected', `No calendar is connected. ${UNCHANGED}`));
+    return end(NOT_CONNECTED);
   }
   const entry = store.choose(named);
   if ('status' in entry) return end(entry);
@@ -248,7 +248,7 @@ export async function runUndo(
   let found: Inspected;
   let proposal: Proposal;
   let question: QuestionContext;
-  let overlaps: Overlaps = { ids: [], listed: [] };
+  let overlaps = NO_OVERLAPS;
   let rule: string;
   let place: TakenPlace | undefined;
   let limited: Limited | undefined;
@@ -264,7 +264,7 @@ export async function runUndo(
     if ('start' in proposal) {
       const from = parseRfc3339(proposal.start)!.getTime();
       if (from < clock.now().getTime()) {
-        return end(refused('invalid_request', PAST_MESSAGE));
+        return end(PAST);
       }
       times = { from, to: parseRfc3339(proposal.end)!.getTime() };
     }
