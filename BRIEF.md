@@ -90,6 +90,13 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 
 **Done when** the summary arrives on time on seven days in a row and nothing arrives in quiet hours.
 
+### Phase 1c: Web page, view only
+
+- [ ] A page on Inky's computer with its state, my day, open questions and recent actions
+- [ ] It changes nothing. I approve, stop and start in Telegram
+
+**Done when** I have used it for seven days, what it showed was right each time, and all attacks on it fail.
+
 ### Phase 2: Calling businesses for me
 
 - [ ] I ask for a call, and it shows me who it will call, why, and what it may agree to. I approve
@@ -147,7 +154,7 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 
 ## Out of scope for now
 
-Email replies, texting as me, group chats, a custom app, more than one user.
+Email replies, texting as me, group chats, a phone app, a web page that approves or changes anything, more than one user.
 
 ## Open decisions for the architect
 
