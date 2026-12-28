@@ -48,7 +48,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | F1 | done | lead | 0 | Time zone the same on both sides (guide and instructions), README, no "Overlaps: none" for `undo_create`. Checked against the source of NanoClaw and applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | F2 | done | lead | 0 | Outdated comments and unused imports. Applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | M1 | doing | lead | 0 | Morning summary: requirements R27 to R31, plan section 12, approved by the user with the policy line (Q15) and the lines for `BRIEF.md` (Q16) |
-| T23 | doing | backend-dev | 0 | Summary time in the settings; `BRIEF.md` (tasks/t23.md) |
+| T23 | done | lead | 0 | Summary time in the settings; the approved lines in `BRIEF.md`. Applied: 2834 pass, 1 skipped, 29 of 29 blocked |
 | T24 | doing | backend-dev | 0 | Text of the summary and reading of the day (tasks/t24.md) |
 | T25 | todo | backend-dev | 0 | Policy line, daily time, sending once, "stop", log, window. Needs T23, T24. Gate core and sending: one review |
 | T26 | todo | backend-dev | 0 | Attacks A30 to A35 and the permitted day. Needs T25 |
