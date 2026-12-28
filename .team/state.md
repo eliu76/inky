@@ -46,7 +46,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T18 | done | lead | 0 | Cleanup of the code, as B0 to B3 and C1 to C6. Open only: the guard against slow trimming (C1, user) |
 | FINAL | done | reviewer | 0 | Full pass over the branch in two halves (tasks/final.md), 139 criteria: 120 PASS, 0 FAIL, 14 only provable with real accounts (U2, U8, U9), 5 later as agreed. A (R1 to R6, R21 to R26) and B (R7 to R13) both PASS |
 | F1 | done | lead | 0 | Time zone the same on both sides (guide and instructions), README, no "Overlaps: none" for `undo_create`. Checked against the source of NanoClaw and applied: 2830 pass, 1 skipped, 29 of 29 blocked |
-| F2 | doing | simplifier | 0 | Outdated comments and unused imports (tasks/f2.md) |
+| F2 | done | lead | 0 | Outdated comments and unused imports. Applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
@@ -283,3 +283,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: Milestone 6 done. The final pass is split between two reviewers for speed; together they cover every criterion.
 - 2026-12-28: Final pass, half B: no test notices if the sentence on unclear answers (R13.8) is taken out of the instructions. Not a gate rule: a code is needed whatever the assistant understands. Accepted.
 - 2026-12-28: Final pass, half A PASS. Notes: R21.2 says that the gate's messages stay the same; three wordings changed on purpose (missing start, "Overlaps: none" for a cancel and for undoing a create): the user was told and is asked to confirm them in the final report. R26.4 has no test that stays; the reviewer measured at most 20 ms with a second block. Two breaks not noticed, neither lets an action past the gate: the look at "stop" after a question is delivered (matters only if stop.json is lost meanwhile), and the start time of the process in the home lock. The reviewer saw R2.4, R5.1 to R5.7 and R6.6 pass, and read their tests only in part; they had been read in the reviews of their tasks. The reviewed state was c9c11c6; F1 and F2 came after it and are checked by the lead.
+- 2026-12-28: Milestone 7 done, final report given. The task texts are removed as planned; they stand in the history at 36c73df (`git show 36c73df:.team/tasks/NAME.md`). Waiting for the user: C1's guard, the three wordings (R21.2), the checks U1 to U9, and which of I1 to I5 or which later step comes next.
