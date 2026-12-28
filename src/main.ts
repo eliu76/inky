@@ -2,6 +2,7 @@
 // reads INKY_HOME, wires the parts and owns the files of the process. It never touches the calendar.
 //
 //   $INKY_HOME/config/   policy.yaml, settings.yaml    written by the owner, read by the gate
+//                        instructions.md               the assistant's; the gate never reads it
 //   $INKY_HOME/state/    id, stop.json, undo.json, limit.json, actions.jsonl, telegram.json,
 //                        lock.N                        the gate only
 //   $INKY_HOME/run/      inky.sock, relay.js           all the assistant gets, with config/
@@ -144,6 +145,7 @@ export function init(home: string, clock: Clock = realClock): string[] {
   copy('policy.yaml', paths.policy);
   copy('config.example/settings.example.yaml', paths.settings);
   copy('nanoclaw/relay.js', paths.relay);
+  copy('nanoclaw/instructions.md', join(config, 'instructions.md'));
 
   if (ownFolder(state)) {
     try {

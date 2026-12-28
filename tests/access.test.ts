@@ -51,6 +51,7 @@ vi.mock('node:fs', async (original) => {
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
 const main = join(repository, 'src/main.ts');
+const instructions = () => join(home, 'config/instructions.md');
 const file = (path: string) => readFileSync(join(repository, path), 'utf8');
 
 let home: string;
@@ -114,6 +115,7 @@ describe('first setup', () => {
     init(home, clock);
     expect(tree(home)).toEqual([
       'config',
+      'config/instructions.md',
       'config/policy.yaml',
       'config/settings.yaml',
       'control',
@@ -131,6 +133,7 @@ describe('first setup', () => {
       expect(mode(join(home, name))).toBe('600');
     }
     const { policy, settings, relay } = layout(home);
+    expect(readFileSync(instructions(), 'utf8')).toBe(file('nanoclaw/instructions.md'));
     expect(readFileSync(policy, 'utf8')).toBe(file('policy.yaml'));
     expect(readFileSync(settings, 'utf8')).toBe(file('config.example/settings.example.yaml'));
     expect(readFileSync(relay, 'utf8')).toBe(file('nanoclaw/relay.js'));
@@ -139,7 +142,7 @@ describe('first setup', () => {
   test('run again, it overwrites nothing', () => {
     init(home, clock);
     const { policy, settings, relay, stop } = layout(home);
-    const mine = [policy, settings, relay, stop];
+    const mine = [policy, settings, relay, stop, instructions()];
     mine.forEach((path) => writeFileSync(path, `mine ${path}`));
     clock.advance(1000);
     init(home, clock);
@@ -191,7 +194,11 @@ describe('first setup that fails', SLOW, () => {
     const { policy, folders } = layout(home);
     expect(init(home, clock)).toContain(`Kept the existing ${policy}`);
     expect(readFileSync(policy, 'utf8')).toBe('theirs');
-    expect(readdirSync(folders.config)).toEqual(['policy.yaml', 'settings.yaml']);
+    expect(readdirSync(folders.config)).toEqual([
+      'instructions.md',
+      'policy.yaml',
+      'settings.yaml',
+    ]);
   });
 
   test('a state that cannot be made leaves no state folder, so a second run repairs it', () => {
@@ -289,7 +296,7 @@ describe("the assistant's container (R2.6)", () => {
       for (const folder of shared) expect(kept.startsWith(folder + sep)).toBe(false);
     }
     expect(tree(paths.folders.run)).toEqual(['inky.sock', 'relay.js']);
-    expect(tree(paths.folders.config)).toEqual(['policy.yaml', 'settings.yaml']);
+    expect(tree(paths.folders.config)).toEqual(['instructions.md', 'policy.yaml', 'settings.yaml']);
     // The socket that takes "stop" is in control/, which no mount reaches.
     const sockets = tree(home).filter((name) => name.endsWith('.sock'));
     expect(sockets).toEqual([join('control', 'stop.sock'), join('run', 'inky.sock')]);

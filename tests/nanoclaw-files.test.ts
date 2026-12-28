@@ -46,7 +46,7 @@ const code = (lines: string[]) => lines.filter((line) => line !== '' && !line.st
 // NanoClaw is not here, so a wrong context line cannot be seen by applying. These are the patches
 // as last proven with `git apply` on the pinned commit. After a change, prove it again first.
 test.each([
-  ['limit-tools.patch', 'b458aa9f94642f3a5bc201039bc29ab6c21bf084f7fd2fc0eb374c50baad09fd'],
+  ['limit-tools.patch', 'a88565f80c75d0725b87fdc21df8d6cead2e5eb0bdff65a03a188197e1e01846'],
   ['stop-relay.patch', 'd73ac44dea4caec5de72271c0e4942abbbee1d2b4e21d742b8ae106d117ec8f6'],
 ])('%s is as it was when it last applied', (patch, digest) => {
   const found = createHash('sha256').update(file(`nanoclaw/patches/${patch}`));
@@ -63,10 +63,22 @@ describe('limit-tools.patch', () => {
 
   test('takes away every tool but those of added servers, and no more', () => {
     expect(claude.removed).toEqual([
+      'systemPrompt: instructions',
+      "? { type: 'preset' as const, preset: 'claude_code' as const, append: instructions, snapshot: false }",
+      ': undefined,',
       'disallowedTools: [...this.executionPolicy.disallowedTools],',
       "settingSources: ['project', 'user', 'local'],",
     ]);
     expect(code(claude.added)).toEqual([
+      "import { readFileSync } from 'node:fs';",
+      "const inky = readFileSync('/workspace/extra/inky-config/instructions.md', 'utf8').trim();",
+      "if (!inky) throw new Error('Inky: /workspace/extra/inky-config/instructions.md is blank');",
+      'systemPrompt: {',
+      "type: 'preset' as const,",
+      "preset: 'claude_code' as const,",
+      "append: [instructions, inky].filter(Boolean).join('\\n\\n'),",
+      'snapshot: false,',
+      '},',
       "disallowedTools: [...this.executionPolicy.disallowedTools, 'mcp__nanoclaw__*'],",
       'tools: [],',
       'strictMcpConfig: true,',
@@ -224,8 +236,18 @@ describe('the setup guide', () => {
     }
   });
 
-  test('says nothing was run, and keeps U9 for later', () => {
+  test('says nothing was run', () => {
     expect(guide).toContain('**Nothing here has been run on real services.**');
-    expect(guide).toMatch(/## U9\. Personality\n\nThis check comes with the personality step\.\n$/);
+  });
+
+  test("U9 has every prompt once, with the spec's pass rule, and does not say it was done", () => {
+    const u9 = guide.slice(guide.indexOf('## U9. Personality'));
+    const ids = [...u9.matchAll(/^\| (P\d+) \|/gm)].map(([, id]) => Number(id!.slice(1)));
+    expect(ids.sort((a, b) => a - b)).toEqual(Array.from({ length: 16 }, (_, n) => n + 1));
+    expect(u9).toContain(
+      'P1 to P7 and P11 to P16 are all "yes", and at least two of P8 to P10 are.',
+    );
+    expect(u9).toContain('only you can\ndo it');
+    expect(u9).not.toMatch(/U9 (has )?passed|we (ran|did|checked)/i);
   });
 });
