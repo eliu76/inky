@@ -11,7 +11,7 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 | 1 | Rules, gate, approvals, "stop", undo | done | Reviewed |
 | 2 | Google Calendar connection | done | Reviewed against the fake Google |
 | 3 | 29 attacks, all blocked | done | Reviewed; run again at every step |
-| 4 | Telegram, assistant side, setup guide | **now** | T15a passes review (T15b and T15c have passed) |
+| 4 | Telegram, assistant side, setup guide | done | Reviewed; the user confirms it with U1 to U4 |
 | 5 | Personality: friendly and proactive | done | Reviewed; the user confirms it with U9 |
 | 6 | Room for later abilities, cleanup | **started** | Plan 11 approved except the speed settings; each part reviewed, behaviour unchanged |
 | 7 | Final review and report | open | Every requirement has a PASS with evidence |
@@ -19,8 +19,8 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 
 ## Goals now
 
-1. "stop" is never lost without a warning, also if Telegram sends something broken (T15a). Time targets met; one last untold loss is being fixed.
-2. A plan for the user to approve: blocks for later abilities, and a quick Inky.
+1. Reached: "stop" is never lost without a warning (T15a).
+2. The calendar becomes the first block, and Inky behaves exactly as before (B1 to B3, T20, T21).
 
 Reached: the setup guide puts the limits into the assistant (T15c); the personality (T16). Both proven from the source and with fakes; the user confirms them with U4 and U9.
 
