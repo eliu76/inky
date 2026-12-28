@@ -65,13 +65,16 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | W1 (web UI) | doing | lead | 0 | First page, only to view: design B with tabs, requirements R36 to R44, plan section 14, the exception in tests/boundary.test.ts approved |
 | T35 | done | lead | 0 | Page: types, rows from the log (`src/gate/page-log.ts`, 280 lines, much of it sentences), lines in `BRIEF.md`. Read and applied by the lead: 2936 pass, 1 skipped, 35 of 35 blocked. In the one review of W1 |
 | T38 | done | lead | 0 | Page: HTML, CSS and scripts on made-up data (`web/`, 1,400 lines, 750 planned). Read, looked at and applied by the lead. In the one review of W1 |
-| T39a | doing | frontend-dev | 0 | Page: tabs from one table, tabs of blocks, small corrections of the look, less CSS (tasks/t39a.md). |
+| T39a | done | lead | 0 | Page: tabs from one table, room for blocks' tabs, corrections of the look. Read and applied by the lead: 2993 pass, 1 skipped, 35 of 35 blocked. `web/` 1,373 lines (1,399 before): most of it is the approved look |
 | T34, T36 | done | lead | 0 | Page: what the gate gives out (`src/gate/page.ts`), the day (`blocks/calendar/page.ts`). Read and applied by the lead: 2991 pass, 1 skipped, 35 of 35 blocked. 466 lines, 390 planned. In the one review of W1 |
 | W2 | done | pm, user | 0 | Public page about Inky: requirements R45 to R50, approved to build. Q22 (host) and publishing are open |
-| T42 | doing | frontend-dev | 0 | Public page: `site/`, BRIEF lines (tasks/t42.md) |
-| T43, T44 | todo | backend-dev | 0 | Public page: check for private data; facts about the hosts, publishing steps |
+| T42 | done | lead | 0 | Public page (`site/`, 743 lines) and BRIEF lines. Every text read and compared, pictures looked at (web-design/public-*.png). Not published |
+| T43 | doing | backend-dev | 0 | Public page: check for private data (tasks/t43.md) |
+| T44 | todo | architect | 0 | Public page: facts about the hosts from official pages, publishing steps |
 | T37 | done | lead | 0 | Page: server, link, sign-in (`src/web/server.ts`, `src/page-link.ts`), the approved change of tests/boundary.test.ts exactly as in plan 14.4. Read and applied by the lead: 2972 pass, 1 skipped, 35 of 35 blocked. No page starts before T39. In the one review of W1; its limits for hanging connections and the cap of 64 are untested, for T40 and the review |
-| T39, T40, T41 | todo | | 0 | Page: together; attacks; guide |
+| T39 | doing | frontend-dev | 0 | Page and gate together (tasks/t39.md) |
+| T40a | doing | backend-dev | 0 | Tests for rules of the page that no test held (tasks/t40a.md) |
+| T40, T41 | todo | | 0 | Page: attacks A39 to A47; guide and U12 |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
@@ -343,3 +346,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: W2: the lead compared the page's claims with policy.yaml: they agree. For T42: the open question of the example must be one that really asks, so with a guest, for example "Add an event with one guest", else it contradicts "Allowed". Nothing about the hosts is checked yet (T44).
 - 2026-12-28: The review of W1 runs in two parts to save time: first the finished parts (T34 to T37: server, sign-in, gate view), then T39 and the drawing with the attacks.
 - 2026-12-28: The user: "Yes to both": Q20 (texts, made-up day, lines in BRIEF.md) and Q21 (link to the repository). Not a yes to publishing. The lead changed one row of the example day: the open question names a guest, as adding an event alone does not ask.
+- 2026-12-28: Review of T34 to T37 at ddddc30: PASS. 35 raw requests, 20 sign-ins at once (one worked), a flood of 10,056 requests with "stop" in at most 9 ms. On the list, not fixed: a link lives longer if the computer's clock is set back within its 5 minutes (still once only); 64 connections that send and never read lock the page out, not the gate (accepted in 14.7). To T39: the read after "stop" and "start". To T40a: about 20 rules that no test held.
+- 2026-12-28: T39a: a block's tab stands beside "Today", not under "Not built yet"; accepted. The page's colours need Chrome 123, Safari 17.5 or newer.
