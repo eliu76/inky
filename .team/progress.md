@@ -13,7 +13,7 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 | 3 | 29 attacks, all blocked | done | Reviewed; run again at every step |
 | 4 | Telegram, assistant side, setup guide | **now** | T15a passes review (T15b and T15c have passed) |
 | 5 | Personality: friendly and proactive | done | Reviewed; the user confirms it with U9 |
-| 6 | Room for later abilities, speed, cleanup | **planning** | Plan approved by the user; T18: each part reviewed, behaviour unchanged |
+| 6 | Room for later abilities, cleanup | **started** | Plan 11 approved except the speed settings; each part reviewed, behaviour unchanged |
 | 7 | Final review and report | open | Every requirement has a PASS with evidence |
 | 8 | Your check with real accounts | yours | U1 to U9 in `docs/setup.md` |
 
@@ -53,3 +53,5 @@ In the user's words: "run things in parallel if you can. this needs to be a high
 - NanoClaw looks for a new message every 1 s (0.5 s while working) and for an answer to send every 1 s (`poll-loop.ts`, `delivery.ts`), so up to about 2 s of waiting per message.
 - Its settings for the model, effort and fast mode are per assistant. The model's thinking time is expected to be the largest part; only U8 can show it.
 - For `architect`: a target in seconds for each kind of request, where the time goes, what is safe to shorten (the two waits, one operation instead of several, model settings, a container that stays warm), and how the user measures it in U8. No safety check is dropped for speed.
+
+**Answer of 2026-12-28:** the user said no to the three speed settings (model, warm container, NanoClaw's waits). Speed work now means: no needless steps in our own code, and seconds the user can measure in U8.
