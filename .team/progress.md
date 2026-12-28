@@ -20,7 +20,7 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 ## Goals now
 
 1. "stop" always arrives, also if Telegram sends something broken (T15a).
-2. The setup guide really puts the limits into the running assistant (T15c).
+2. The setup guide really puts the limits into the running assistant (T15c). Proven from NanoClaw's source on 2026-12-28; three steps of the guide are being corrected.
 
 ## Improvement round
 
@@ -29,4 +29,4 @@ After milestone 5, `pm` and `architect` each look over the whole product and ret
 Ideas so far, none decided:
 
 - One command that checks the setup and says in plain words what is missing.
-- A check that shows by itself when a NanoClaw update has dropped the tool limit.
+- A check that shows by itself when a NanoClaw update has dropped the tool limit. (A command to check it by hand is going into the guide now.)
