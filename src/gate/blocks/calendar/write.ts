@@ -32,14 +32,8 @@ import type {
 } from '../../gate.ts';
 import { limitRule, type Limited, type Place } from '../../limit.ts';
 import type { LogEntry } from '../../log.ts';
-import {
-  limitReason,
-  shortened,
-  shown,
-  span,
-  summarise,
-  type QuestionContext,
-} from '../../message.ts';
+import { limitReason, shortened, shown } from '../../message.ts';
+import { span, summarise, type QuestionContext } from './question.ts';
 import { loadPolicy, type Policy } from '../../policy.ts';
 import { instant, interval, isAllDay, isBusy, isSolo, readAll } from './read.ts';
 import type { OperationRequest } from '../../requests.ts';

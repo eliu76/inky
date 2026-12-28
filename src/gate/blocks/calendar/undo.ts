@@ -39,7 +39,7 @@ import {
   VISIBILITY_NOT_RESTORED,
   visibilityLost,
   type Restoring,
-} from '../../message.ts';
+} from './question.ts';
 import { instant, isSolo } from './read.ts';
 import { schemas } from '../../requests.ts';
 import type { Settings } from '../../settings.ts';

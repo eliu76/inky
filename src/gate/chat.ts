@@ -8,13 +8,7 @@ import type { ChatMessage, ChatPort, Clock } from '../types.ts';
 import type { AnswerResult, AskRequest, AskUserResult, Gate, StopOutcome } from './gate.ts';
 import { Undeliverable } from './gate.ts';
 import type { ActionLog, LogDecision } from './log.ts';
-import {
-  MAX_MESSAGE_LENGTH,
-  summarise,
-  tooLongNotice,
-  writeQuestion,
-  type QuestionContext,
-} from './message.ts';
+import { MAX_MESSAGE_LENGTH, writeQuestion, type Context } from './message.ts';
 import { lastValidUser, loadSettings, type Settings } from './settings.ts';
 
 /** How long a send may take before the question counts as not delivered (R3.12). */
@@ -113,7 +107,7 @@ export class ChatRoute {
    * Asks the user about one exact action. `ok` only once the question is delivered and still
    * open (R3.12).
    */
-  async ask(request: AskRequest, context: QuestionContext): Promise<AskUserResult> {
+  async ask(request: AskRequest, context: Context): Promise<AskUserResult> {
     // No answer would be taken any more, so nothing is asked.
     if (this.#closing) {
       this.#note(request.proposal.action, 'refuse', 'shutting_down', request.actionId);
@@ -130,8 +124,9 @@ export class ChatRoute {
     const result = await this.#gate.askUser(request, async (approval) => {
       let question: string;
       try {
-        question = writeQuestion(approval, context, timezone);
-        this.#summaries.set(approval.code, summarise(approval.proposal, context, timezone));
+        const words = this.#gate.words(approval.proposal.action);
+        question = writeQuestion(words, approval, context, timezone);
+        this.#summaries.set(approval.code, words.summary(approval.proposal, context, timezone));
       } catch {
         throw new Undeliverable('message_not_written');
       }
@@ -158,7 +153,7 @@ export class ChatRoute {
     if (last !== undefined && now - last < TOO_LONG_NOTICE_MS) return;
     this.#tooLongAt.set(action, now);
     this.#start(
-      this.say(tooLongNotice(action)).then((delivered) => {
+      this.say(this.#gate.words(action).tooLong(action)).then((delivered) => {
         // Not told, so the next one is.
         if (!delivered) this.#tooLongAt.delete(action);
       }),

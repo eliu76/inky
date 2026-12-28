@@ -4,7 +4,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { SendUpdates } from '../calendar/types.ts';
 import type { Clock } from '../types.ts';
-import type { Restoring } from './message.ts';
+import type { Restoring } from './blocks/calendar/question.ts';
 
 export const APPROVAL_TTL_MS = 15 * 60_000;
 /** Enough for one person to answer; a further question is refused until one closes. */

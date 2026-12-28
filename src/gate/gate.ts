@@ -20,7 +20,8 @@ import { CalendarGuard, StoppedError, type Operation } from './calendar-guard.ts
 import { decide } from './decide.ts';
 import { ChangeLimit, countPathBeside, type Limited } from './limit.ts';
 import type { ActionLog, LogEntry } from './log.ts';
-import type { QuestionContext } from './message.ts';
+import type { Context, Words } from './message.ts';
+import { words } from './blocks/calendar/question.ts';
 import { loadPolicy, type Policy } from './policy.ts';
 import { read, type ReadRequest, type Reading } from './blocks/calendar/read.ts';
 import { parseRequest, schemas, whyInvalid, type OperationName } from './requests.ts';
@@ -70,7 +71,7 @@ export type Executor = (approved: Approved, calendar: ReadOnlyCalendar) => Promi
 
 /** How the gate reaches the user; the chat route provides it. */
 export type ChatHooks = {
-  ask(request: AskRequest, context: QuestionContext): Promise<AskUserResult>;
+  ask(request: AskRequest, context: Context): Promise<AskUserResult>;
   /** Sends a message of the gate's own, without waiting for it. */
   tell(text: string): void;
 };
@@ -359,6 +360,11 @@ export class Gate implements GateApi {
     while (this.#handling.size > 0) await Promise.all(this.#handling);
   }
 
+  /** What the questions about this action say. */
+  words(_action: string): Words {
+    return words;
+  }
+
   connectChat(chat: ChatHooks): void {
     this.#chat = chat;
   }
@@ -551,10 +557,7 @@ export class Gate implements GateApi {
     return { status: 'ok', actionId: entry.actionId, result: { actions, limits } };
   }
 
-  async #askInChat(
-    request: AskRequest,
-    context: QuestionContext,
-  ): Promise<AskUserResult | undefined> {
+  async #askInChat(request: AskRequest, context: Context): Promise<AskUserResult | undefined> {
     return this.#chat?.ask(request, context);
   }
 

@@ -1,15 +1,13 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { Proposal } from '../src/gate/approvals.ts';
+import { MAX_MESSAGE_LENGTH, shortened, shown } from '../src/gate/message.ts';
 import {
-  MAX_MESSAGE_LENGTH,
   NOT_RESTORED,
-  shortened,
-  shown,
   summarise,
   writeQuestion,
   type QuestionContext,
   type StoredEvent,
-} from '../src/gate/message.ts';
+} from '../src/gate/blocks/calendar/question.ts';
 
 const ZONE = 'America/Los_Angeles';
 

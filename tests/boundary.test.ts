@@ -71,11 +71,11 @@ const COMPUTED: Record<string, string[]> = {
     'NOT_READ[kind]',
   ],
   'gate/log.ts': ['entry[name]', 'record[name]'],
-  'gate/message.ts': [
+  'gate/message.ts': ['LIMIT_REMEDY[context.limited.why]'],
+  'gate/blocks/calendar/question.ts': [
     'weekdays[weekdayOf(date)]',
     'actions[action]',
     'actions[proposal.action]',
-    'LIMIT_REMEDY[context.limited.why]',
     'ASKED_AGAIN[context.again]',
   ],
   'gate/requests.ts': ['schemas[operation]', 'schemas[name]'],
