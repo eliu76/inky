@@ -49,7 +49,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | F2 | done | lead | 0 | Outdated comments and unused imports. Applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | M1 | blocked | user | 0 | Morning summary: requirements R27 to R31 and plan section 12 are written. Waits for the one approval, with Q15 (policy line) and Q16 (`BRIEF.md`) |
 | I2 | doing | architect | 0 | Inky warns and does not act when the assistant's tool limit is lost. Approved by the user. Requirements R32 to R35, A36 to A40, T28 to T33 in the spec; plan running; built after M1 |
-| F3 | doing | backend-dev | 0 | Step 8 of the guide claims more than its command shows; an old pattern in a Telegram test (tasks/f3.md) |
+| F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
