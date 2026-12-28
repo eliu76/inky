@@ -22,7 +22,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | C6 | done | lead | 1 | Test gaps, small points of the guide, and the rule of four agents. Built; lead's run: 2735 pass, 1 skipped, 29 of 29 blocked. Review 1 FAIL on one table of the guide (going back after an update); fixed; done, the lead checked the new table line by line against the source |
 | B2 | review | reviewer | 0 | The block type, the one list, `send.ts`, the question frame (plan 11.2). Built (scratchpad/b2/b2.patch, 8 commits); lead's run on the branch with the longer transcript: 2765 pass, 1 skipped, 29 of 29 blocked. gate.ts 1,088 to 813 lines |
 | B3 | doing | simplifier | 0 | Tidy the inside of the calendar block; clone scratchpad/b3, on top of B2 |
-| T20 | doing | backend-dev | 0 | Incomplete or switched-off blocks are refused, common rules proven with a made-up block (with T21); clone scratchpad/t20, on top of B2 |
+| T20 | rework | backend-dev | 0 | Incomplete or switched-off blocks are refused, common rules proven with a made-up block (with T21). Built (scratchpad/t20/t20.patch, on top of B2), 2784 pass by the developer. Before its review: the gate itself checks the place in the limit and the log entry of a change without a code (tasks/t20-r1.md) |
 | B1 | done | reviewer | 0 | Move of read.ts, write.ts, undo.ts into `src/gate/blocks/calendar/`: PASS (1st review); applied, lead's run: 2735 pass, 1 skipped, 29 of 29 blocked |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
