@@ -19,7 +19,7 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 
 ## Goals now
 
-1. "stop" always arrives, also if Telegram sends something broken (T15a).
+1. "stop" always arrives, also if Telegram sends something broken (T15a). Built and proven by the developer; in its fifth review.
 2. Reached on 2026-12-28: the setup guide puts the limits into the running assistant (T15c). Proven from NanoClaw's source; the user confirms it with U4.
 3. Inky's personality: friendly, exact, proactive, and it asks before changing what nobody asked for (T16).
 
