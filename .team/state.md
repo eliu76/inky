@@ -50,9 +50,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | M1 | doing | lead | 0 | Morning summary: requirements R27 to R31, plan section 12, approved by the user with the policy line (Q15) and the lines for `BRIEF.md` (Q16) |
 | T23 | done | lead | 0 | Summary time in the settings; the approved lines in `BRIEF.md`. Applied: 2834 pass, 1 skipped, 29 of 29 blocked |
 | T24 | done | lead | 0 | Text of the summary and reading of the day (`blocks/calendar/summary.ts`, 111 lines). Read and applied by the lead: 2844 pass, 1 skipped, 29 of 29 blocked |
-| T25 | review | reviewer | 0 | Policy line, daily time, sending once, "stop", log, window (`src/gate/daily.ts`, 230 lines). Read and applied by the lead: 2870 pass, 1 skipped, 29 of 29 blocked |
+| T25 | done | lead | 0 | Policy line, daily time, sending once, "stop", log, window (`src/gate/daily.ts`). Review: PASS, no fault in normal use; 5 rare items in the log below |
 | T26 | doing | backend-dev | 0 | Attacks A30 to A35 and the permitted day (tasks/t26.md) |
-| T27 | doing | backend-dev | 0 | Setup guide and U10 (tasks/t27.md) |
+| T27 | done | lead | 0 | Setup guide and U10. Read and applied by the lead; docs only |
 | I2 | blocked | user | 0 | Safety check for the tool limit: requirements R32 to R35 and plan section 13 are written. Waits for the user: small version (files only, recommended by architect and lead) or full (also asks Docker), and a yes to the changed expectation in tests/access.test.ts. Built after M1 |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
@@ -304,3 +304,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: The user, to both questions of the approval for M1 (the plan with the policy line `send_summary: allow   # the morning summary, only to the user's own gate chat`, and the lines for `BRIEF.md`): "Also yes to both quesitons".
 - 2026-12-28: I2, the lead's view: the small version. It catches what the user approved (an update that removes the limit) with 330 instead of 600 lines, and needs neither access to Docker, which is as powerful as root, nor a looser boundary test. With a yes to it, `pm` changes R32 and drops A38 and A39.
 - 2026-12-28: T25: the transcript has one line more than plan 12.5 foresaw, "console: The morning summary is off." The approved R27.3 asks for it, so the lead accepted it. T25 added 313 lines to src/ (estimate 270, ceiling 330); no simplifier.
+- 2026-12-28: Review of T25 at 7d09bfb: PASS. On the list, not fixed, as none happens in normal use: (1) only 31 dates are kept, so a clock set back past them can repeat a date; (2) a damaged date file plus a clock set back can repeat a date; (3) a calendar ID or summary time changed during the few seconds of a read still sends the summary of the old one; (4) a refusal after the read does not log whether the calendar could be read (plan's choice, R31.1); (5) a read that never ends would block later days, but Google requests end after 20 s and sends after 30 s. Not checked: real services, real sleep and wake, a killed process.
