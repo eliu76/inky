@@ -284,7 +284,7 @@ describe('what a message becomes', () => {
     api.pending.push({ update_id: 'x' } as never);
     await marker();
     expect(texts()).toEqual(['marker']);
-    expect(faults).toContain('bad_update');
+    expect(faults).toContain('messages_missed');
   });
 });
 
@@ -820,12 +820,12 @@ describe('many messages of others', () => {
     expect(api.connections).toBe(1);
   });
 
-  test('after a reply that was too much, the number is raised again step by step', async () => {
+  test('after a reply that was too much, one is asked for alone, then soon many again', async () => {
     answerWith(' '.repeat(MAX_REPLY_BYTES + 1));
     for (let id = 1; id <= 9; id++) answerWith({ ok: true, result: [{ update_id: id }] });
     listening();
     await until(() => expect(polls().length).toBeGreaterThanOrEqual(10));
-    expect(limits().slice(0, 10)).toEqual([100, 1, 1, 2, 4, 8, 16, 32, 64, 100]);
+    expect(limits().slice(0, 10)).toEqual([100, 1, 1, 100, 100, 100, 100, 100, 100, 100]);
     expect(faults).toEqual(['bad_reply']);
   });
 
@@ -834,9 +834,9 @@ describe('many messages of others', () => {
     api.say('stop');
     listening();
     await until(() => expect(texts()).toContain('stop'));
-    const cycle = [1, 1, 2, 4];
-    const asked = [100, ...cycle, 8, ...cycle, 8, ...cycle];
-    expect(limits().slice(0, asked.length)).toEqual(asked);
+    // As many as came whole, the next by itself, as many again, and only then many.
+    const cycle = [100, 7, 1, 7];
+    expect(limits().slice(0, 8)).toEqual([...cycle, ...cycle]);
     expect(api.connections).toBe(1);
   });
 
@@ -1021,6 +1021,172 @@ describe('many messages of others', () => {
     listening({ timing: REAL });
     await until(() => expect(polls().length).toBeGreaterThanOrEqual(5));
     expect(slept()).toEqual([1001, 1001, 1001]);
+  });
+});
+
+describe('how many are asked for after a reply that was too much', () => {
+  const long = { caption: 'a'.repeat(30_000) };
+  const bold = { rich_message: Array(400).fill(1) };
+
+  test.each([
+    ['long', long, 34],
+    ['of many parts', bold, 48],
+  ])(
+    '100 that are %s: as many as came whole, not one and then ever more',
+    async (_, field, fit) => {
+      for (let i = 0; i < 100; i++) theirs('', field);
+      api.say('stop');
+      listening();
+      await until(() => expect(texts()).toContain('stop'));
+      // One by itself, which fits, so as many as before again.
+      expect(limits().slice(0, 5)).toEqual([100, fit, 1, fit, 100]);
+      expect(polls().length).toBeLessThanOrEqual(9);
+    },
+  );
+
+  test.each([
+    ['too long', { caption: 'a'.repeat(MAX_REPLY_BYTES) }],
+    ['of too many parts', { rich_message: huge() }],
+  ])('each one %s among small ones costs three requests', async (_, field) => {
+    for (let i = 0; i < 5; i++) {
+      for (let j = 0; j < 10; j++) theirs();
+      theirs('', field);
+    }
+    api.say('stop');
+    listening();
+    await until(() => expect(texts()).toContain('stop'));
+    expect(received).toHaveLength(51);
+    expect(limits().slice(0, 7)).toEqual([100, 10, 1, 100, 10, 1, 100]);
+    // The last one, and "stop" behind it.
+    expect(polls().length).toBeLessThanOrEqual(5 * 3 + 2);
+  });
+
+  test('never more than half again, also if the reply holds more numbers than fit', async () => {
+    const many = `{"ok":true,"result":[${'{"update_id":1},'.repeat(120)}"${'a'.repeat(MAX_REPLY_BYTES)}"]}`;
+    answerWith(many, 7);
+    listening();
+    await until(() => expect(polls().length).toBeGreaterThanOrEqual(7));
+    expect(limits().slice(0, 7)).toEqual([100, 50, 25, 12, 6, 3, 1]);
+  });
+});
+
+describe('what may have been the "stop" of the user', () => {
+  const other = { from: stranger, chat: stranger };
+
+  test.each([
+    ['without a number', 'messages_missed', { update_id: undefined }, {}],
+    ['without a number, edited', 'messages_missed', { update_id: undefined }, { edited: true }],
+    ['without a number, of a stranger', 'bad_update', { update_id: undefined }, other],
+    ['edited, of a stranger', 'bad_update', {}, { from: stranger, chat: undefined, edited: true }],
+    ['without a chat', 'messages_missed', {}, { chat: undefined }],
+    ['without a chat, of a stranger', 'bad_update', {}, { from: stranger, chat: undefined }],
+    ['without a sender', 'messages_missed', {}, { from: undefined }],
+  ])('a message %s is reported as %s', async (_, fault, update, { edited, ...fields }: any) => {
+    const message = api.message({ text: 'stop', ...fields });
+    const kind = edited ? 'edited_message' : 'message';
+    answerWith({ ok: true, result: [{ update_id: 400, [kind]: message, ...update }] });
+    listening();
+    await marker();
+    expect(texts()).toEqual(['marker']);
+    expect(faults).toEqual([fault]);
+  });
+
+  test('a second one that is missed, after a poll that went well, is told again', async () => {
+    theirs();
+    api.say('stop', { chat: undefined });
+    listening();
+    await marker();
+    api.say('stop', { chat: undefined });
+    await marker('again');
+    expect(faults).toEqual(['messages_missed', 'messages_missed']);
+  });
+
+  test('a long reply cut off before its number was found passes over nothing', async () => {
+    answerWith({ ok: true, result: [{ update_id: 500 }] });
+    for (let i = 0; i < 4; i++) {
+      api.next('getUpdates', (response) => {
+        response.writeHead(200);
+        const start = `{"ok":true,"result":[{"x":"${'a'.repeat(MAX_REPLY_BYTES)}`;
+        response.write(start, () => setTimeout(() => response.destroy(), 100));
+      });
+    }
+    api.nextId = 501;
+    api.say('stop');
+    listening();
+    await until(() => expect(texts()).toEqual(['stop']));
+  });
+
+  test('a later number that is not past the one asked with is not gone on from', async () => {
+    answerWith({ ok: true, result: [{ update_id: 900 }] });
+    answerWith(crowded(''), 2);
+    answerWith(crowded('"update_id":5,'));
+    listening();
+    await until(() => expect(polls().length).toBeGreaterThanOrEqual(5));
+    expect(offsets().slice(1, 5)).toEqual([901, 901, 901, 902]);
+  });
+
+  test('a number more than a day old is not gone on from', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    answerWith({ ok: true, result: [{ update_id: 900 }] });
+    api.next('getUpdates', (r) => {
+      now.mockReturnValue(1_000_000 + 25 * 3_600_000);
+      reply(r, 200, { ok: true, result: [] });
+    });
+    answerWith(crowded(''), 3);
+    listening();
+    await until(() => expect(polls().length).toBeGreaterThanOrEqual(6));
+    expect(offsets()[5]).toBe(-100);
+  });
+
+  test('after a reply that held nothing, a lower number is not asked past', async () => {
+    answerWith({ ok: true, result: [{ update_id: 900 }] });
+    api.next('getUpdates', (r) => {
+      api.nextId = 20;
+      api.say('stop');
+      reply(r, 200, { ok: true, result: [] });
+    });
+    listening();
+    await until(() => expect(texts()).toEqual(['stop']));
+  });
+});
+
+describe('the event loop gets a turn', () => {
+  test('between the messages of one reply', async () => {
+    for (let i = 0; i < 20; i++) api.say(`${i}`);
+    let turned = true;
+    const turns: boolean[] = [];
+    adapter().onMessage(async () => {
+      turns.push(turned);
+      turned = false;
+      setImmediate(() => (turned = true));
+    });
+    await until(() => expect(turns).toHaveLength(20));
+    expect(turns).not.toContain(false);
+  });
+
+  test('between the end of a reply and its parsing', async () => {
+    let turned: boolean | undefined;
+    const atParsing: (boolean | undefined)[] = [];
+    const request = http.request;
+    vi.spyOn(http, 'request').mockImplementation((...all: any[]) => {
+      const made = (request as any)(...all);
+      made.on('response', (response: http.IncomingMessage) =>
+        response.on('end', () => {
+          turned = false;
+          setImmediate(() => (turned = true));
+        }),
+      );
+      return made;
+    });
+    const parse = JSON.parse;
+    vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
+      if (text.startsWith('{"ok":true,"result":[]')) atParsing.push(turned);
+      return parse(text, reviver);
+    });
+    answerWith({ ok: true, result: [] });
+    listening();
+    await until(() => expect(atParsing.length).toBeGreaterThanOrEqual(1));
+    expect(atParsing[0]).toBe(true);
   });
 });
 
