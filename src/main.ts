@@ -5,21 +5,26 @@
 //                        instructions.md               the assistant's; the gate never reads it
 //   $INKY_HOME/state/    id, stop.json, undo.json, limit.json, actions.jsonl, telegram.json,
 //                        summary.json, lock.N          the gate only
+//                        nanoclaw.json                 written by `confirm`, read by the gate
 //   $INKY_HOME/run/      inky.sock, relay.js           all the assistant gets, with config/
 //   $INKY_HOME/control/  stop.sock                     never mounted in a container
 
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
+  closeSync,
   existsSync,
   linkSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   realpathSync,
   rmSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -39,6 +44,7 @@ import { createState, StopState } from './gate/stop.ts';
 import { lockHome } from './home-lock.ts';
 import { serveAssistant } from './server/mcp.ts';
 import { serveStop, type StopServer } from './server/stop-socket.ts';
+import { confirm } from './tool-limit/confirm.ts';
 import type { ChatPort, Clock } from './types.ts';
 
 const TICK_MS = 1000;
@@ -80,6 +86,7 @@ export function layout(home: string) {
     stopSocket: join(control, 'stop.sock'),
     chatOffset: join(state, 'telegram.json'),
     summaryDates: join(state, 'summary.json'),
+    nanoclaw: join(state, 'nanoclaw.json'),
   };
 }
 
@@ -88,6 +95,13 @@ type Layout = ReturnType<typeof layout>;
 /** Refuses a home, or a folder of it that is a link, inside the repository (R6.6). */
 function checkLocations({ home, folders }: Layout): void {
   for (const folder of [home, ...Object.values(folders)]) assertRuntimeLocation(folder);
+}
+
+function assertSetUp(paths: Layout): void {
+  checkLocations(paths);
+  if (!existsSync(paths.folders.state)) {
+    throw new Error(`Inky is not set up in ${paths.home}. Run "pnpm run init" first.`);
+  }
 }
 
 /** True if it was made now. Either way only its owner can enter it. */
@@ -254,10 +268,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
   const { telegramToken, telegramTestPort } = options;
   const say = options.say ?? ((line: string) => console.error(line));
   const paths = layout(home);
-  checkLocations(paths);
-  if (!existsSync(paths.folders.state)) {
-    throw new Error(`Inky is not set up in ${home}. Run "pnpm run init" first.`);
-  }
+  assertSetUp(paths);
   for (const socket of [paths.socket, paths.stopSocket]) {
     if (Buffer.byteLength(socket) > MAX_SOCKET_PATH) {
       throw new Error(`The path of INKY_HOME is too long for a socket: ${socket}`);
@@ -418,7 +429,19 @@ export function endOnSignals(running: RunningGate): void {
   process.on('SIGTERM', end);
 }
 
-async function main(command: string | undefined): Promise<void> {
+/** Asks at the terminal itself, so that no answer can be piped in. */
+async function askAtTerminal(question: string): Promise<string> {
+  const terminal = openSync('/dev/tty', 'r+');
+  try {
+    writeSync(terminal, question);
+    const line = Buffer.alloc(100);
+    return line.toString('utf8', 0, readSync(terminal, line));
+  } finally {
+    closeSync(terminal);
+  }
+}
+
+async function main([command, ...args]: string[]): Promise<void> {
   // Whatever is created is for the owner only, the socket from its first moment.
   process.umask(0o077);
   const home = homeFrom(process.env);
@@ -429,13 +452,27 @@ async function main(command: string | undefined): Promise<void> {
     // So that nothing else in this process gets it.
     delete process.env['TELEGRAM_BOT_TOKEN'];
     endOnSignals(await startGate({ home, telegramToken }));
+  } else if (command === 'confirm') {
+    // pnpm hands on the "--" that comes before the folder.
+    const [nanoclaw = join(homedir(), 'nanoclaw'), ...more] = args.filter((one) => one !== '--');
+    if (more.length > 0) throw new Error('Give one folder, in quotes if its name has spaces.');
+    const paths = layout(home);
+    assertSetUp(paths);
+    const recorded = await confirm({
+      nanoclaw,
+      recordPath: paths.nanoclaw,
+      clock: realClock,
+      ask: askAtTerminal,
+      say: (line) => console.log(line),
+    });
+    if (!recorded) process.exitCode = 1;
   } else {
-    throw new Error('use "init" or "gate"');
+    throw new Error('use "init", "gate" or "confirm"');
   }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv[2]).catch((error: unknown) => {
+  main(process.argv.slice(2)).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : 'Inky could not start.');
     process.exitCode = 1;
   });

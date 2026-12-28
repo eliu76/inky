@@ -14,6 +14,7 @@
     "attacks": "node scripts/attacks.ts",
     "gate": "node src/main.ts gate",
     "init": "node src/main.ts init",
+    "confirm": "node src/main.ts confirm",
     "u9": "node scripts/u9-gate.ts"
   },
   "dependencies": {
