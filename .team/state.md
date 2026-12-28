@@ -64,8 +64,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | W1 (web UI) | doing | lead | 0 | First page, only to view: design B with tabs, requirements R36 to R44, plan section 14, the exception in tests/boundary.test.ts approved |
 | T35 | done | lead | 0 | Page: types, rows from the log (`src/gate/page-log.ts`, 280 lines, much of it sentences), lines in `BRIEF.md`. Read and applied by the lead: 2936 pass, 1 skipped, 35 of 35 blocked. In the one review of W1 |
-| T38 | doing | frontend-dev | 0 | Page: HTML, CSS and scripts on made-up data (tasks/t38.md) |
-| T34, T36 | todo | backend-dev | 0 | Page: what the gate gives out, the day (tasks/t34.md). Next free place |
+| T38 | done | lead | 0 | Page: HTML, CSS and scripts on made-up data (`web/`, 1,400 lines, 750 planned). Read, looked at and applied by the lead. In the one review of W1 |
+| T39a | todo | frontend-dev | 0 | Page: tabs from one table, tabs of blocks, small corrections of the look, less CSS (tasks/t39a.md). Next free place |
+| T34, T36 | doing | backend-dev | 0 | Page: what the gate gives out, the day (tasks/t34.md) |
 | T37 | doing | backend-dev | 0 | Page: server, link, sign-in (tasks/t37.md) |
 | T39, T40, T41 | todo | | 0 | Page: together; attacks; guide |
 | W2 | todo | pm | 0 | Public page about Inky, made-up data only. Wanted by the user. Requirements when an agent is free; nothing is published without a yes to that |
