@@ -23,13 +23,13 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { CalEvent } from '../../../calendar/types.ts';
 import { formatRfc3339, parseRfc3339 } from '../../../time.ts';
 import type { Clock } from '../../../types.ts';
 import { UNCHANGED } from '../../block.ts';
-import { assertRuntimeLocation } from '../../log.ts';
+import { located } from '../../log.ts';
 import { MAX_UNDO_BYTES, oversized } from './bounds.ts';
 import { fingerprint, instant, isSolo, text } from './event.ts';
 import type { FrozenProposal } from './operations.ts';
@@ -469,9 +469,7 @@ export class UndoStore {
     return result;
   }
 
-  /** Checked again at each use, because a folder can be replaced by a link. */
   #file(): string {
-    assertRuntimeLocation(this.#path);
-    return join(assertRuntimeLocation(dirname(this.#path)), basename(this.#path));
+    return located(this.#path);
   }
 }
