@@ -158,13 +158,15 @@ export function writeExecutor(parts: ExecutorParts): Executor {
           const response = undo
             ? await undo.send(proposal, etag, writer)
             : await performRecorded(
-                parts.recorder,
-                proposal,
-                before,
-                timezone,
+                {
+                  actionId,
+                  proposal,
+                  before,
+                  timeZone: timezone,
+                  recorder: parts.recorder,
+                  requests: () => parts.guard.requests,
+                },
                 writer,
-                actionId,
-                () => parts.guard.requests,
               );
           if (response.status === 'ok') {
             return withNote(response, overlapping);

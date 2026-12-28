@@ -97,16 +97,19 @@ export function unsentSince(requests: () => number) {
  * cancel. If the record cannot be saved, nothing is sent (R8.1).
  */
 export async function performRecorded(
-  recorder: UndoStore | undefined,
-  proposal: FrozenProposal,
-  before: CalEvent | undefined,
-  timeZone: string,
+  change: {
+    actionId: string;
+    proposal: FrozenProposal;
+    before: CalEvent | undefined;
+    timeZone: string;
+    recorder: UndoStore | undefined;
+    requests: () => number;
+    /** Called if it is certain that the write was not sent. */
+    notSent?: () => void;
+  },
   writer: OneWrite,
-  actionId: string,
-  requests: () => number,
-  /** Called if it is certain that the write was not sent. */
-  notSent?: () => void,
 ): Promise<GateResponse> {
+  const { actionId, proposal, before, timeZone, recorder, requests, notSent } = change;
   const record = recorder?.begin(actionId, proposal, before, timeZone);
   // "failed": after `send`, the gate takes no answer that says "refused".
   if (record === 'full' || (recorder && !record)) {

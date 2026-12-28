@@ -203,14 +203,16 @@ export async function runWrite(
     notCalled: giveBack,
     send: (writer) =>
       performRecorded(
-        context.recorder,
-        proposal,
-        before,
-        settings.timezone,
+        {
+          actionId,
+          proposal,
+          before,
+          timeZone: settings.timezone,
+          recorder: context.recorder,
+          requests: context.requests,
+          notSent: giveBack,
+        },
         writer,
-        actionId,
-        context.requests,
-        giveBack,
       ),
   });
 }

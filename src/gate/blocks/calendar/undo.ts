@@ -160,15 +160,19 @@ function propose(entry: UndoRecord, found: Inspected, settings: Settings): Propo
 /** The one write of a claimed undo, and what becomes of the claim. */
 async function performUndo(
   store: UndoStore,
-  original: string,
-  proposal: FrozenProposal,
-  etag: string | undefined,
+  undo: {
+    actionId: string;
+    /** The action it undoes. */
+    original: string;
+    proposal: FrozenProposal;
+    etag: string | undefined;
+    requests: () => number;
+    /** Called if it is certain that the write was not sent. */
+    notSent?: () => void;
+  },
   writer: OneWrite,
-  actionId: string,
-  requests: () => number,
-  /** Called if it is certain that the write was not sent. */
-  notSent?: () => void,
 ): Promise<GateResponse> {
+  const { actionId, original, proposal, etag, requests, notSent } = undo;
   let response: GateResponse;
   const unsent = unsentSince(requests);
   try {
@@ -215,7 +219,7 @@ export function undoCheck(
       ...found,
       claim: () => store.claim(original),
       send: (proposal, etag, writer) =>
-        performUndo(store, original, proposal, etag, writer, actionId, requests),
+        performUndo(store, { actionId, original, proposal, etag, requests }, writer),
     };
   };
 }
@@ -309,13 +313,15 @@ export async function runUndo(
     send: async (writer) => {
       const response = await performUndo(
         store,
-        entry.actionId,
-        proposal,
-        etag,
+        {
+          actionId,
+          original: entry.actionId,
+          proposal,
+          etag,
+          requests: context.requests,
+          notSent: giveBack,
+        },
         writer,
-        actionId,
-        context.requests,
-        giveBack,
       );
       // No question was asked, which would have named it.
       const lost = proposal.action === 'undo_cancel' ? proposal.visibilityLost : undefined;
