@@ -59,10 +59,8 @@ export async function runDirect(
     question: QuestionContext;
     found: Overlaps;
     send: (writer: OneWrite) => Promise<GateResponse>;
-    /** Gives back the place under the limit. Called here if the gate does not call `send`. */
-    giveBack: () => void;
-    /** Called once the send has returned, or the gate has refused to call it. */
-    after?: () => void;
+    /** Called if the gate does not call `send`: nothing changed. */
+    notCalled: () => void;
   },
 ): Promise<GateResponse> {
   const { settings } = context;
@@ -84,8 +82,7 @@ export async function runDirect(
     called = true;
     return send(writer);
   });
-  if (!called) write.giveBack();
-  write.after?.();
+  if (!called) write.notCalled();
   if (response.status === 'failed' && response.reason === 'unknown_result') {
     context.tell(`${what}: ${response.message}`);
   }

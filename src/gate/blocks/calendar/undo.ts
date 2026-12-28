@@ -300,7 +300,6 @@ export async function runUndo(
     giveBack();
     return end(taken);
   }
-  let sent = false;
   const etag = found.target?.event.etag;
   return runDirect(context, {
     action,
@@ -310,9 +309,7 @@ export async function runUndo(
     proposal,
     question,
     found: overlaps,
-    giveBack,
     send: async (writer) => {
-      sent = true;
       const response = await performUndo(
         store,
         entry.actionId,
@@ -328,9 +325,9 @@ export async function runUndo(
       if (lost && response.status === 'ok') context.tell(visibilityLost(lost));
       return response;
     },
-    // The gate refused before the send: nothing changed.
-    after: () => {
-      if (!sent) store.release(entry.actionId);
+    notCalled: () => {
+      giveBack();
+      store.release(entry.actionId);
     },
   });
 }

@@ -205,7 +205,7 @@ export async function runWrite(
     proposal,
     question,
     found,
-    giveBack,
+    notCalled: giveBack,
     send: (writer) =>
       performRecorded(
         context.recorder,
