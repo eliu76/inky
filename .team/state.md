@@ -48,7 +48,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | F1 | done | lead | 0 | Time zone the same on both sides (guide and instructions), README, no "Overlaps: none" for `undo_create`. Checked against the source of NanoClaw and applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | F2 | done | lead | 0 | Outdated comments and unused imports. Applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | M1 | blocked | user | 0 | Morning summary: requirements R27 to R31 and plan section 12 are written. Waits for the one approval, with Q15 (policy line) and Q16 (`BRIEF.md`) |
-| I2 | doing | pm | 0 | Inky warns and does not act when a NanoClaw update has dropped the tool limit. Approved by the user. Requirements now, built after M1 |
+| I2 | doing | architect | 0 | Inky warns and does not act when the assistant's tool limit is lost. Approved by the user. Requirements R32 to R35, A36 to A40, T28 to T33 in the spec; plan running; built after M1 |
+| F3 | doing | backend-dev | 0 | Step 8 of the guide claims more than its command shows; an old pattern in a Telegram test (tasks/f3.md) |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
@@ -290,3 +291,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: The section "Morning summary (step 9)" is the text of `pm`, appended by the lead without a change, because `pm` can only write whole files.
 - 2026-12-28: Plan 12 read by the lead. Settled from the evidence, without a change of what the user was shown: the used dates are a short list, not one date (12.9, 2); after a failed read and then a failed send there is no third try (12.9, 3); the window names the time through an error of its own (12.9, 1).
 - 2026-12-28: To do with the next change of tests/telegram.test.ts: the row "a hundred long texts" trims in its own handler with the old slow pattern, not as the gate does now. It passes, but could fail on a busy computer.
+- 2026-12-28: To show the user with the plan for I2: "cannot tell" refuses too, there is no off switch, and after the update nothing is taken from the assistant until step 8 and one confirm command are done.

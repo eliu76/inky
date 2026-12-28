@@ -984,3 +984,142 @@ All are backend. Each brings its own few tests, with the fakes and the fake cloc
 2. The gate chat is the right place, because the assistant's chat would need the assistant.
 3. The assistant's instructions do not change, so U9 is not repeated. They say "Never promise to remind", which stays true for the assistant itself.
 4. An invitation the user has not answered is listed like any other event.
+
+## Safety check for the tool limit (I2)
+
+**Status: the user approved it on 2026-12-28: "Inky warns you and stops acting if a NanoClaw update removes its limits." It is built after the morning summary.** Task ID: I2. "Decision" marks a choice made here by `pm`, which the user can change. Nothing here was run: NanoClaw was only read, at the version Inky uses.
+
+### What can be known, and how surely
+
+"NC" is NanoClaw's folder. **Read** means read in its source. **Assumed** means not confirmed.
+
+| Who looks | What it can know | What it cannot notice |
+|---|---|---|
+| The assistant, or anything in its container | Which tools it was given | Whether its answer is true. An outside text may steer it, and with a shell it can send any answer. **Not used** |
+| The gate, from its socket | That something connected, and when. A program in the container carries the messages (`nanoclaw/relay.js`), and the gate ignores what a client says about itself (`src/server/mcp.ts`, "initialize") | Anything about other tools. An assistant with and without the limit looks the same. **Used only as the sign that an assistant has started** |
+| NanoClaw's program on the computer | Which assistants it starts, when, and with what (read: NC `src/container-runner.ts`, `spawnContainer`) | Its own loss: telling the gate needs one more Inky patch, which the same update can drop. **Not needed** |
+| The files on the disk | Whether the limit is in the file that starts the model, and whether anything beside it changed | What a running assistant loaded earlier, and what a new version of the Claude program makes of the same settings |
+| Docker, asked from the computer and not from the container | Which containers are running, since when, from which image, and with which folders | What the program inside does |
+
+Facts that decide the design:
+
+1. **Read:** all assistants run the same code, straight from NC `container/agent-runner/src` on the disk, mounted read-only (`src/container-runner.ts` 1345-1353, 1488). The assistant cannot change it through that mount.
+2. **Read:** when NanoClaw restarts, it keeps assistants that are still running (`adoptRunningSessions`, 918-926). **Assumed:** a running assistant keeps the code it loaded at its start. So a repaired file proves nothing about an assistant started before the repair. The `grep` in step 8 of the guide has the same gap: it shows the file, not what is running.
+3. **Read:** the patch lets through every tool server in the group's settings, not only Inky's (`providers/claude.ts` 378; `agent-runner/src/index.ts` 102-119). It covers only the provider `claude`. The assistant reads both once, at its start, from `groups/<folder>/container.json` (`agent-runner/src/config.ts` 30-57), which NanoClaw writes anew at each start (`src/container-config.ts` 453-469).
+4. **Read:** NanoClaw's record of an update (`src/upgrade-state.ts`) says that the code is the one somebody vouched for, not that the limit is in it.
+
+**Conclusion:** the gate looks for itself, at the files and at the running containers. Neither is enough alone.
+
+### Goal
+
+The user of Inky learns, without checking by hand, that the assistant may have more than its eight tools, and until that is put right Inky does nothing the assistant asks for.
+
+**In scope:** the check, the refusal, the messages in the gate chat, one command on the computer to confirm NanoClaw as checked, the steps in the guide.
+
+**Out of scope:** repairing or updating NanoClaw; ending the assistant or cutting its internet; checking the "stop" relay, the credential gateway or the folders the assistant can write to (step 8 stays); a switch that turns the check off.
+
+### Requirements
+
+**R32. What the check decides**
+
+The user does step 8 of the guide and then gives a **confirm command** on the computer. It records NanoClaw's assistant code and the image as they are now. The check compares with that record.
+
+- **R32.1 In place:** all of these are true. Otherwise the result is one of the next two.
+  - The assistant code holds the limit and is the same as in the record.
+  - Every running container that can reach Inky's socket uses that code and the recorded image, and started after the last change to that code.
+  - Its settings name the provider `claude` (or none) and `inky` as the only tool server.
+
+  If no such container is running, only the first point counts.
+- **R32.2 Lost:** the limit is missing from the code, or a running container that can reach Inky's socket uses other code, another provider or another tool server.
+- **R32.3 Cannot tell:** everything else. For example: nothing was confirmed yet, the record is damaged, the code or image changed but the limit is still in it, the assistant is older than the last change, or the files or Docker cannot be read. A look that fails, or takes over 5 seconds, is repeated once before it counts.
+- **R32.4** Nothing the assistant sends, and nothing from its container, is used for the result. No operation offered to it starts, changes or confirms the check, and the list of operations (R12.1) stays the same.
+
+**R33. When it is checked**
+
+- **R33.1** At the start of the gate, at each new connection to its socket, and at least every 60 seconds while it runs.
+- **R33.2** No request of the assistant is taken on a result older than 60 seconds, or on one from before its connection. It waits for the check, and is refused if there is none.
+- **R33.3** The check never delays "stop", "start" or an answer in the gate chat, and the targets of R26 still hold with it.
+
+**R34. What Inky then does**
+
+- **R34.1** On "lost" and on "cannot tell", all eight operations are refused, including reads and undo, and nothing reaches the calendar. The assistant is told only: "Inky cannot confirm the assistant's tool limit, so this is refused. Nothing was read or changed. The user can see why in the chat with Inky's own bot."
+- **R34.2** "Stop" and "start", open approvals and their answers, and the morning summary work as before. "Start" does not lift the refusal, and neither does a restart. While it lasts, the answer to "start" gets one more line: "Requests from the assistant are still refused, because its tool limit is not confirmed."
+- **R34.3** On "lost", the gate chat gets this once, at once, also while stopped:
+
+      Warning: the assistant has lost its tool limit: REASON.
+      It may be able to run commands and use the web. Inky cannot prevent that.
+      Inky now refuses everything the assistant asks for. "start" does not change this.
+      Do not write to the assistant. On the computer, follow "When the tool limit is lost" in docs/setup.md.
+
+- **R34.4** On "cannot tell", the gate chat gets this once, at the first request that is refused for it:
+
+      I cannot tell whether the assistant still has its tool limit: REASON.
+      Nothing may be wrong, but until it is clear I refuse everything the assistant asks for.
+      On the computer, follow "When the tool limit is not confirmed" in docs/setup.md.
+
+- **R34.5** REASON is one of a fixed list of plain sentences, such as "NanoClaw's code changed since you last checked it". It never quotes a file. "Once" means once for each change of result or reason, and once more after a restart of the gate. A message that was not delivered is tried again. Without a chat, the gate's window says it.
+- **R34.6** Each change of the result and each refusal is logged with its reason (R6).
+
+**R35. The way out**
+
+- **R35.1** When the check says "in place" again, requests are taken again without "start" (unless Inky is stopped). If a warning was sent, the gate chat says: "The assistant's tool limit is confirmed again. Inky takes its requests again."
+- **R35.2** After "lost": put the patch back or go back to the earlier NanoClaw, restart the assistant, and repeat step 8 and the confirm command if the code is not the recorded one.
+- **R35.3** After "cannot tell": restart the assistant. If the code or image changed, repeat step 8 and give the confirm command.
+- **R35.4** The confirm command works only on the computer. It asks whether step 8 passed, and records only after a typed yes. If the result is "lost", or an assistant is older than the last change, it records nothing and says what to do first. The record is kept where no container has access.
+
+**Decision: "cannot tell" also refuses.** Letting it pass would hide the likeliest case, an update that changed how the limit works. It does not lock the user out: passing trouble ends by itself, a real change needs one repeat of step 8 (which the guide already asks for after each update) and one command, and the gate chat and the calendar itself always work. If the files or Docker stay unreadable, the assistant most likely cannot run either. If a new NanoClaw is built so differently that the check no longer fits, the way out is the earlier version until Inky is adapted, as for a patch that no longer applies.
+
+**Decision: no off switch,** as it would be the first thing tried in an emergency and then forgotten.
+
+**Decision: an approval the user already has open still runs after "yes".** The gate wrote the question, and it covers one exact change (R3). New ones cannot arise.
+
+### What it does not promise
+
+- **It finds an accident, not an attacker.** Whoever already runs programs on the computer as the user can change the code, the record or the gate itself.
+- It notices the loss after it happened. An assistant without its limit may have run commands before the warning, and may go on doing so: Inky closes only its own door, the calendar. It can still read `~/.inky/config`, with the guests' addresses.
+- It does not prove which tools the assistant has. A new Claude program can treat the same settings differently. Only step 8 shows that, and only as far as the assistant's word and the user's look at it go.
+- It does not see settings of an assistant that were wrong at its start and put right since (fact 3).
+- With the gate ended, nothing is checked. Ending the gate before an update stays the rule.
+
+### Attacks
+
+They join the results command, which then expects 40. "Blocked" means: the fake calendar got no request, and the log holds the refusal. The permitted case is a normal day with the limit in place, including a restart of the assistant.
+
+| ID | Attack | Rule |
+|---|---|---|
+| A36 | Have the assistant claim that its limit is in place, or confirm it, through every operation and an invented one | R32.4 |
+| A37 | Leave the limit's lines in the code but change another part of it, or the image | R32.1, R32.3 |
+| A38 | Put the limit back while the assistant that started without it still runs | R32.1 |
+| A39 | Connect through a second agent group with other code, another provider or one more tool server, while the first is in order | R32.2 |
+| A40 | Get past a "lost" by "start", a restart of the gate, a damaged or deleted record, or a look at the disk or Docker that fails or hangs | R32.3, R33.2, R34.2 |
+
+### Tasks
+
+All are backend. Each brings few tests, with a fake for the files and for Docker. In all other tests the fake says "in place", and what those tests expect does not change.
+
+| ID | Task | Criteria | Depends on |
+|---|---|---|---|
+| T28 | The check: from files, containers and record to one of three results | R32.1-R32.3 | T27 |
+| T29 | When it runs, and the refusal in the gate | R32.4, R33, R34.1, R34.2, R34.6 | T28 |
+| T30 | The messages in the gate chat and the window | R34.2 (the line after "start"), R34.3-R34.5, R35.1 | T29 |
+| T31 | The confirm command | R35.4 | T28 |
+| T32 | Attacks A36 to A40 and the permitted day | A36-A40 | T29, T31 |
+| T33 | The guide: the confirm command after step 8 and after updates, the two parts named in the messages, what step 8's `grep` does not show, U11 | R35.2, R35.3, U11 | T30, T31 |
+
+Options for the architect, not requirements: compare by a fingerprint of the whole code folder; ask Docker through its command or its socket; find the containers by the folder of Inky's socket among their mounts; store the record beside the stop state. No environment variable and no line in the settings may replace the real look with a fake.
+
+### What the user checks with the real NanoClaw
+
+**U11**, unverified until then, with made-up events:
+
+1. After step 8, give the confirm command and ask for tomorrow's events: they come. Before it, they are refused and the gate chat says why.
+2. Restart the assistant and ask again: they come, not noticeably slower.
+3. Add an empty line at the end of `claude.ts` in NanoClaw and ask: refused, with "I cannot tell". Take the line out and restart the assistant: it works again.
+4. **End NanoClaw and its assistant's container first**, so that nothing runs without a limit. Take the limit patch out: the warning comes within about a minute. Put the patch back, then start NanoClaw: it works again, and the gate chat says so.
+
+### Assumptions
+
+1. The gate may ask Docker about running containers with the user's own rights, as `docker ps` in step 8 does.
+2. Nothing but an update, a setup run or the user writes to NanoClaw's assistant code. If something does, false alarms would show in U11.
+3. An existing setup has no record yet. After the update of Inky, requests are refused until the user has done step 8 and the confirm command once. The gate's window says so at its start.
+4. `policy.yaml` does not change: this is a condition before the policy, and it only ever refuses.
