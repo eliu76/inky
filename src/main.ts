@@ -46,6 +46,7 @@ import { serveAssistant } from './server/mcp.ts';
 import { serveStop, type StopServer } from './server/stop-socket.ts';
 import { check } from './tool-limit/check.ts';
 import { confirm } from './tool-limit/confirm.ts';
+import { Notices } from './tool-limit/notices.ts';
 import type { Look, Verdict } from './tool-limit/types.ts';
 import { Watch } from './tool-limit/watch.ts';
 import type { ChatPort, Clock } from './types.ts';
@@ -310,7 +311,10 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     const watch = new Watch({
       look: options.toolLimit ?? check({ recordPath: paths.nanoclaw }),
       clock,
-      changed: (found) => logFinding(log, found),
+      changed: (found) => {
+        logFinding(log, found);
+        notices.changed(found);
+      },
     });
     const gate = connectGate({
       clock,
@@ -318,13 +322,32 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       guard,
       config,
       undoPath: paths.undo,
-      toolLimit: () => watch.check(),
+      toolLimit: async () => {
+        const found = await watch.check();
+        if (found.result !== 'in_place') notices.refused();
+        return found;
+      },
       connector,
       chat: chat !== undefined,
       googleTestPort,
     });
     const route =
-      chat && new ChatRoute({ gate, port: chat, clock, log, settingsPath: paths.settings });
+      chat &&
+      new ChatRoute({
+        gate,
+        port: chat,
+        clock,
+        log,
+        settingsPath: paths.settings,
+        note: (): string | undefined => notices.line(),
+      });
+    // Made after what calls it, which is only once a look has ended or a message has come.
+    const notices = new Notices({
+      last: () => watch.last,
+      clock,
+      window: say,
+      chat: route && ((text) => route.say(text)),
+    });
     const job = gate.daily();
     const daily =
       route &&
@@ -381,6 +404,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       else gate.retryStopSave();
       daily?.tick();
       watch.tick();
+      notices.tick();
     };
     const timer = setInterval(tick, TICK_MS);
     const close = async () => {
@@ -398,6 +422,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
         await gate.idle();
         await route?.idle();
         await daily?.idle();
+        await notices.idle();
       };
       if (!(await endsWithin(ended(), CLOSE_WAIT_MS))) {
         say('Inky ends before all it had begun has finished. Check your calendar and the log.');
@@ -417,7 +442,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       socketPath: paths.socket,
       tick,
       idle: async () => {
-        await Promise.all([route?.idle(), daily?.idle()]);
+        await Promise.all([route?.idle(), daily?.idle(), notices.idle()]);
       },
       close: () => (closing ??= close()),
     };
