@@ -47,6 +47,7 @@ export class ChatRoute {
   #port: ChatPort;
   #log: Pick<ActionLog, 'write'>;
   #settingsPath: string;
+  #afterStart?: () => string | undefined;
   #startedAt: number;
   #clock: Clock;
   /** A "start" sent before this is older than a "stop" in the gate chat. */
@@ -78,11 +79,14 @@ export class ChatRoute {
     clock: Clock;
     log: Pick<ActionLog, 'write'>;
     settingsPath: string;
+    /** One more line for the answer to "start", if there is one now. */
+    note?: () => string | undefined;
   }) {
     this.#gate = parts.gate;
     this.#port = parts.port;
     this.#log = parts.log;
     this.#settingsPath = parts.settingsPath;
+    this.#afterStart = parts.note;
     parts.gate.connectChat({
       ask: (request, context) => this.ask(request, context),
       tell: (text) => this.#start(this.say(text)),
@@ -435,7 +439,8 @@ export class ChatRoute {
           (result.staysStopped ? '' : ' Warning: if Inky restarts, it might come back on.');
         break;
     }
-    await this.say(text);
+    const line = this.#afterStart?.();
+    await this.say(line ? `${text}\n${line}` : text);
   }
 
   async #answer(code: string, verdict: 'yes' | 'no'): Promise<void> {

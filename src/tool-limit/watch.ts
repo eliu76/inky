@@ -17,8 +17,7 @@ const failed = (verdict: Verdict) =>
 
 export class Watch {
   #parts: { look: Look; clock: Clock; changed(verdict: Verdict): void };
-  /** What the last look found. Before the first, a finding of "in place" is no change. */
-  #found = 'in_place';
+  #last?: Verdict;
   #begun = -Infinity;
   /** The last look that was asked for, and the one among them that has not begun. */
   #latest: Promise<unknown> = Promise.resolve();
@@ -28,6 +27,11 @@ export class Watch {
 
   constructor(parts: { look: Look; clock: Clock; changed(verdict: Verdict): void }) {
     this.#parts = parts;
+  }
+
+  /** What the last look found, without waiting for one. */
+  get last(): Verdict | undefined {
+    return this.#last;
   }
 
   check(): Promise<Verdict> {
@@ -55,11 +59,10 @@ export class Watch {
     if (!this.#closed && failed(verdict)) verdict = await this.#attempt();
     // Not a finding about NanoClaw, so it is not noted.
     if (this.#closed) return unknown('timed_out');
-    const found = rule(verdict);
-    if (found !== this.#found) {
-      this.#found = found;
-      this.#parts.changed(verdict);
-    }
+    // Before the first look, a finding of "in place" is no change.
+    const before = this.#last ? rule(this.#last) : 'in_place';
+    this.#last = verdict;
+    if (rule(verdict) !== before) this.#parts.changed(verdict);
     return verdict;
   }
 
