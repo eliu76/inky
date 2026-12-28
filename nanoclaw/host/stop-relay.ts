@@ -1,0 +1,117 @@
+// "stop" from the assistant chat (plan section 2.4, R4.1, R5.1). This runs on the NanoClaw host,
+// never in the agent's container: copy it to src/inky-stop-relay.ts of NanoClaw, and apply
+// patches/stop-relay.patch, which registers it. Never run inside NanoClaw here.
+//
+// The owner's "stop" goes to the gate's control/stop.sock and is not given to the agent. Nothing
+// of the message goes with it, and nothing here can start, approve or ask.
+
+import { connect } from 'node:net';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+export const TIMING = { attempts: 3, waitMs: 2000, pauseMs: 250 };
+
+export const STOPPED_REPLY =
+  'Inky is stopped. To turn it on again, send "start" in the chat with Inky\'s own bot.';
+export const FAILED_REPLY =
+  'I could not confirm that Inky stopped, so do not count on it. Send "stop" in the chat with Inky\'s own bot. If it does not answer "Stopped", end Inky on its computer: press Ctrl+C in the window where it runs.';
+
+/** As the gate reads it (src/gate/chat.ts): spaces, punctuation and emoji around it, any case. */
+const EDGE = /[\s\p{P}\p{S}\uFE0F]/u;
+
+export function isStop(text: unknown): boolean {
+  if (typeof text !== 'string') return false;
+  // Not `findLastIndex`, which NanoClaw's build does not know.
+  const characters = [...text];
+  let from = 0;
+  let to = characters.length;
+  while (from < to && EDGE.test(characters[from]!)) from++;
+  while (to > from && EDGE.test(characters[to - 1]!)) to--;
+  return characters.slice(from, to).join('').toLowerCase() === 'stop';
+}
+
+/** The gate's socket, in the same folder as the gate takes it to be. */
+export function stopSocketPath(env: Record<string, string | undefined>): string {
+  return join(env['INKY_HOME'] || join(homedir(), '.inky'), 'control', 'stop.sock');
+}
+
+/** One try. True only if the gate answered that "stop" holds. */
+function tryOnce(socketPath: string, waitMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(socketPath);
+    let answer = '';
+    const done = (stopped: boolean) => {
+      clearTimeout(tooLate);
+      socket.destroy();
+      resolve(stopped);
+    };
+    const tooLate = setTimeout(done, waitMs, false);
+    socket.on('data', (data) => {
+      answer += data;
+      if (answer.startsWith('stopped')) done(true);
+    });
+    socket.on('error', () => done(false));
+    socket.on('close', () => done(false));
+    // At once, without waiting for the connection: Node sends it as soon as it can.
+    socket.write('stop\n');
+  });
+}
+
+export async function sendStop(socketPath: string, timing = TIMING): Promise<boolean> {
+  for (let attempt = 1; attempt <= timing.attempts; attempt++) {
+    if (attempt > 1) await sleep(timing.pauseMs);
+    if (await tryOnce(socketPath, timing.waitMs)) return true;
+  }
+  return false;
+}
+
+/** The parts of a NanoClaw `InboundEvent` that are read here. */
+export type RelayEvent = {
+  channelType: string;
+  instance?: string;
+  platformId: string;
+  threadId: string | null;
+  message: { content: string };
+};
+
+export type RelayHost = {
+  socketPath: string;
+  isOwner(userId: string): Promise<boolean>;
+  /** Sends the text to the chat the event came from, past the agent. */
+  reply(event: RelayEvent, text: string): Promise<unknown>;
+  report(error: unknown): void;
+};
+
+/** The text of a message and the user ID of its sender, found as NanoClaw's permissions do. */
+function read(event: RelayEvent): { text: unknown; userId?: string } {
+  let content;
+  try {
+    content = JSON.parse(event.message.content);
+  } catch {
+    return { text: undefined };
+  }
+  const handle = [content?.senderId, content?.sender, content?.author?.userId].find(
+    (one) => typeof one === 'string' && one !== '',
+  ) as string | undefined;
+  if (handle === undefined) return { text: content?.text };
+  const userId = handle.includes(':') ? handle : `${event.channelType}:${handle}`;
+  return { text: content.text, userId };
+}
+
+/**
+ * For every incoming message, before anything else sees it. True takes the message: only for a
+ * "stop" of a NanoClaw owner. It answers at once and relays afterwards, so that a slow or missing
+ * gate holds nothing up.
+ */
+export function stopInterceptor(host: RelayHost, timing = TIMING) {
+  return async (event: RelayEvent): Promise<boolean> => {
+    const { text, userId } = read(event);
+    // Others can stop nothing, and their words go on as if this were not here.
+    if (!isStop(text) || userId === undefined || !(await host.isOwner(userId))) return false;
+    void sendStop(host.socketPath, timing)
+      .then((stopped) => host.reply(event, stopped ? STOPPED_REPLY : FAILED_REPLY))
+      .catch((error: unknown) => host.report(error));
+    return true;
+  };
+}

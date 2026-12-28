@@ -1,0 +1,25 @@
+diff --git a/container/agent-runner/src/providers/claude.ts b/container/agent-runner/src/providers/claude.ts
+index 5a2b09e9..c4a88251 100644
+--- a/container/agent-runner/src/providers/claude.ts
++++ b/container/agent-runner/src/providers/claude.ts
+@@ -357,7 +357,10 @@ export class ClaudeProvider implements AgentProvider {
+           ? { type: 'preset' as const, preset: 'claude_code' as const, append: instructions, snapshot: false }
+           : undefined,
+         allowedTools: [...this.mcp.allowedTools],
+-        disallowedTools: [...this.executionPolicy.disallowedTools],
++        disallowedTools: [...this.executionPolicy.disallowedTools, 'mcp__nanoclaw__*'],
++        // Inky: no built-in tools, and no MCP server but those given below.
++        tools: [],
++        strictMcpConfig: true,
+         // The SDK emits `assistant` only per completed content block, so a long
+         // block is silent and the host sweep kills the container mid-generation.
+         // Streaming deltas are the liveness signal for that window; translateEvents
+@@ -369,7 +372,7 @@ export class ClaudeProvider implements AgentProvider {
+         effort: this.inference.effort as any,
+         permissionMode: this.executionPolicy.permissionMode,
+         allowDangerouslySkipPermissions: this.executionPolicy.allowDangerouslySkipPermissions,
+-        settingSources: ['project', 'user', 'local'],
++        settingSources: [],
+         // Flag-level settings: `fastMode` only when the install turns it on,
+         // then the execution policy's fixed keys, spread last so per-group
+         // input can never override them. Both are Settings members rather

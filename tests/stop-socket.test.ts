@@ -177,6 +177,20 @@ describe('connections are bounded, and cannot keep a "stop" out', () => {
     expect(performance.now() - before).toBeLessThan(250);
   });
 
+  test('senders that vanish while the answer is written end nothing', async () => {
+    let stops = 0;
+    server = await serveStop(path(), () => (stops++, true));
+    await Promise.all(
+      Array.from({ length: 300 }, async () => {
+        const socket = await open();
+        socket.write('stop', () => socket.destroy());
+        await new Promise((resolve) => socket.once('close', resolve));
+      }),
+    );
+    expect(await send('stop')).toBe(STOPPED);
+    expect(stops).toBeGreaterThan(1);
+  });
+
   test('a silent one is closed after its time, and stops nothing', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let stops = 0;
@@ -217,6 +231,14 @@ describe('the socket', () => {
     expect(existsSync(layout(home).socket)).toBe(false);
     rmSync(path(), { recursive: true });
     await start();
+  });
+
+  test('is closed again if the start fails after it was made', async () => {
+    const starting = start();
+    // Taken while the stop socket is being made, so that the assistant's socket fails.
+    mkdirSync(layout(home).socket);
+    await expect(starting).rejects.toThrow(/EADDRINUSE/);
+    expect(existsSync(path())).toBe(false);
   });
 
   test('a path too long for a socket stops the start', async () => {

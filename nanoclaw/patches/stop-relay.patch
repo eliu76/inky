@@ -1,0 +1,45 @@
+diff --git a/src/router.ts b/src/router.ts
+index fd23ab18..9987486a 100644
+--- a/src/router.ts
++++ b/src/router.ts
+@@ -40,6 +40,8 @@ import { commandText, slashCommandName } from './slash-command.js';
+ import type { AgentGroup, MessagingGroup, MessagingGroupAgent, Session } from './types.js';
+ import type { WakeEvidence } from './mailbox/types.js';
+ import type { InboundEvent } from './channels/adapter.js';
++import { stopInterceptor, stopSocketPath } from './inky-stop-relay.js';
++import { isOwner } from './modules/permissions/db/user-roles.js';
+ 
+ function generateId(): string {
+   return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+@@ -312,11 +314,31 @@ function safeParseContent(raw: string): { text?: string; sender?: string; sender
+   }
+ }
+ 
++// Inky: the owner's "stop" goes to the gate and no further. NOT RUN against NanoClaw.
++const relayInkyStop = stopInterceptor({
++  socketPath: stopSocketPath(process.env),
++  isOwner,
++  reply: async (event, text) =>
++    getDeliveryAdapter()!.deliver(
++      event.channelType,
++      event.platformId,
++      event.threadId,
++      'chat-sdk',
++      JSON.stringify({ text }),
++      undefined,
++      event.instance,
++    ),
++  report: (err) => log.error('Inky "stop" relay failed', { err }),
++});
++
+ /**
+  * Route an inbound message from a channel adapter to the correct session.
+  * Creates messaging group + session if they don't exist yet.
+  */
+ export async function routeInbound(event: InboundEvent): Promise<void> {
++  // Inky: before every interceptor, so that none can take or keep a "stop".
++  if (await relayInkyStop(event)) return;
++
+   // Pre-route interceptors — let modules consume messages before any routing
+   // (e.g. free-text DM replies during multi-step approval flows). They run in
+   // registration order; the first to claim the message stops routing. The
