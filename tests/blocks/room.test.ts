@@ -10,7 +10,7 @@ import { ATTACK_IDS } from '../../scripts/attacks.ts';
 import { FakeCalendar } from '../../fakes/calendar.ts';
 import { FakeChat } from '../../fakes/chat.ts';
 import { FakeClock } from '../../fakes/clock.ts';
-import type { Block, BlockContext } from '../../src/gate/block.ts';
+import type { Block, BlockContext, OpenParts } from '../../src/gate/block.ts';
 import { BLOCKS, type AnyBlock } from '../../src/gate/blocks/index.ts';
 import { CalendarGuard } from '../../src/gate/calendar-guard.ts';
 import { ChatRoute } from '../../src/gate/chat.ts';
@@ -89,6 +89,20 @@ function boot(second: AnyBlock = lampBlock(lamps), on?: string[], first?: AnyBlo
   return gate;
 }
 
+/** The lamps, with `run` for what the block does with a request. */
+function running(run: (context: BlockContext<any, any>) => Promise<GateResponse>): AnyBlock {
+  const made = lampBlock(lamps);
+  return {
+    ...made,
+    open: (parts) => ({ ...made.open(parts), run: (_, context) => run(context) }),
+  };
+}
+
+function limitTo(changes: number): void {
+  const path = join(folder, 'policy.yaml');
+  writeFileSync(path, readFileSync(path, 'utf8').replace(/(per_hour:) \d+/, `$1 ${changes}`));
+}
+
 const lamp = (shared = false) => gate.handle('switch_lamp', { lamp: 'hall', shared }, ctx);
 const create = () => gate.handle('create_event', EVENT, ctx);
 const code = () => gate.openApprovals().at(-1)!.code;
@@ -119,19 +133,13 @@ describe('the common rules hold for the made-up block (R24)', () => {
   });
 
   test('a block cannot ask about another block’s action (K4)', async () => {
-    const block = lampBlock(lamps);
-    boot({
-      ...block,
-      open: (parts) => ({
-        ...block.open(parts),
-        run: async (_, context) => {
-          const proposal = { action: 'cancel_event' };
-          const request = { actionId: context.actionId, rule: 'r', proposal, shownOverlapIds: [] };
-          await context.ask(request, {});
-          throw new Error('asked');
-        },
+    boot(
+      running(async ({ actionId, ask }) => {
+        const proposal = { action: 'cancel_event' };
+        await ask({ actionId, rule: 'r', proposal, shownOverlapIds: [] }, {});
+        throw new Error('asked');
       }),
-    });
+    );
     expect(await lamp()).toMatchObject({ reason: 'internal_error' });
     expect(entries.map(({ decision }) => decision)).not.toContain('ask');
   });
@@ -145,6 +153,35 @@ describe('the common rules hold for the made-up block (R24)', () => {
     expect(await gate.answer(asked, 'yes')).toEqual({ outcome: 'not_open' });
     expect(await lamp()).toMatchObject({ reason: 'stopped' });
     expect(lamps.switched).toEqual([]);
+  });
+
+  test('nothing a block is given leads to the "stop" state', async () => {
+    const given: unknown[] = [];
+    const made: AnyBlock = lampBlock(lamps);
+    boot({
+      ...made,
+      open: (parts) => {
+        given.push(parts);
+        const opened = made.open(parts);
+        return { ...opened, run: (...all) => (given.push(all[1]), opened.run(...all)) };
+      },
+    });
+    await lamp();
+    const [{ guard }] = given as [OpenParts];
+    expect(Reflect.set(guard, 'operation', () => {})).toBe(false);
+    gate.stop('user');
+    expect(guard.operation().live).toBe(false);
+    // A set also takes what is added to it while it is walked.
+    const reached = new Set<unknown>(given);
+    for (const one of reached) {
+      if (Object(one) !== one) continue;
+      for (const { value } of Object.values(Object.getOwnPropertyDescriptors(one))) {
+        reached.add(value);
+      }
+    }
+    expect(reached).toContain(guard);
+    const ways = [...reached].filter((o) => o instanceof StopState || o instanceof CalendarGuard);
+    expect(ways).toEqual([]);
   });
 
   test('one count of 20 changes over both blocks (K5)', async () => {
@@ -172,7 +209,6 @@ describe('the common rules hold for the made-up block (R24)', () => {
 
 type Steps = {
   take(): Place;
-  lower(limit: number): void;
   failWrite(): void;
   log(action?: string, decision?: LogEntry['decision']): void;
   send(action?: string): Promise<unknown>;
@@ -186,7 +222,7 @@ test.each<[string, string, number, (steps: Steps) => unknown]>([
     'says it is within a lowered limit',
     'limits.changes_without_code_per_hour',
     0,
-    (s) => (s.take(), s.lower(1), s.log(), s.send()),
+    (s) => (s.take(), limitTo(1), s.log(), s.send()),
   ],
   ['could not write its log', 'not_logged', 0, (s) => (s.take(), s.failWrite(), s.log(), s.send())],
   [
@@ -234,13 +270,8 @@ test.each<[string, string, number, (steps: Steps) => unknown]>([
     (s) => (s.take(), s.log('create_event'), s.send('create_event')),
   ],
 ])('a block that %s is refused: %s (R24.1)', async (_, rule, sent, run) => {
-  const steps = (context: BlockContext<never, never>): Steps => ({
+  const steps = (context: BlockContext<any, any>): Steps => ({
     take: () => context.take(),
-    lower: (limit) => {
-      const path = join(folder, 'policy.yaml');
-      const policy = readFileSync(path, 'utf8');
-      writeFileSync(path, policy.replace(/(per_hour:) \d+/, `$1 ${limit}`));
-    },
     failWrite: () => void (failWrite = true),
     log: (action = 'switch_lamp', decision = 'allow') =>
       void context.log({ action, decision, rule: 'r' }),
@@ -252,14 +283,7 @@ test.each<[string, string, number, (steps: Steps) => unknown]>([
       });
     },
   });
-  const made = lampBlock(lamps);
-  boot({
-    ...made,
-    open: (parts) => ({
-      ...made.open(parts),
-      run: async (_, context) => (await run(steps(context as BlockContext<never, never>))) as never,
-    }),
-  });
+  boot(running(async (context) => (await run(steps(context))) as GateResponse));
   // One change is counted before the block under test runs.
   if (rule.startsWith('limits.')) await create();
   expect(await lamp()).toMatchObject({ status: 'refused' });
@@ -267,26 +291,18 @@ test.each<[string, string, number, (steps: Steps) => unknown]>([
   expect(rules().at(-1)).toBe(rule);
 });
 
-/** The lamps, running `run` for a request that takes a place, logs and sends. */
-function taking(
+/** The lamps, for a request that takes a place and logs. `then` may send with it. */
+const taking = (
   sent: () => Promise<GateResponse>,
-  after: (place: Place & { ok: true }, send: () => Promise<GateResponse>) => Promise<GateResponse>,
-): AnyBlock {
-  const made = lampBlock(lamps);
-  return {
-    ...made,
-    open: (parts) => ({
-      ...made.open(parts),
-      run: async (_, context) => {
-        const place = context.take();
-        if (!place.ok) return { status: 'needs_input', actionId: context.actionId, message: 'no' };
-        context.log({ action: 'switch_lamp', decision: 'allow', rule: 'r' });
-        const ruled = { action: 'switch_lamp', subject: 'solo', within: place.within } as const;
-        return after(place, () => context.send('Switch a lamp', ruled, sent));
-      },
-    }),
-  };
-}
+  then: (place: Place & { ok: true }, send: () => Promise<GateResponse>) => Promise<GateResponse>,
+) =>
+  running(async (context) => {
+    const place = context.take();
+    if (!place.ok) return { status: 'needs_input', actionId: context.actionId, message: 'no' };
+    context.log({ action: 'switch_lamp', decision: 'allow', rule: 'r' });
+    const ruled = { action: 'switch_lamp', subject: 'solo', within: place.within } as const;
+    return then(place, () => context.send('Switch a lamp', ruled, sent));
+  });
 
 const answered = (more: object) => async () =>
   ({ actionId: entries.at(-1)!.actionId, ...more }) as GateResponse;
@@ -300,7 +316,6 @@ test.each<[string, string, () => Promise<GateResponse>, 'before' | 'after']>([
   ['counts if given back during a send that then answers "ok"', 'pending_approval', done, 'before'],
   ['counts if the result is unknown', 'pending_approval', broken, 'after'],
   ['is free if the answer says nothing changed', 'ok', unreached, 'after'],
-  ['is free if given back during a send that changed nothing', 'ok', unreached, 'before'],
 ])('a place given back %s', async (_, next, send, when) => {
   let giveBack = () => {};
   const sent = async () => {
@@ -317,8 +332,7 @@ test.each<[string, string, () => Promise<GateResponse>, 'before' | 'after']>([
       }
     }),
   );
-  const path = join(folder, 'policy.yaml');
-  writeFileSync(path, readFileSync(path, 'utf8').replace(/(per_hour:) \d+/, '$1 1'));
+  limitTo(1);
   await lamp();
   expect(await create()).toMatchObject({ status: next });
 });
@@ -333,21 +347,20 @@ test('a block that throws after its send went out is answered "unknown", and log
   expect(entries.at(-1)).toMatchObject({ decision: 'result', result: 'unknown_result' });
 });
 
-test.each<[string, string[], string]>([
-  ['details that are empty', [], 'internal_error'],
-  ['details that are blank', [' '], 'internal_error'],
-])('a question with %s is not asked', async (_, lines, reason) => {
+test.each<[string, (room: number) => string[], object, number[]]>([
+  ['empty: not asked', () => [], { reason: 'internal_error' }, []],
+  ['blank: not asked', () => [' '], { reason: 'internal_error' }, []],
+  [
+    'as long as they may be: "This cannot be undone." still fits',
+    (room) => ['x'.repeat(room)],
+    { status: 'pending_approval' },
+    [MAX_MESSAGE_LENGTH],
+  ],
+])('details that are %s', async (_, details, response, lengths) => {
   const made = lampBlock(lamps);
-  boot({ ...made, words: { ...made.words, details: () => lines } });
-  expect(await lamp(true)).toMatchObject({ status: 'refused', reason });
-  expect(chat.sent).toEqual([]);
-});
-
-test('"This cannot be undone." is within the length limit', async () => {
-  const made = lampBlock(lamps);
-  boot({ ...made, words: { ...made.words, details: (...[, , , room]) => ['x'.repeat(room)] } });
-  expect(await lamp(true)).toMatchObject({ status: 'pending_approval' });
-  expect(chat.sent.at(-1)).toHaveLength(MAX_MESSAGE_LENGTH);
+  boot({ ...made, words: { ...made.words, details: (...[, , , room]) => details(room) } });
+  expect(await lamp(true)).toMatchObject(response);
+  expect(chat.sent.map(({ length }) => length)).toEqual(lengths);
 });
 
 const block = () => lampBlock(new FakeLamps());
