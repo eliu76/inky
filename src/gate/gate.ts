@@ -6,8 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Clock, GateApi, GateResponse, OperationDef, Refusal, Subject } from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
-import type { Answer, BlockContext, OpenParts, OperationSpec, Opened, Source } from './block.ts';
-import { holdPlace, openBlocks } from './block.ts';
+import type { Answer, BlockContext, OperationSpec, Opened, Source } from './block.ts';
 import {
   BLOCKS,
   type AnyBlock,
@@ -20,6 +19,7 @@ import { decide } from './decide.ts';
 import { ChangeLimit, countPathBeside, type Limited, type Place } from './limit.ts';
 import { entryAbout, type ActionLog, type LogEntry } from './log.ts';
 import { MAX_MESSAGE_LENGTH, type Context, type Words } from './message.ts';
+import { openBlocks } from './open-blocks.ts';
 import { loadPolicy, type Policy } from './policy.ts';
 import { operationsOf, parseRequest, whyInvalid, type Operations } from './requests.ts';
 import { runApproved, sendNow, STOPPED_UNSENT, unknownResult, type Sending } from './send.ts';
@@ -265,39 +265,36 @@ export class Gate implements GateApi {
     this.#log = parts.log;
     this.#approvals = new Approvals(clock);
     this.#connection = parts.calendar;
-    const given: Omit<OpenParts, 'ask' | 'connected'> = {
-      clock,
-      guard,
-      config,
-      undoPath,
-      limited: this.#limited,
-      tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
-    };
-    const { opened, refused, owner } = openBlocks(parts.blocks ?? BLOCKS, {
+    const { opened, refused } = openBlocks(parts.blocks ?? BLOCKS, {
       on: parts.on,
       // With what the gate has for itself.
       own: ['get_policy', 'undo', REFUSED_MESSAGE],
       connection: this.#connection,
-      parts: (block, connected) => {
-        const ask: OpenParts['ask'] = (asked, about) => this.#askInChat(block, asked, about);
-        return { ...given, connected, ask };
-      },
+      parts: (block) => ({
+        clock,
+        guard,
+        config,
+        undoPath,
+        connected: this.#connection && block.connection?.id(this.#connection),
+        ask: (request, context) => this.#askInChat(block, request, context),
+        limited: this.#limited,
+        tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
+      }),
       say: parts.say ?? console.error,
     });
-    this.#owner = owner;
     this.#refused = refused;
     this.#opened = opened;
     this.#blocks = [...opened.keys()];
+    this.#owner = this.#blocks.find((block) => block.connection);
     this.#operations = operationsOf(this.#blocks);
     if (undoPath !== undefined) this.#limit = new ChangeLimit(countPathBeside(undoPath), clock);
     this.#execute =
       parts.execute ??
       (async (approved, reader) => {
         const block = this.#blockOf(approved.proposal.action);
-        const one = this.#opened.get(block)!;
-        if (block === this.#owner) return one.approved(approved, reader);
-        const next = await one.approved(approved, NONE);
-        return next.kind === 'send' ? { ...next, send: () => next.send(NONE) } : next;
+        const own = block === this.#owner;
+        const next = await this.#opened.get(block)!.approved(approved, own ? reader : NONE);
+        return own || next.kind === 'stop' ? next : { ...next, send: () => next.send(NONE) };
       });
     this.#sending = {
       guard,
@@ -433,13 +430,13 @@ export class Gate implements GateApi {
 
       entry.conversation = ctx.conversation;
       if (name === REFUSED_MESSAGE) return refuse('invalid_request');
-      const rule = this.#refused.get(name);
-      if (rule) return refuse('unknown_action', rule);
       const parsed = parseRequest(name, args, this.#operations);
       if (!parsed.ok) {
-        if (parsed.reason !== 'invalid_request') return refuse(parsed.reason);
+        const { reason } = parsed;
+        if (reason === 'unknown_action') return refuse(reason, this.#refused.get(name));
+        if (reason !== 'invalid_request') return refuse(reason);
         const why = whyInvalid(name, args, this.#operations);
-        return refuse(parsed.reason, parsed.reason, `${why} ${NOT_DONE}`);
+        return refuse(reason, reason, `${why} ${NOT_DONE}`);
       }
       const { request } = parsed;
       const spec = this.#operations.get(request.name)!;
@@ -474,9 +471,10 @@ export class Gate implements GateApi {
         // Begun before the first `await`, so that any later "stop" ends it (R5.4).
         const operation = this.#guard.operation();
         // What one send without a code needs of this request (R24.1). Each is good for one send.
-        let place: ReturnType<typeof holdPlace> | undefined;
-        const held: ReturnType<typeof holdPlace>[] = [];
+        let place: (Place & { ok: true }) | undefined;
         const allowed = new Set<string>();
+        /** The places of the sends that may have changed something. */
+        const used = new Set<Place>();
         const context: BlockContext<Reader, Writer> = {
           clock: this.#clock,
           policy: policy.policy,
@@ -496,20 +494,25 @@ export class Gate implements GateApi {
             if (!block.actions.includes(action)) return refuse('internal_error', 'not_its_action');
             if (!place) return refuse('internal_error', 'no_place');
             if (!allowed.delete(action)) return refuse('internal_error', 'not_logged');
-            const spent = place;
+            const mine = place;
             place = undefined;
-            const { conversation } = entry;
             const write = { actionId, what, tellsUnknown: true };
-            const { within } = spent;
+            const { within } = mine;
+            const { conversation } = entry;
+            const before = this.#guard.requests;
             const response = await this.sendDirect(
               operation,
               { ...write, ruled: { ...ruled, action, within, conversation } },
               (writer) => {
-                spent.sending();
+                used.add(mine);
                 return send(block === this.#owner ? writer : NONE);
               },
             );
-            spent.answered(response);
+            // Once sent, the place counts, unless it is certain that nothing was changed (R24.1).
+            const unknown = response.status === 'failed' && response.reason === 'unknown_result';
+            const none = response.status !== 'ok' && !unknown && this.#guard.requests === before;
+            if (none) used.delete(mine);
+            if (!used.has(mine)) mine.giveBack();
             return response;
           },
           stopped: () => this.stopped,
@@ -517,19 +520,17 @@ export class Gate implements GateApi {
           take: () => {
             const limit = policy.policy.changesWithoutCodePerHour;
             // Without a place to count in, nothing runs without a code.
-            const taken: Place = this.#limit?.take(limit) ?? {
-              ok: false,
-              limited: { why: 'count_unknown', limit },
-            };
+            if (!this.#limit) return { ok: false, limited: { why: 'count_unknown', limit } };
+            const taken = this.#limit.take(limit);
             if (!taken.ok) return taken;
-            const mine = holdPlace(
-              taken,
-              () => this.#guard.requests,
-              // A place given back is none to send with.
-              () => void (place = place === mine ? undefined : place),
-            );
-            held.push((place = mine));
-            return mine.handed;
+            place = taken;
+            // From the send on, the gate alone settles it.
+            const giveBack = () => {
+              if (place !== taken) return;
+              place = undefined;
+              taken.giveBack();
+            };
+            return Object.freeze({ ok: true, within: taken.within, giveBack });
           },
           limited: this.#limited,
         };
@@ -539,7 +540,7 @@ export class Gate implements GateApi {
             ? await opened.undo!((request.args as { actionId?: string }).actionId, context)
             : await opened.run(request, context);
         } catch (error) {
-          if (!held.some((one) => one.mayHaveChanged)) throw error;
+          if (used.size === 0) throw error;
           const reason = 'unknown_result';
           this.#tryWrite({ ...entry, decision: 'result', rule: 'failed', result: reason });
           return { status: 'failed', actionId, reason, message: unknownResult(this.noun) };
@@ -560,7 +561,7 @@ export class Gate implements GateApi {
 
       let answer: Answer;
       try {
-        const source = this.#owner?.operations.has(request.name) ? this.#source() : undefined;
+        const source = block === this.#owner ? this.#source() : undefined;
         answer = await read(request, { actionId, clock: this.#clock, settings, source });
       } catch {
         const reason = 'internal_error';
@@ -610,8 +611,7 @@ export class Gate implements GateApi {
     const { proposal } = request;
     const lines = block.words.details(proposal, context, 'UTC', MAX_MESSAGE_LENGTH);
     if (lines?.every((line) => !line.trim())) throw new Error('nothing to ask about');
-    const noUndo = !this.#opened.get(block)!.undo;
-    return this.#chat?.ask(request, noUndo ? { ...context, noUndo } : context);
+    return this.#chat?.ask(request, { ...context, noUndo: !this.#opened.get(block)!.undo });
   }
 
   #keepNotice(conversation: string | undefined, text: string): void {
