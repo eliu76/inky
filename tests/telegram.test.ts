@@ -1244,7 +1244,10 @@ describe('every reply moves the polling forward', () => {
       { caption: tooLong },
     ];
     const words = ['hi', '"update_id":900,', 'update_id', '"from":{"id":5}'];
-    const kinds = ['plain', 'none', 'no chat', 'not an object', 'goes back', 'stop'] as const;
+    const kinds = [
+      ...(['plain', 'edited', 'other', 'none', 'no chat'] as const),
+      ...(['not an object', 'goes back', 'stop'] as const),
+    ];
     let queue: Queued[] = [];
     let mustCome: number[] = [];
     let unnumberedStops = 0;
@@ -1273,6 +1276,11 @@ describe('every reply moves the polling forward', () => {
         const place = random(5) === 0 ? 'last' : 'first';
         if (one.kind === 'plain') queue.push(queued(at, fields, place));
         if (one.kind === 'no chat') queue.push(queued(at, { ...fields, chat: undefined }, place));
+        if (one.kind === 'edited' || one.kind === 'other') {
+          const { json } = queued(at, fields, place);
+          const name = one.kind === 'edited' ? '"edited_message":' : '"channel_post":';
+          queue.push({ at, json: json.replace('"message":', name) });
+        }
         if (one.kind === 'not an object') {
           queue.push({ at, json: ['1', 'null', '"update_id"', '[]'][random(4)] });
         }
@@ -1350,6 +1358,58 @@ describe('every reply moves the polling forward', () => {
       expect(texts()).toEqual([]);
     },
   );
+
+  // Each "stop" here is the user's own and is lost. No reply between the two is read whole.
+  const lostStop = (at: number) =>
+    queued(at, { ...fromUser, text: 'stop', reply_to_message: { rich_message: huge() } });
+  const numberless = (at: number) =>
+    queued(at, { ...fromUser, rich_message: huge(), text: 'stop' }, 'none');
+  test.each([
+    ['both with a number', lostStop, lostStop],
+    ['the first without one', numberless, lostStop],
+    ['the second without one', lostStop, numberless],
+  ])('two lost messages in a row, %s, are each told', async (_, first, second) => {
+    serve()([queued(99, {}), first(100), second(101), userStop(102)]);
+    listening({ timing: { ...TIMING, firstPauseMs: 0, maxPauseMs: 0 } });
+    await until(() => expect(texts()).toEqual(['hi', 'stop']));
+    expect(faults.filter((fault) => fault === 'messages_missed')).toHaveLength(2);
+  });
+
+  test('stuck messages that differ only in their words are each told', async () => {
+    // Nothing but the text tells them apart.
+    const bare = (text: string) =>
+      `{"ok":true,"result":[{"message":{"from":{"id":${FAKE_USER}},` +
+      `"chat":{"id":${FAKE_USER}},"text":"${text}"}}]}`;
+    answerWith({ ok: true, result: [{ update_id: 99 }] });
+    answerWith(bare('stop'));
+    answerWith(bare('stop!'));
+    listening({ timing: { ...TIMING, firstPauseMs: 0, maxPauseMs: 0 } });
+    await marker();
+    expect(faults).toEqual(['messages_missed', 'messages_missed']);
+  });
+
+  test('a stuck message seen while few are asked for is told once', async () => {
+    answerWith({ ok: true, result: [{ update_id: 99 }] });
+    // Too much for one reply, so fewer are asked for; then one without a number, then two.
+    answerWith(crowded('"update_id":100,'));
+    const one = JSON.stringify({ message: api.message({ from: stranger, chat: undefined }) });
+    const other = JSON.stringify({ message: api.message({ from: stranger, chat: undefined }) });
+    answerWith(`{"ok":true,"result":[${one}]}`);
+    answerWith(`{"ok":true,"result":[${one},${other}]}`);
+    listening({ timing: { ...TIMING, firstPauseMs: 0, maxPauseMs: 0 } });
+    await marker();
+    expect(limits().slice(1, 4)).toEqual([100, 1, 100]);
+    expect(faults).toEqual(['bad_reply', 'bad_update', 'messages_missed']);
+  });
+
+  test('a number past what a reply may hold does not unstick it', async () => {
+    const without = JSON.stringify({ message: api.message({ text: 'x' }) });
+    answerWith({ ok: true, result: [{ update_id: 99 }] });
+    answerWith(`{"ok":true,"result":[${`${without},`.repeat(100)}{"update_id":900}]}`);
+    listening({ timing: { ...TIMING, firstPauseMs: 0, maxPauseMs: 0 } });
+    await until(() => expect(polls().length).toBeGreaterThanOrEqual(3));
+    expect(offsets()[2]).toBe(200);
+  });
 });
 
 describe('the event loop gets a turn', () => {

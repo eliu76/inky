@@ -98,7 +98,7 @@ export type TelegramOptions = {
   chatId: () => string | undefined;
   /** Where the offset is kept. Its folder must exist. */
   offsetPath: string;
-  /** Told once of each fault, until a poll succeeds again. */
+  /** Told once of each fault until a poll succeeds again, and of each further loss passed over. */
   onFault?: (fault: TelegramFault) => void;
   /** For tests: a fake server on this computer. A port is all that can be chosen, never a host. */
   testPort?: number;
@@ -120,7 +120,7 @@ export class TelegramSendError extends Error {
 type TooBig = { first?: number; sender?: string; fit: number };
 
 type Outcome =
-  | { ok: true; result: unknown }
+  | { ok: true; result: unknown; reply: string }
   | {
       ok: false;
       fault: TelegramFault;
@@ -313,13 +313,6 @@ function read(update: Fields): { message: ChatMessage; date?: number } | 'bad' |
   };
 }
 
-/** Tells one update without a number from another, as far as its message can. */
-function markOf(update: unknown): string {
-  const { message, edited_message: edited } = Object(update) as Fields;
-  const { message_id: id, date, edit_date: at, from } = Object(message ?? edited) as Fields;
-  return [id, date, at, (Object(from) as Fields).id].map((v) => (isCount(v) ? v : '')).join();
-}
-
 /** Who sent the message of an update, if that can be read. */
 function senderOf({ message, edited_message: edited }: Fields): string | undefined {
   const { from } = Object(message ?? edited) as Fields;
@@ -364,7 +357,7 @@ export class TelegramChat implements ChatPort {
   /** Asked with when no number to go on from is known: all but that many newest are dropped. */
   #newest?: number;
   #told = new Set<TelegramFault>();
-  /** Of the updates without a number last in the way. */
+  /** The last reply, if none of its updates had a number. */
   #stuck?: string;
 
   constructor(options: TelegramOptions) {
@@ -446,6 +439,15 @@ export class TelegramChat implements ChatPort {
     }
   }
 
+  /**
+   * Asks for updates and hands them over, one request after another.
+   * - Too big a reply: ask for as many as came whole (at most half), then the next alone.
+   * - Too big even alone: go on after its number.
+   * - No number, too big or not: ask for all, to find the number of a later one. If there is none,
+   *   step past as many as are in the way, counted from the last known number. With no number known,
+   *   ask for ever fewer of the newest.
+   * - A failed request: the same again after a growing pause.
+   */
   async #poll(): Promise<void> {
     // Not within `onMessage`: whoever registers may not be ready yet.
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -478,7 +480,11 @@ export class TelegramChat implements ChatPort {
       if (!outcome.ok && outcome.tooBig) {
         const { first, sender, fit } = outcome.tooBig;
         if (last === 'unnumbered') {
-          // Asked for many: a number found now is of one after it.
+          // Asked for many: a number found now is of one after it. With a number to go on from,
+          // what is passed over was not passed over before, so it is told again.
+          if (first !== undefined || fresh(this.#known) !== undefined) {
+            this.#told.delete('messages_missed');
+          }
           limit = 1;
           last = 'read';
           if (this.#passUnnumbered(first, offset)) pause = 0;
@@ -495,10 +501,13 @@ export class TelegramChat implements ChatPort {
           // Likely alone if found behind others. Else the next may be too big as well.
           limit = last === 'fits' ? BATCH : 1;
           last = 'read';
-          // Goes past it, or it would block all after it. A pause only if it comes again.
+          // Goes past it, or it would block all after it. A lower number than asked with is one
+          // that came before: only then a pause, and it is not told again.
+          const isNew = offset === undefined || first >= offset;
+          if (isNew) this.#told.delete('messages_missed');
           this.#lost(sender);
           this.#goOn(first + 1);
-          if (offset === undefined || first >= offset) pause = 0;
+          if (isNew) pause = 0;
           else await this.#sleep(longer());
         }
         continue;
@@ -508,28 +517,34 @@ export class TelegramChat implements ChatPort {
         await this.#sleep(Math.max(longer(), (!outcome.ok && outcome.retryAfterMs) || 0));
         continue;
       }
-      const updates: unknown[] = outcome.result;
+      const updates: unknown[] = outcome.result.slice(0, BATCH);
+      // Not one of them says where to go on from.
       const stuck = updates.length > 0 && !updates.some((one) => isCount(Object(one).update_id));
-      // Each fault is told anew, unless the same updates are still in the way.
-      const mark = stuck ? updates.slice(0, BATCH).map(markOf).join(';') : undefined;
-      if (mark === undefined || mark !== this.#stuck) this.#told.clear();
-      this.#stuck = mark;
-      if (stuck) {
-        // What can be read of them is told of, before any is passed over.
-        await this.#deliver(updates);
-        const askedForAll = limit === BATCH;
+      if (stuck && limit < BATCH) {
+        // One behind them may have a number, so all are asked for before any is told of.
         limit = BATCH;
-        last = askedForAll ? 'read' : 'unnumbered';
-        if (!askedForAll) continue;
-        // Fewer than asked for, and no number to step on from: nothing is behind them.
+        last = 'unnumbered';
+        continue;
+      }
+      // Each fault is told anew, unless the very same stuck reply came again.
+      const stuckReply = stuck ? outcome.reply : undefined;
+      if (stuckReply === undefined || stuckReply !== this.#stuck) this.#told.clear();
+      this.#stuck = stuckReply;
+      if (stuck) {
+        // Without a number none is handled: this only tells of each, before it is passed over.
+        await this.#deliver(updates);
+        if (this.#closed) return;
+        last = 'read';
         const known = fresh(this.#known);
-        if (known !== undefined || updates.length >= BATCH) {
-          this.#passUnnumbered(undefined, offset, Math.min(updates.length, BATCH));
+        // With no number known, and fewer than asked for, nothing is behind them: they stay.
+        if (known !== undefined || updates.length === BATCH) {
+          this.#passUnnumbered(undefined, offset, updates.length);
         }
         await this.#sleep(known === undefined ? longer() : firstPauseMs);
         continue;
       }
-      this.#confirm = this.#newest = undefined;
+      this.#confirm = undefined;
+      this.#newest = undefined;
       if (last === 'cut') {
         // The next one alone, as it may be too big even so. If not, as many as before.
         limit = 1;
@@ -567,11 +582,15 @@ export class TelegramChat implements ChatPort {
       this.#goOn(next);
       return true;
     }
-    // So far past the last known number there is no update but those in the way.
     const known = fresh(this.#known);
-    if (known !== undefined) this.#goOn(known + count);
-    else
-      this.#newest = Math.max(1, this.#newest === undefined ? KEEP_WHEN_LOST : this.#newest >> 1);
+    if (known !== undefined) {
+      // Numbers only go up, so every update below `known + count` is among those `count`.
+      this.#goOn(known + count);
+    } else if (this.#newest === undefined) {
+      this.#newest = KEEP_WHEN_LOST;
+    } else {
+      this.#newest = Math.max(1, this.#newest >> 1);
+    }
     return false;
   }
 
@@ -582,7 +601,7 @@ export class TelegramChat implements ChatPort {
   /** Hands over each update in turn and returns the highest number seen. */
   async #deliver(updates: unknown[]): Promise<number | undefined> {
     let highest: number | undefined;
-    for (const update of updates.slice(0, BATCH)) {
+    for (const update of updates) {
       // So that nothing else waits for the whole batch.
       await new Promise<void>((resolve) => setImmediate(resolve));
       if (this.#closed) break;
@@ -764,6 +783,7 @@ export class TelegramChat implements ChatPort {
       certainlyNotSent: status >= 400 && status < 500,
     };
     let reply: unknown;
+    let text = '';
     let tooBig: TooBig | undefined;
     try {
       let length = 0;
@@ -779,15 +799,15 @@ export class TelegramChat implements ChatPort {
           if (length <= limit) continue;
           if (status !== 200) return failed;
           const part = Buffer.concat(chunks);
-          const text = part.toString('latin1');
-          tooBig ??= { sender: senderIn(text.slice(0, 300)), fit: fitting(text, limit) };
-          tooBig.first = numberIn(text);
+          const seen = part.toString('latin1');
+          tooBig ??= { sender: senderIn(seen.slice(0, 300)), fit: fitting(seen, limit) };
+          tooBig.first = numberIn(seen);
           chunks = [part.subarray(-64)];
         }
         if (length > MAX_SEARCH_BYTES) break;
       }
       if (tooBig) return { ...failed, tooBig };
-      const text = Buffer.concat(chunks).toString('utf8');
+      text = Buffer.concat(chunks).toString('utf8');
       await new Promise<void>((resolve) => setImmediate(resolve));
       const excess = tooManyMarksAt(text);
       if (excess >= 0) {
@@ -802,7 +822,7 @@ export class TelegramChat implements ChatPort {
       return tooBig?.first === undefined ? failed : { ...failed, tooBig };
     }
     if (!isObject(reply)) return failed;
-    if (status === 200 && reply.ok === true) return { ok: true, result: reply.result };
+    if (status === 200 && reply.ok === true) return { ok: true, result: reply.result, reply: text };
     const { parameters } = reply;
     const after = isObject(parameters) ? parameters.retry_after : undefined;
     if (status !== 429 || !isCount(after)) return failed;
