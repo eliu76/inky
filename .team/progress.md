@@ -15,6 +15,8 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 | 5 | Personality: friendly and proactive | done | Reviewed; the user confirms it with U9 |
 | 6 | Room for later abilities, cleanup | done | Plan 11 approved except the speed settings; each part reviewed, behaviour unchanged |
 | 7 | Final review and report | done | Every requirement has a PASS with evidence |
+| 9 | Morning summary | **started** | Reviewed; the user sees it arrive on time |
+| 10 | Safety check: Inky notices a lost tool limit (I2) | next | Reviewed |
 | 8 | Your check with real accounts | yours | U1 to U9 in `docs/setup.md` |
 
 ## Goals now
