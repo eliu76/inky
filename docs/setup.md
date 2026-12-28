@@ -3,7 +3,7 @@
 Do the steps in order. Each says what you should see. If you see something else, stop there.
 
 **Nothing here has been run on real services.** NanoClaw, Telegram and Google have never been
-tried with Inky. The checks U1 to U9 are yours to do. **Check this** marks a fact that could not be
+tried with Inky. The checks U1 to U10 are yours to do. **Check this** marks a fact that could not be
 confirmed, and where to look.
 
 Use made-up events only, until every check has passed.
@@ -92,8 +92,8 @@ In the gate's window:
 
     pnpm run gate
 
-You should see `No calendar is connected: ...` and `The gate is running.` Leave the window open.
-Closing it ends Inky.
+You should see `No calendar is connected: ...`, `The morning summary is off.` and
+`The gate is running.` Leave the window open. Closing it ends Inky.
 
 In the chat with Inky's bot:
 
@@ -341,6 +341,98 @@ over the limit in "Never over".
 
 **If a target is missed,** report the row, the seconds of every try, the date and time, the cost,
 and whether Inky answered something else than expected.
+
+## The morning summary
+
+Once a day, Inky's bot can send you today's events, at a time you choose. It is off until you set
+a time. The message holds no question, and you need not answer it.
+
+### If you set up Inky before this existed
+
+Do these in order.
+
+1. **Update the program first.** Get the new version of this repository, run `pnpm install`, and
+   restart Inky (see "Restarting Inky"). An older program refuses a settings file with an entry it
+   does not know, and then refuses everything. So before you go back to an older version, take the
+   `summaryTime` line out.
+2. Open `~/.inky/config/policy.yaml` (`nano`). Under `actions:`, after the `find_free_time` line,
+   add this line, with two spaces in front like its neighbours:
+
+         send_summary: allow   # the morning summary, only to the user's own gate chat
+
+   `init` never changes your file. Without this line no summary is sent. The line
+   `read_calendar: allow` must be there too.
+
+A new folder has the line already.
+
+### Turn it on or off
+
+In `~/.inky/config/settings.yaml`, on a line of its own, with no spaces in front:
+
+    summaryTime: '07:30'
+
+A new folder has this line at the end of the file, with `#` in front: remove the `#` and the space.
+To turn the summary off, put `#` back, or delete the line.
+
+- The time is in the `timezone` of the same file.
+- It must be from `07:00` to `20:59`, written with two digits, a colon and two digits. Anything
+  else, such as `7:30` or `21:00`, makes the whole settings file invalid: **Inky then refuses
+  everything** until you fix it. The gate's window says `The summary time in the settings is not
+  valid. It must be from 07:00 to 20:59.`
+- A new time counts without a restart. There is at most one summary for each date: after today's
+  was sent or dropped, a new time counts from tomorrow. A time less than 15 minutes ago, on a day
+  with none yet, sends it at once.
+
+When the gate starts, its window says one of these (with your time and zone):
+
+- `The morning summary is off.`
+- `The morning summary is on, at 07:30 (Europe/Lisbon).`
+
+After the second, it may also say `The policy does not allow the morning summary, so none is
+sent.` (see the line above) or `No chat is connected, so the morning summary cannot be sent.`
+(load your secrets file: see "Restarting Inky"). These lines are written only at the start, so restart Inky to
+see them after a change.
+
+**Run it on one computer only.** Each computer keeps its own note of what it has sent, so two
+computers would send you two messages.
+
+### A day with no summary
+
+- The gate was not running, or the computer slept, from the set time until 15 minutes after it.
+  Nothing is sent later, you are not told, and the log has no line.
+- Inky was stopped at the set time. That day is dropped, even if you send `start` a minute later.
+  A `stop` also ends a summary that is being prepared.
+- The settings file was invalid, or there was no chat. The log has no line.
+- Nothing is ever sent from 21:00 to 07:00, so a late time may get no second try.
+- The message could not be sent. Inky tries once more, 2 minutes later. If it cannot tell whether
+  the message arrived, it does not send it again.
+- The gate ended while the summary was being prepared.
+- Another reason in the log.
+
+If the calendar cannot be read, Inky tries once more, 2 minutes later. Then it sends
+`I could not read your calendar, so I do not know what is on today.` under the greeting.
+
+To see the log's lines about the summary (their times are in UTC):
+
+    grep send_summary ~/.inky/state/actions.jsonl | tail -n 6
+
+A summary that went out has a line with `"decision":"allow"`, then one with `"rule":"read"` and
+`"result":"sent"`. `unread` means the message said the calendar could not be read. A `result` of
+`not_sent` or `unknown` means it did not arrive, or may not have. In a line with
+`"decision":"refuse"`, `rule` says why:
+
+| `rule` | Why |
+|---|---|
+| `stopped` | Inky was stopped |
+| `not_listed` | A line is missing from `policy.yaml` |
+| `send_summary`, `read_calendar` | That line does not say `allow` |
+| `policy_invalid:...` | `policy.yaml` is invalid |
+| `settings_invalid:...`, `summary_off` | The settings changed while the summary was being prepared |
+| `late`, `quiet_hours` | It was too late: 15 minutes (17 for a second try), or 21:00 |
+| `closing` | The gate was ending |
+| `date_ahead`, `date_unreadable` | Inky's note of the days already used is in the future or damaged. The next summary is tomorrow's |
+| `date_not_saved` | That note could not be written. Check the disk |
+| `internal_error` | A fault in Inky |
 
 ## Stopping Inky
 
@@ -633,3 +725,21 @@ The made-up calendar is gone, but the log entries and undo records of the made-u
   made. Ask to undo the real change by its `actionId` (in the log), or change it back in your
   calendar yourself.
 - The made-up changes count towards the 20 an hour that run without a code.
+
+## U10. Morning summary
+
+This check needs your real Telegram and Google Calendar, so only you can do it. Do steps 1 to 7
+and the parts of "The morning summary" above first. Put a few made-up events in your calendar for
+the coming days, one of them all day and one with a place. The gate must be running, with
+`provider: google`.
+
+1. During the day, set `summaryTime` a few minutes ahead. **You should see** one message from
+   Inky's bot at that time. It starts `Hello! Your day, ...` and lists today's events, with their
+   times, titles and places. Compare it with your calendar. No second message comes.
+2. The next day, send `stop` to Inky's bot before the set time. **You should see** `Stopped. ...`,
+   and no summary. After the time has passed, send `start` (maybe twice). Still no summary comes.
+   The day after, it arrives.
+3. Leave it on for seven days. **You should see** one summary on each day the computer was awake
+   at the set time, and nothing from 21:00 to 07:00.
+
+If a day is not as written here, look at the log (see "A day with no summary").
