@@ -216,6 +216,36 @@ describe('the user keeps their own ways (R33.3, R34.2)', () => {
     expect(await ask('get_policy')).toMatchObject({ reason: 'tool_limit_unconfirmed' });
   });
 
+  test('a refusal carries no notice about the calendar; it comes once confirmed again (R34.1)', async () => {
+    const made = madeUpLook();
+    await gate({ toolLimit: made.look });
+    await connect();
+    await ask('create_event', { ...EVENT, guests: ['Sam'] });
+    const code = /"yes (\d{6})"/.exec(chat.sent.at(-1)!)![1];
+    calendar.seed({
+      id: 'dentist',
+      summary: 'Dentist',
+      start: { dateTime: start },
+      end: { dateTime: end },
+    });
+    made.found = LOST;
+    await chat.asUser(`yes ${code}`);
+    await running!.idle();
+
+    const refused = await ask('get_policy');
+    expect(refused.message).toBe(TOLD);
+    expect(refused).not.toHaveProperty('note');
+    // Also what is turned down before any look.
+    for (const [name, args] of [
+      ['no_such_operation', {}],
+      ['get_policy', { more: 1 }],
+    ] as const) {
+      expect(JSON.stringify(await ask(name, args))).not.toContain('another event');
+    }
+    made.found = IN_PLACE;
+    expect((await ask('get_policy')).note).toContain('another event now takes that time');
+  });
+
   test('a "stop" during the look ends the request, also with a "start" right after it', async () => {
     const made = madeUpLook();
     await gate({ toolLimit: made.look });

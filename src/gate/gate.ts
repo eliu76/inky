@@ -422,10 +422,11 @@ export class Gate implements GateApi {
   ): Promise<GateResponse> {
     const actionId = randomUUID();
     const entry = { action: 'unknown', actionId, conversation: undefined as string | undefined };
-    const response = await this.#handle(name, args, ctx, entry);
-    // No reply made for a refused message reaches anyone, so notices wait for one that does.
-    const unheard = entry.conversation === undefined || name === REFUSED_MESSAGE;
-    const notices = unheard ? [] : this.#notices.get(entry.conversation!);
+    let confirmed = false;
+    const response = await this.#handle(name, args, ctx, entry, () => (confirmed = true));
+    // Notices can tell of the calendar, so they wait for a request that passed the look (R34.1).
+    // A refused message never does, and no reply made for it reaches anyone.
+    const notices = confirmed ? this.#notices.get(entry.conversation!) : [];
     if (!notices?.length) return response;
     this.#notices.delete(entry.conversation!);
     const notice = notices.join(' ');
@@ -440,6 +441,7 @@ export class Gate implements GateApi {
     args: unknown,
     ctx: { conversation: string },
     entry: Entry,
+    passedLook: () => void,
   ): Promise<GateResponse> {
     const { actionId } = entry;
     const refuse = (
@@ -479,6 +481,7 @@ export class Gate implements GateApi {
           return refuse('tool_limit_unconfirmed', `tool_limit:${found.reason}`);
         }
       }
+      passedLook();
       if (spec.local) return this.#local(entry, spec.local, refuse);
       const policy = loadPolicy(this.#config.policyPath);
       if (!policy.ok) return refuse('policy_invalid', `policy_invalid:${policy.reason}`);
