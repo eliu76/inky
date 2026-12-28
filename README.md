@@ -1,7 +1,18 @@
 # Inky
 
-A personal assistant that schedules, phones businesses and buys things, with a gate that asks before anything risky.
+Inky is a personal assistant that you message from your phone. A gate of fixed rules stands
+between it and every outside action: it allows the action, asks you first, or refuses it.
+The plan is to have it schedule meetings, phone businesses and buy things.
 
-The plan is in `BRIEF.md`. To start, open a Claude Code cloud session on this repository only and send:
+## Where it stands
 
-> Read BRIEF.md and build Phase 1 only. Use fake services. Start with the PM.
+Phase 1 is built: the calendar, approvals and "stop". Calls and purchases are not.
+
+Phase 1 is tested with fake services only. It is **not yet proven with real accounts**:
+NanoClaw, Telegram, Google Calendar and a real model have not been tried with it.
+
+## Where to look
+
+- [docs/setup.md](docs/setup.md): how to set it up, and the checks to run with real accounts.
+- [BRIEF.md](BRIEF.md): the goal, the rules of the gate and the phases.
+- [tests/](tests/): the tests. `pnpm test` runs them, `pnpm attacks` tries to get past the gate.
