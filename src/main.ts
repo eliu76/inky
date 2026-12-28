@@ -33,7 +33,7 @@ import { countPathBeside, createCount } from './gate/limit.ts';
 import { assistantApi } from './gate/gate.ts';
 import { ActionLog, assertRuntimeLocation, LogError } from './gate/log.ts';
 import { loadPolicy } from './gate/policy.ts';
-import { lastValidUser, loadSettings } from './gate/settings.ts';
+import { loadSettings, userOf } from './gate/settings.ts';
 import { createState, StopState } from './gate/stop.ts';
 import { lockHome } from './home-lock.ts';
 import { serveAssistant } from './server/mcp.ts';
@@ -225,11 +225,8 @@ function telegramChat(
   onFault: ReturnType<typeof faultReporter>,
   testPort: number | undefined,
 ) {
-  // Read anew each time. While the file is broken, the last valid one serves.
-  const chatId = () => {
-    const loaded = loadSettings(paths.settings);
-    return (loaded.ok ? loaded.settings.user : lastValidUser(paths.settings))?.chatId;
-  };
+  // Read anew each time.
+  const chatId = () => userOf(loadSettings(paths.settings), paths.settings)?.chatId;
   let telegram: TelegramChat;
   try {
     telegram = new TelegramChat({ token, chatId, offsetPath: paths.chatOffset, onFault, testPort });

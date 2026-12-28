@@ -9,7 +9,7 @@ import type { AnswerResult, AskRequest, AskUserResult, Gate, StopOutcome } from 
 import { Undeliverable } from './gate.ts';
 import type { ActionLog, LogDecision } from './log.ts';
 import { MAX_MESSAGE_LENGTH, writeQuestion, type Context } from './message.ts';
-import { lastValidUser, loadSettings, type Settings } from './settings.ts';
+import { loadSettings, userOf, type Settings } from './settings.ts';
 
 /** How long a send may take before the question counts as not delivered (R3.12). */
 export const DELIVERY_TIMEOUT_MS = 30_000;
@@ -238,7 +238,7 @@ export class ChatRoute {
   #receive(message: ChatMessage): void {
     const loaded = loadSettings(this.#settingsPath);
     // With no valid settings ever read, nobody is known to be the user.
-    const user = loaded.ok ? loaded.settings.user : lastValidUser(this.#settingsPath);
+    const user = userOf(loaded, this.#settingsPath);
     const ignored = user ? reasonToIgnore(message, user) : 'settings_invalid';
     if (ignored) {
       const stranger = !user || ignored === 'other_sender' || ignored === 'other_chat';

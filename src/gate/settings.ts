@@ -89,9 +89,15 @@ export function parseSettings(source: string): SettingsResult {
 // By path. Kept here so that no load of the settings, by any caller, can leave it out of date.
 const users = new Map<string, Readonly<Settings['user']>>();
 
-/** The user of the last valid settings read from `path` by this process. For "stop" only. */
-export function lastValidUser(path: string): Readonly<Settings['user']> | undefined {
-  return users.get(resolve(path));
+/**
+ * The user in `loaded`, which was read from `path`. While the file is broken, the user of the last
+ * valid settings that this process read there, so that "stop" is still taken and answered.
+ */
+export function userOf(
+  loaded: SettingsResult,
+  path: string,
+): Readonly<Settings['user']> | undefined {
+  return loaded.ok ? loaded.settings.user : users.get(resolve(path));
 }
 
 export function loadSettings(path: string): SettingsResult {
