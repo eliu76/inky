@@ -11,7 +11,7 @@ import {
   writeQuestion as frame,
   type Words,
 } from '../../message.ts';
-import type { FrozenProposal, Restoring } from './operations.ts';
+import type { FrozenProposal } from './operations.ts';
 
 /** The event as the calendar stores it, for a question whose proposal does not hold it. */
 export type StoredEvent = {

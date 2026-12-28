@@ -35,7 +35,8 @@ import type { Ruled } from '../../gate.ts';
 import { limitRule, type Limited, type Place } from '../../limit.ts';
 import { assertRuntimeLocation } from '../../log.ts';
 import { NOT_RESTORED, VISIBILITY_NOT_RESTORED, visibilityLost } from './question.ts';
-import { instant, isSolo } from './read.ts';
+import { fingerprint, instant, isSolo, newEventId } from './event.ts';
+import type { Source } from './read.ts';
 import { schemas, type FrozenProposal, type Proposal, type Restoring } from './operations.ts';
 import type { Settings } from '../../settings.ts';
 import {
@@ -43,9 +44,7 @@ import {
   failed,
   failedUnsent,
   findOverlaps,
-  fingerprint,
   logAllowed,
-  newEventId,
   perform,
   PAST_MESSAGE,
   POLICY_REFUSES,
@@ -60,7 +59,6 @@ import {
   type OneWrite,
   type Overlaps,
   type Problem,
-  type Source,
   type Target,
   type UndoCheck,
   type WriteContext,

@@ -1,19 +1,14 @@
 // Reading the calendar and finding free time (R7.1-R7.5). Nothing here decides whether it may:
 // the gate does that first. Every request goes through the guard operation it is given (R5.4).
 
-import { CalendarError, type CalEvent, type EventTime } from '../../../calendar/types.ts';
-import type { Failure, GateResponse } from '../../../types.ts';
 import {
-  addDays,
-  formatRfc3339,
-  fromLocal,
-  isDate,
-  localDate,
-  nextWeek,
-  parseRfc3339,
-  startOfDay,
-  workingWindows,
-} from '../../../time.ts';
+  CalendarError,
+  type CalendarConnection,
+  type CalEvent,
+  type EventTime,
+} from '../../../calendar/types.ts';
+import type { Failure, GateResponse } from '../../../types.ts';
+import { formatRfc3339, isDate, localDate, nextWeek, workingWindows } from '../../../time.ts';
 import {
   cut,
   inTurns,
@@ -29,8 +24,8 @@ import {
 import type { Answer, ReadContext, Source as BlockSource } from '../../block.ts';
 import { StoppedError } from '../../calendar-guard.ts';
 import type { Settings } from '../../settings.ts';
+import { instant, interval, isAllDay, isBusy, isSolo, type Interval } from './event.ts';
 import { schemas, type Request } from './operations.ts';
-import type { ReadOnlyCalendar } from './write.ts';
 
 /** More pages than this is refused: part of a calendar must never pass for all of it. */
 export const MAX_PAGES = 20;
@@ -51,8 +46,6 @@ const LAST_MS = Date.UTC(9999, 11, 31, 23, 59, 59);
  * client of the MCP SDK takes no message of more than 10 MiB and drops the connection.
  */
 export const MAX_LIST_BYTES = 8 * 1024 * 1024;
-/** Of a time or a zone. No real one is near it. */
-const MAX_TIME = 64;
 /** Of `list_events`. Writing times in a zone is slow, so others get a turn between this many. */
 export const VIEWS_PER_TURN = 100;
 /** Bytes of events written in one turn, if they are fewer than `VIEWS_PER_TURN`. */
@@ -60,7 +53,9 @@ const BYTES_PER_TURN = 500_000;
 
 export type ReadRequest = Request<'list_events' | 'find_free_time'>;
 type Reading = { result: Record<string, unknown>; note?: string };
-type Source = BlockSource<ReadOnlyCalendar>;
+
+export type ReadOnlyCalendar = Readonly<Pick<CalendarConnection, 'getEvent' | 'listEvents'>>;
+export type Source = BlockSource<ReadOnlyCalendar>;
 
 export type Untrusted = {
   title: string;
@@ -105,80 +100,6 @@ export async function readAll(
     return events;
   }
   throw new TooManyEvents();
-}
-
-// Midnight takes several zone calculations, and many all-day events share a few days.
-const midnights = new Map<string, number>();
-const MAX_MIDNIGHTS = 10_000;
-
-function midnight(date: string, timeZone: string): number {
-  const key = `${timeZone} ${date}`;
-  let ms = midnights.get(key);
-  if (ms === undefined) {
-    ms = startOfDay(date, timeZone).getTime();
-    if (midnights.size >= MAX_MIDNIGHTS) midnights.clear();
-    midnights.set(key, ms);
-  }
-  return ms;
-}
-
-/** Milliseconds, or nothing if the time cannot be read. An all-day date is in the user's zone. */
-export function instant(time: EventTime | undefined, timeZone: string): number | undefined {
-  try {
-    const { dateTime, date } = time ?? {};
-    if (over(dateTime, MAX_TIME) || over(date, MAX_TIME) || over(time?.timeZone, MAX_TIME)) {
-      return undefined;
-    }
-    if (dateTime === undefined) {
-      return date !== undefined && isDate(date) ? midnight(date, timeZone) : undefined;
-    }
-    const exact = parseRfc3339(dateTime);
-    if (exact) return exact.getTime();
-    // Without an offset, the event's own zone says which instant is meant.
-    const local = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)$/.exec(dateTime);
-    if (!local || !time?.timeZone || !isDate(dateTime.slice(0, 10))) return undefined;
-    const [year, month, day, hour, minute, second] = local.slice(1).map(Number);
-    if (hour > 23 || minute > 59 || second > 59) return undefined;
-    return fromLocal({ year, month, day, hour, minute, second }, time.timeZone).getTime();
-  } catch {
-    return undefined;
-  }
-}
-
-export const isAllDay = (event: CalEvent) =>
-  event.start?.dateTime === undefined && event.start?.date !== undefined;
-
-/** Free events, cancelled ones and declined invitations do not block; all else does (R7.5). */
-export function isBusy(event: CalEvent): boolean {
-  // Listed twice and not declined each time counts as not declined.
-  const mine = event.attendees?.filter((guest) => guest.self === true) ?? [];
-  const declined = mine.length > 0 && mine.every((guest) => guest.responseStatus === 'declined');
-  return event.status !== 'cancelled' && event.transparency !== 'transparent' && !declined;
-}
-
-/** Only the user's own event with nobody else in it. Anything missing means with others. */
-export function isSolo(event: CalEvent): boolean {
-  return (
-    event.organizer?.self === true &&
-    event.attendeesOmitted !== true &&
-    (event.attendees ?? []).every((guest) => guest.self === true)
-  );
-}
-
-type Interval = { from: number; to: number; unreadable: boolean };
-
-/** The time an event takes. Where that is in doubt, the larger reading. */
-export function interval(event: CalEvent, timeZone: string): Interval {
-  const from = instant(event.start, timeZone);
-  let to = instant(event.end, timeZone);
-  if (from === undefined || to === undefined) {
-    return { from: from ?? -Infinity, to: to ?? Infinity, unreadable: true };
-  }
-  // An all-day event always takes its day. A timed one of no length takes no time.
-  if (isAllDay(event) && to <= from) {
-    to = midnight(addDays(event.start.date!, 1), timeZone);
-  }
-  return { from: Math.min(from, to), to: Math.max(from, to), unreadable: false };
 }
 
 // Calendar text is outside text. Only a plain identifier or address goes outside `untrusted`.

@@ -73,12 +73,12 @@ const COMPUTED: Record<string, string[]> = {
     'actions[proposal.action]',
     'ASKED_AGAIN[context.again]',
   ],
+  'gate/blocks/calendar/event.ts': ['ID_LETTERS[byte % 32]'],
   'gate/blocks/calendar/index.ts': ['schemas[name]', 'descriptions[name]'],
   'gate/blocks/calendar/read.ts': ['NOT_READ[kind]'],
   'gate/blocks/calendar/undo.ts': ['all[at]'],
   'gate/blocks/calendar/write.ts': [
     'CALENDAR_FAILED[kind]',
-    'ID_LETTERS[byte % 32]',
     'CALENDAR_FAILED[error.kind]',
     'WHY[why]',
   ],

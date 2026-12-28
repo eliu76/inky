@@ -4,7 +4,7 @@ import type { CalendarConnection } from '../../../calendar/types.ts';
 import type { Block, OperationSpec } from '../../block.ts';
 import { descriptions, explain, schemas, type FrozenProposal } from './operations.ts';
 import { words } from './question.ts';
-import { answerRead } from './read.ts';
+import { answerRead, type ReadOnlyCalendar } from './read.ts';
 import { runUndo, undoCheck, UndoStore } from './undo.ts';
 import {
   runWrite,
@@ -12,7 +12,6 @@ import {
   writeExecutor,
   type WriteRequest,
   type OneWrite,
-  type ReadOnlyCalendar,
 } from './write.ts';
 
 export type Connection = CalendarConnection;

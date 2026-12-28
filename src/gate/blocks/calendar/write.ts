@@ -5,7 +5,6 @@
 // The same steps serve undo (`undo.ts`): build a proposal, then `perform` it directly or after
 // "yes". Each create, move and cancel is recorded around its write, so that it can be undone.
 
-import { createHash, randomBytes } from 'node:crypto';
 import { CalendarError, type CalendarConnection, type CalEvent } from '../../../calendar/types.ts';
 import type { Failure, GateResponse, Refusal } from '../../../types.ts';
 import { formatRfc3339, parseRfc3339 } from '../../../time.ts';
@@ -18,7 +17,7 @@ import {
   TooManyEvents,
   TooMuchToRead,
 } from './bounds.ts';
-import type { BlockContext, OpenParts, Source as BlockSource } from '../../block.ts';
+import type { BlockContext, OpenParts } from '../../block.ts';
 import { UNCHANGED } from '../../block.ts';
 import type { Operation } from '../../calendar-guard.ts';
 import { StoppedError } from '../../calendar-guard.ts';
@@ -29,19 +28,26 @@ import type { LogEntry } from '../../log.ts';
 import { limitReason, shortened, shown } from '../../message.ts';
 import { span, summarise, type QuestionContext } from './question.ts';
 import { loadPolicy } from '../../policy.ts';
-import { instant, interval, isAllDay, isBusy, isSolo, readAll } from './read.ts';
+import {
+  fingerprint,
+  instant,
+  interval,
+  isAllDay,
+  isBusy,
+  isSolo,
+  newEventId,
+  writtenTime,
+} from './event.ts';
+import { readAll, type ReadOnlyCalendar, type Source } from './read.ts';
 import type { FrozenProposal, Proposal, Request } from './operations.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
 import type { UndoStore } from './undo.ts';
 
-export type ReadOnlyCalendar = Readonly<Pick<CalendarConnection, 'getEvent' | 'listEvents'>>;
 export type OneWrite = Readonly<
   Pick<CalendarConnection, 'insertEvent' | 'patchEventTime' | 'deleteEvent'>
 >;
 
 export type WriteRequest = Request<'create_event' | 'move_event' | 'cancel_event'>;
-
-export type Source = BlockSource<ReadOnlyCalendar>;
 
 /** What `runWrite` needs, for one request. */
 export type WriteContext = BlockContext<ReadOnlyCalendar, OneWrite> & {
@@ -55,7 +61,6 @@ const MAX_OVERLAP_TITLE = 200;
 const DAY_MS = 86_400_000;
 /** The last instant that RFC 3339 can write. */
 const LAST_MS = Date.UTC(9999, 11, 31, 23, 59, 59);
-const ID_LETTERS = '0123456789abcdefghijklmnopqrstuv';
 
 const NOT_UNDOABLE = 'Inky could not save what is needed to undo this, so it cannot be undone.';
 const NOT_SAVED = `Inky could not save what it needs for undo. ${UNCHANGED} Check the disk.`;
@@ -189,12 +194,6 @@ function proposedTimes(
 
 export type Target = { event: CalEvent; start: string; end: string };
 
-/** RFC 3339 in the user's zone, or nothing if the year there cannot be written so. */
-function writtenTime(ms: number, timeZone: string): string | undefined {
-  const text = formatRfc3339(new Date(ms), timeZone);
-  return parseRfc3339(text) ? text : undefined;
-}
-
 /** The stored event, if it is one Inky may change (R7.7, R7.8). */
 export async function readTarget(
   { reader, operation }: Source,
@@ -234,23 +233,6 @@ export async function readTarget(
 }
 
 const subjectOf = (event: CalEvent): Ruled['subject'] => (isSolo(event) ? 'solo' : 'others');
-
-/** What must not change between the question and the action (R3.4). Guests' answers may. */
-export function fingerprint(event: CalEvent, timeZone: string): string {
-  const parts = [
-    event.summary,
-    event.description,
-    event.location,
-    instant(event.start, timeZone),
-    instant(event.end, timeZone),
-    (event.attendees ?? []).map((guest) => lower(String(guest.email))).sort(),
-    event.attendeesOmitted === true,
-    event.status,
-    lower(event.organizer?.email ?? ''),
-    event.organizer?.self === true,
-  ];
-  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-}
 
 type Found = { id: string; title: string; start?: string; end?: string };
 
@@ -332,8 +314,6 @@ export function storedEvent(
     ...(event.organizer?.self === true ? {} : { organizer: event.organizer?.email ?? '' }),
   };
 }
-
-export const newEventId = () => [...randomBytes(26)].map((byte) => ID_LETTERS[byte % 32]).join('');
 
 /**
  * The one write of a proposal. `etag` is that of the event as just read, so that a change since
@@ -686,7 +666,7 @@ export async function runDirect(
     after?: () => void;
   },
 ): Promise<GateResponse> {
-  const { actionId, settings } = context;
+  const { settings } = context;
   const { action, eventId, proposal, question, found, send } = write;
   const what = summarise(proposal, { ...question, ...about(found) }, settings.timezone);
   // Made before the write: nothing that can throw may come between a write and its reply.
