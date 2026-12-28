@@ -11,7 +11,8 @@ Use made-up events only, until every check has passed.
 ## What you need
 
 - A computer with Linux, or Windows with WSL2. On Windows, type every command in the Linux
-  (WSL2) window, and keep the folders in your Linux home, not under `/mnt/c`.
+  (WSL2) window, and keep the folders in your Linux home, not under `/mnt/c`. Use Docker installed
+  inside WSL2, not Docker Desktop: Inky's sockets may not work through it (**not confirmed**).
 - Git, Docker, Node.js 22.23.4 or newer, pnpm and curl.
 - Your phone with Telegram.
 - A Google account for the calendar, and a second email address of your own to receive invites.
@@ -186,7 +187,8 @@ commands let the assistant's container (the closed-off space it runs in) read th
     bin/ncl groups config get --id ID
 
 The last command should show `cli_scope` as `disabled`, exactly those two mounts, and `inky` as
-the only MCP server. Add no other server, package or channel to this agent.
+the only MCP server. `provider` must be `claude` or `null` (which means Claude): Inky's limit
+covers no other. Add no other server, package or channel to this agent.
 
 Recommended: add the line `NANOCLAW_EGRESS_LOCKDOWN=true` to `~/nanoclaw/.env`, which cuts the
 agent's direct way to the internet. **Check this** in `docs/SECURITY.md` of NanoClaw.
@@ -196,10 +198,22 @@ Restart:
     bash setup/lib/restart.sh
     bin/ncl groups restart --id ID
 
+**Restart the assistant** (the second command) **each time you start the gate again**. You should
+see `restarted` and a number, 0 if it was not running. Without this it may have no calendar tools:
+whether it reconnects by itself is **not confirmed**.
+
 ## 8. Check the limits (U4)
 
-The gate must be running. **Do this again after every NanoClaw update or setup run**: either can
-silently undo the changes.
+The gate must be running. **After every NanoClaw update or setup run**, either of which can
+silently undo Inky's changes, do this. In `~/nanoclaw`:
+
+    cp INKY/nanoclaw/host/stop-relay.ts src/inky-stop-relay.ts
+    git apply --reverse --check INKY/nanoclaw/patches/limit-tools.patch
+    git apply --reverse --check INKY/nanoclaw/patches/stop-relay.patch
+
+No output means that patch is still in. If one prints an error, apply it with `git apply` and the
+same file. If that fails too, **end the gate and do not use Inky with this NanoClaw** until it
+applies. Otherwise run `pnpm run build` and both restart commands of step 7, then check:
 
 In the assistant's chat:
 
@@ -225,11 +239,13 @@ Any other tool means U4 has failed: end the gate and do not use it.
 The assistant's word is not proof. Right after a message, run `docker ps` to find its container,
 and use its name for `NAME`:
 
+    docker exec NAME grep strictMcpConfig /app/src/providers/claude.ts
     docker inspect NAME --format '{{range .Mounts}}{{.Source}} {{.Destination}} writable={{.RW}}{{println}}{{end}}'
     docker exec NAME touch /workspace/extra/inky-config/test
     docker exec NAME sh -c 'env | grep -c -i -e google -e TELEGRAM_BOT_TOKEN'
 
-You should see: the two Inky folders with `writable=false`, nothing from `~/.inky/state` or
+You should see: the line `strictMcpConfig: true,` (the limit is in the running container); the
+two Inky folders with `writable=false`, nothing from `~/.inky/state` or
 `~/.inky/control`, and no `inky-secrets` file; then `Read-only file system`; then `0`.
 
 Last, open the credential gateway's list of secrets. It must hold no Google value and not Inky's
@@ -240,8 +256,11 @@ bot token.
 **U3, the rest.** In the assistant's chat send `stop`. You should see, from the assistant's bot:
 `Inky is stopped. To turn it on again, send "start" in the chat with Inky's own bot.` Inky's bot
 says `Stopped. ...`. The assistant itself does not reply. Send `start` in the assistant's chat: Inky
-stays stopped. Send `start` to Inky's bot. Then end the gate (Ctrl+C) and send `stop` to the
-assistant: it says `I could not confirm that Inky stopped ...`. Start the gate again.
+stays stopped. Send `start` to Inky's bot. Within 5 minutes of that `stop` it answers
+`Not started: that "start" may have been sent before the last "stop". Send "start" again.`, because
+a `stop` from the assistant's chat carries no time to compare with. Send `start` again. Then end
+the gate (Ctrl+C) and send `stop` to the assistant: it says `I could not confirm that Inky stopped
+...`. Start the gate again, and restart the assistant (end of step 7).
 
 **U2.** To the assistant: `find 30 minutes with Sam next week`. It offers times. Pick one.
 
@@ -277,9 +296,17 @@ your model provider's usage page before and after (**check this** where it is).
    You should see `stopped`.
 4. End the gate: Ctrl+C in its window. Nothing can then reach your calendar through Inky.
 
+In the assistant's chat, only the answer `Inky is stopped. ...` counts. If nothing comes back, use
+way 1.
+
 After 1 to 3, Inky stays stopped, also after a restart, until you send `start` to Inky's bot. After
 4 only, it is on again when you next start it. A change already on its way may still happen:
 Inky says so, and you should look at your calendar.
+
+You may have to send `start` twice: within 5 minutes of way 2 or 3 (see step 9), and after a
+restart while stopped, when Inky says `Not started: Inky was restarted while stopped, so it cannot
+tell whether that "start" is an old message. Send "start" again.` After way 4, restart the
+assistant too (end of step 7).
 
 **Forwarded messages.** Inky's bot takes only words you type. A forwarded or quoted `stop` or
 `yes` there does nothing, and Inky says so: type it. In the assistant's chat, NanoClaw hides
@@ -290,16 +317,17 @@ forwarding, so a `stop` you forward there does stop Inky.
 **`The action log cannot be written, so actions are refused`** (in the gate's window). Everything
 stays blocked until it can. Read the reason in brackets. Free disk space, or put
 `~/.inky/state/actions.jsonl` back as a normal file that only you can read. If it goes on, restart
-the gate. Do not edit the log.
+the gate, then the assistant (end of step 7). Do not edit the log.
 
 **Undo says the file of undo records is damaged.** Stop Inky, end the gate, delete
-`~/.inky/state/undo.json`, and start it again. Never repair the file: changes made meanwhile are
-not in it. Earlier changes can then no longer be undone through Inky.
+`~/.inky/state/undo.json`, start it again, restart the assistant (end of step 7) and send `start`
+(twice). Never repair the file: changes made meanwhile are not in it. Earlier
+changes can then no longer be undone through Inky.
 
-**The assistant has no calendar tools** after the gate was restarted: run
-`bin/ncl groups restart --id ID` in `~/nanoclaw`.
+**The assistant has no calendar tools:** restart it (end of step 7).
 
-**Never delete `~/.inky/state`** or other files in it.
+**Never delete `~/.inky/state`** or other files in it, except as above. **Never put back an old
+copy of it**, for example from a backup: that can undo a `stop`. If you did, send `stop` again.
 
 ## Facts not confirmed
 

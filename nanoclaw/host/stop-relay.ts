@@ -28,7 +28,9 @@ export function isStop(text: unknown): boolean {
   let to = characters.length;
   while (from < to && EDGE.test(characters[from]!)) from++;
   while (to > from && EDGE.test(characters[to - 1]!)) to--;
-  return characters.slice(from, to).join('').toLowerCase() === 'stop';
+  if (characters.slice(from, to).join('').toLowerCase() === 'stop') return true;
+  // Also the command as Telegram writes it with a bot's name. Only here, not in the gate's chat.
+  return /^\/stop@\w+$/i.test(text.trim());
 }
 
 /** The gate's socket, in the same folder as the gate takes it to be. */
@@ -101,10 +103,11 @@ function read(event: RelayEvent): { text: unknown; userId?: string } {
   } catch {
     return { text: undefined };
   }
+  // The first that is a text, as there: an empty one means that the sender is unknown.
   const handle = [content?.senderId, content?.sender, content?.author?.userId].find(
-    (one) => typeof one === 'string' && one !== '',
+    (one) => typeof one === 'string',
   ) as string | undefined;
-  if (handle === undefined) return { text: content?.text };
+  if (!handle) return { text: content?.text };
   const userId = handle.includes(':') ? handle : `${event.channelType}:${handle}`;
   return { text: content.text, userId };
 }
@@ -125,14 +128,24 @@ async function reply(host: RelayHost, event: RelayEvent, text: string): Promise<
 
 /**
  * For every incoming message, before anything else sees it. True takes the message: only for a
- * "stop" of a NanoClaw owner. It answers at once and relays afterwards, so that a slow or missing
- * gate holds nothing up.
+ * "stop" of a NanoClaw owner, or of one who may be. It answers at once and relays afterwards, so
+ * that a slow or missing gate holds nothing up.
  */
 export function stopInterceptor(host: RelayHost, timing = TIMING) {
   return async (event: RelayEvent): Promise<boolean> => {
     const { text, userId } = read(event);
     // Others can stop nothing, and their words go on as if this were not here.
-    if (!isStop(text) || userId === undefined || !(await host.isOwner(userId))) return false;
+    if (!isStop(text) || userId === undefined) return false;
+    let owner: boolean;
+    try {
+      owner = await host.isOwner(userId);
+    } catch (error) {
+      // It may be the owner or a stranger. So: no stop and no reply, which gives a stranger
+      // nothing, and the agent does not get it, so it cannot say that anything stopped.
+      host.report(error);
+      return true;
+    }
+    if (!owner) return false;
     void sendStop(host.socketPath, timing)
       .then((stopped) => reply(host, event, stopped ? STOPPED_REPLY : FAILED_REPLY))
       .catch((error: unknown) => host.report(error));

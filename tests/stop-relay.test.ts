@@ -190,6 +190,11 @@ describe('only the owner, and only "stop"', () => {
     ['JSON that is no object', event('null')],
     ['the owner saying something else', from(OWNER, 'please stop')],
     ['the owner saying "start"', from(OWNER, 'start')],
+    [
+      'a stranger whose `author` is the owner',
+      event({ text: 'stop', senderId: STRANGER, author: { userId: OWNER } }),
+    ],
+    ['an empty `senderId` beside the owner', event({ text: 'stop', senderId: '', sender: OWNER })],
     ['"stop" only in the quoted message', event({ text: 'ok', senderId: OWNER, replyTo: 'stop' })],
   ])('%s: the message goes on, and nothing is sent', async (_, message) => {
     const calls = await served();
@@ -198,6 +203,28 @@ describe('only the owner, and only "stop"', () => {
     expect(calls.stops).toBe(0);
     expect(replies).toEqual([]);
   });
+
+  test('an owner check that fails: taken and reported, with no stop and no reply', async () => {
+    const calls = await served();
+    const broken = new Error('database');
+    const taken = await relay({ isOwner: () => Promise.reject(broken) })(from(STRANGER, 'stop'));
+    expect(taken).toBe(true);
+    await sleep(50);
+    expect(errors).toEqual([broken]);
+    expect(calls.stops).toBe(0);
+    expect(replies).toEqual([]);
+  });
+
+  test.each(['/stop', '/stop@inky_bot', ' /STOP@Some_Bot '])('%j is a "stop"', (text) => {
+    expect(isStop(text)).toBe(true);
+  });
+
+  test.each(['/stop@bot now', 'stop@bot', '/start@bot', '/stop @bot', 'x /stop@bot'])(
+    '%j is not a "stop"',
+    (text) => {
+      expect(isStop(text)).toBe(false);
+    },
+  );
 
   test('other messages are not even looked up', async () => {
     await relay()(from(OWNER, 'move my gym session'));
@@ -280,6 +307,19 @@ describe('a gate that misbehaves', () => {
     expect(await reply()).toBe(FAILED_REPLY);
     expect(connections).toBe(QUICK.attempts);
     expect(performance.now() - before).toBeLessThan(1000);
+  });
+
+  test('each connection to a silent one is closed again', async () => {
+    let opened = 0;
+    let closed = 0;
+    await misbehave((socket) => {
+      opened++;
+      socket.resume();
+      socket.on('close', () => closed++);
+    });
+    expect(await sendStop(socketPath, QUICK)).toBe(false);
+    await vi.waitFor(() => expect(closed).toBe(QUICK.attempts), WAIT);
+    expect(opened).toBe(QUICK.attempts);
   });
 
   test('one that closes the first connection without a word is asked again', async () => {

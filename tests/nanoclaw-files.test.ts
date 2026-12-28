@@ -2,13 +2,16 @@
 // NanoClaw is not here, so that the patches apply to the pinned commit is not tested.
 
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import * as stopRelay from '../nanoclaw/host/stop-relay.ts';
+import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
+import { ChatRoute } from '../src/gate/chat.ts';
 import { init, layout, startGate } from '../src/main.ts';
 import { schemas } from '../src/gate/requests.ts';
 
@@ -39,6 +42,16 @@ function read(patch: string) {
 }
 
 const code = (lines: string[]) => lines.filter((line) => line !== '' && !line.startsWith('//'));
+
+// NanoClaw is not here, so a wrong context line cannot be seen by applying. These are the patches
+// as last proven with `git apply` on the pinned commit. After a change, prove it again first.
+test.each([
+  ['limit-tools.patch', 'b458aa9f94642f3a5bc201039bc29ab6c21bf084f7fd2fc0eb374c50baad09fd'],
+  ['stop-relay.patch', 'd73ac44dea4caec5de72271c0e4942abbbee1d2b4e21d742b8ae106d117ec8f6'],
+])('%s is as it was when it last applied', (patch, digest) => {
+  const found = createHash('sha256').update(file(`nanoclaw/patches/${patch}`));
+  expect(found.digest('hex')).toBe(digest);
+});
 
 describe('limit-tools.patch', () => {
   const files = read('limit-tools.patch');
@@ -90,6 +103,20 @@ describe('stop-relay.patch', () => {
     expect(added).toContain('isOwner,');
   });
 
+  test("hands the relay NanoClaw's owner check, chats and environment", () => {
+    expect(added).toContain("import { isOwner } from './modules/permissions/db/user-roles.js';");
+    expect(added).toContain(
+      [
+        'const relayInkyStop = stopInterceptor({',
+        'socketPath: stopSocketPath(process.env),',
+        'isOwner,',
+        'getDeliveryAdapter,',
+        'report: (err) => log.error(\'Inky "stop" relay failed\', { err }),',
+        '});',
+      ].join('\n'),
+    );
+  });
+
   test('the relay needs nothing but Node', () => {
     const imports = file('nanoclaw/host/stop-relay.ts').matchAll(/from '([^']+)'/g);
     for (const [, from] of imports) expect(from).toMatch(/^node:/);
@@ -116,6 +143,60 @@ describe('the setup guide', () => {
     const run = mounts.find(({ hostPath }) => hostPath!.endsWith('/run'))!.containerPath;
     expect(guide).toContain(`--command bun --args '["/workspace/extra/${run}/relay.js"]'`);
     expect(guide).toContain('--cli-scope disabled');
+  });
+
+  test('copies, patches, builds and restarts, in that order', () => {
+    const steps = [
+      'cp INKY/nanoclaw/host/stop-relay.ts',
+      'git apply INKY/nanoclaw/patches/limit-tools.patch INKY/nanoclaw/patches/stop-relay.patch',
+      'pnpm run build',
+      'bash setup/lib/restart.sh',
+      'bin/ncl groups restart --id ID',
+    ];
+    const at = steps.map((step) => guide.indexOf(`    ${step}`));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  test('calls the server what the gate calls itself', () => {
+    const [, name] = /new Server\(\{ name: '(\w+)'/.exec(file('src/server/mcp.ts'))!;
+    expect(guide).toContain(`add-mcp-server --id ID --name ${name} `);
+    expect(guide).toContain(`mcp__${name}__`);
+  });
+
+  test('quotes why a "start" has to be sent twice, as the gate says it', async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-guide-')));
+    const clock = new FakeClock();
+    init(home, clock);
+    const told: string[] = [];
+    try {
+      // A gate that comes up stopped, and one that is stopped through the relay.
+      for (const stopped of [true, false]) {
+        const chat = new FakeChat({ clock });
+        const route = new ChatRoute({
+          gate: {
+            stopped,
+            connectChat: () => {},
+            onLateResult: () => {},
+            stop: () => ({ saved: true, logged: true, sent: [], direct: [] }),
+          } as never,
+          port: chat,
+          clock,
+          log: { write: () => {} },
+          settingsPath: layout(home).settings,
+        });
+        if (!stopped) route.stopFromRelay();
+        await chat.asUser('start');
+        told.push(chat.sent.at(-1)!);
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+    const flat = guide.replaceAll('\n', ' ');
+    for (const text of told) {
+      expect(text).toMatch(/^Not started: /);
+      expect(flat).toContain(text);
+    }
   });
 
   test('lists exactly the tools the assistant is to have', () => {
