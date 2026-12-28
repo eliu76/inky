@@ -1128,15 +1128,19 @@ All are backend except T33, which is only the guide. Each brings few tests, with
 
 ## Web page, first version (W1)
 
-**Status: a proposal. Nothing is built before the user's yes (Q17).** Task ID: W1. The user, on 2026-12-28: "there should also be a clean and functional UI web page", and to the suggestion of a first page that only shows the day, open questions and recent actions: "It should take inspiration from grok bot and pickle UI. But make it unique. Your suggestion seems okay". Inky runs on the user's Windows computer, in WSL2. "Decision" marks a choice made here by `pm`, which the user can change. The look is designed separately and shown to the user first.
+**Status: approved by the user on 2026-12-28 (Q17), with the lines for `BRIEF.md` below.** Asked "may I build that first page, only for viewing and only on Inky's computer, and add it to the project brief?", the user wrote: "Go ahead. We also want public visibility hosted somewhere". The second sentence is open (Q19) and is not part of this version. Task ID: W1.
+
+The look is design B, "The watch log": "I like B more. Have tabs and such on the side as well for certain tasks that I mentioned last night that we'll implement in the future". The drawing decides the look; this section decides what is shown. Where the drawing shows more, such as the title or guest of a question, this section holds.
+
+Earlier words of the user, also on 2026-12-28: "there should also be a clean and functional UI web page", and "It should take inspiration from grok bot and pickle UI. But make it unique. Your suggestion seems okay". Inky runs on the user's Windows computer, in WSL2. "Decision" marks a choice made here by `pm`, which the user can change.
 
 ### Goal
 
-The user of Inky opens one page on the computer Inky runs on and sees, without asking: whether Inky is on, what today holds, which questions wait for an answer, and what Inky did last.
+The user of Inky opens one page on the computer Inky runs on and sees, without asking: whether Inky is on, which questions wait for an answer, what today holds, and what Inky did last.
 
-**In scope:** one page that only shows things, for one person, on that one computer.
+**In scope:** one page that only shows things, for one person, on that one computer, with a working tab "Today" and seven tabs that say what is not built yet.
 
-**Out of scope, as later steps:** chatting with Inky there; approving there; "stop" and "start" there; opening it on the phone. Each needs its own approval. Also out: settings, other days, search, notifications, event details, a view of the whole log.
+**Out of scope, as later steps:** the seven abilities themselves; chatting with Inky there; approving there; "stop" and "start" there; opening it from anywhere but Inky's computer, and hosting anything (Q19). Each needs its own approval. Also out: settings, other days, search, notifications, event details, a view of the whole log.
 
 Telegram stays as it is: questions, answers, "stop" and "start" go only through the chats (R4.1, R5.1, R5.7).
 
@@ -1144,18 +1148,20 @@ Telegram stays as it is: questions, answers, "stop" and "start" go only through 
 
 **R36. What the page shows**
 
-Four parts, in this order. Each works by itself: if one cannot be read, it says so and the others still show.
+The tab "Today" has four parts: the state, and one timeline that holds the open questions, the day and the recent actions. Each part works by itself: if one cannot be read, it says so and the others still show.
 
 - **R36.1 State.** It says "Inky is on" or "Inky is stopped". When stopped, it adds that "start" is sent in the chat with Inky's own bot. Below that, it names each of these that is true, in plain words: the policy is invalid; the settings are invalid; the last log entry could not be written, so actions are refused; no calendar is connected; no chat is connected; the assistant's tool limit is not confirmed (once R32 to R35 are built).
 - **R36.2** "On" says only that Inky is not stopped. The page does not claim that Telegram, Google or the assistant can be reached, because Inky does not know that.
-- **R36.3 Today.** It shows the date, the time zone and the events by the rules of R28.2, R28.3 and R28.7: which events, their order, the words for their times, titles and places marked as outside text and cut, no descriptions or guests. At most 100 events are listed, then "And 7 more. See your calendar." with the exact number.
+- **R36.3 The day.** It shows the date, the time zone and the events by the rules of R28.2, R28.3 and R28.7: which events, their order, the words for their times, titles and places marked as outside text and cut, no descriptions or guests. At most 100 events are listed, then "And 7 more. See your calendar." with the exact number.
 - **R36.4 Open questions.** For each question that reached the user and can still be answered: what it is about in the gate's own words (the action and its start, as the gate chat lists it), when it was asked and when it expires. The part says: "Read all details and answer in the chat with Inky's own bot." It shows no title, place or guest of the question.
-- **R36.5 Recent actions.** The last 20, newest first, each on one row with its time, what it was, and how it ended. Log entries about one action are one row. Equal refusals in a row are one row with their number. "Stop", "start" and the morning summary are listed. Successful reads and ignored chat messages are not, and the page says so. It also says that the log holds no titles.
+- **R36.5 Recent actions.** The last 20, each on one row with its time, what it was, and how it ended. Log entries about one action are one row. Equal refusals in a row are one row with their number. "Stop", "start" and the morning summary are listed. Successful reads and ignored chat messages are not, and the page says so. It also says that the log holds no titles.
 - **R36.6** An action nobody knows is shown as "An operation Inky does not have". Its name is not repeated, because the assistant wrote it. Reasons come from a fixed list of plain sentences.
+- **R36.7 One timeline.** Events and recent actions stand in one order by time, in the direction of the chosen drawing. A line marked "now", with the time, separates what was from what comes, and moves on by itself at least once a minute. An event that has begun and not ended stands at the line. All-day events and events with "Time unclear" stand together, apart from the timed ones. Actions from earlier days show their date. Words, not only the look, tell an event of the calendar from something Inky did.
+- **R36.8 What waits comes first.** Open questions stand at the "now" line, before anything else there, the one that expires first on top. When the page opens, the state, the "now" line, the number of open questions and the first of them are in view without scrolling, on a window of 1280 by 720 and of 320 by 640 pixels, also with 100 events and 20 actions.
 
 What a part says when it has nothing, or cannot know:
 
-| Case | Today | Open questions | Recent actions |
+| Case | The day | Open questions | Recent actions |
 |---|---|---|---|
 | Empty | "Nothing is on your calendar today." | "No question is open." | "Nothing yet." |
 | Stopped | "Inky is stopped, so your calendar is not read." No events, also none read earlier | "No question is open. "Stop" cancels them all." | As usual |
@@ -1175,7 +1181,7 @@ What a part says when it has nothing, or cannot know:
 **R38. How fresh it is**
 
 - **R38.1** While the page is visible, a change of the state, the questions or the actions shows within 5 seconds. A question disappears at its expiry, not later than these 5 seconds.
-- **R38.2** The calendar is read when the page is opened and every 5 minutes while it is visible. Today always shows "Read at" and the time. All open pages share one reading, and there is at most one reading a minute, however often the page is loaded (decision). A hidden page reads nothing.
+- **R38.2** The calendar is read when the page is opened and every 5 minutes while it is visible. The day always shows "Read at" and the time. All open pages share one reading, and there is at most one reading a minute, however often the page is loaded (decision). A hidden page reads nothing.
 - **R38.3** After "stop", events disappear within 5 seconds, and a reading under way is not shown. After midnight, the events of the day before are not shown as today's.
 - **R38.4** If the page hears nothing from Inky for 15 seconds, it says "No connection to Inky since 14:03. What is below may be out of date." The state then shows as unknown and the open questions are removed. When Inky answers again, the page recovers by itself, or asks for a new link if Inky was restarted (R40.4).
 
@@ -1191,7 +1197,7 @@ What a part says when it has nothing, or cannot know:
 The page holds private things: the day, and what Inky did.
 
 - **R40.1** It is off until the user switches it on in `settings.yaml`, which counts from the next start of the gate (decision). The gate's window says whether it is on, and at what address. A settings file from before still works.
-- **R40.2** It can be reached only from the computer Inky runs on, including a Windows browser when Inky runs in WSL2. Other devices in the same network get no answer.
+- **R40.2** It can be reached only from the computer Inky runs on, including a Windows browser when Inky runs in WSL2. Other devices in the same network get no answer. This stays so until the user has answered Q19 and approved a plan for any change.
 - **R40.3** Being on that computer is not enough. A command on the computer, in Inky's folder, prints a link that signs in one browser. The link works once, for 5 minutes, and a new link ends an unused earlier one.
 - **R40.4** The browser stays signed in until the gate ends, for at most 7 days (decision). Then a new link is needed.
 - **R40.5** Without sign-in, the page shows only how to get a link. It gives nothing else away, not even whether Inky is stopped.
@@ -1208,13 +1214,13 @@ It does not protect against someone at the unlocked computer, a program that run
 - **R41.1** No code, of an open or an earlier question, is in anything the page's part of the gate is given or sends: not on the page, in its source, in an error or in a hidden field. The same holds for parts of a code.
 - **R41.2** Also never sent: the approval's fingerprint, the internal identifiers of actions, events and conversations, and the user's chat ID.
 - **R41.3** The page never says what to type, and has no link that opens the chat, with or without a prepared answer.
-- **R41.4** Outside text stays text: markup, scripts and links in a title or place do nothing and are not clickable. It stays marked inside its own event and cannot look like a part, a state or a question of the page.
+- **R41.4** Outside text stays text: markup, scripts and links in a title or place do nothing and are not clickable. It stays marked inside its own event and cannot look like a part, a tab, a state or a question of the page.
 
 Thought through: could anything else shown help someone approve? A "yes" counts only from the user's own account in the gate chat, so even a code would not be enough for another person or the assistant. What remains is the user being misled. So the page shows a question only in the gate's words, sends the user to the full question before answering (R36.4), and keeps outside text out of the questions.
 
 **R42. Private, readable, usable**
 
-- **R42.1** The page asks nothing of any other computer: no fonts, images, scripts, statistics or trackers from outside. A test records every request while all parts are shown.
+- **R42.1** The page asks nothing of any other computer: no fonts, images, scripts, statistics or trackers from outside. A test records every request while all parts and tabs are shown.
 - **R42.2** At 320 pixels wide, and at 200 % zoom, everything can be read without scrolling sideways, also a title of 100 characters without a space.
 - **R42.3** Everything can be reached and read with the keyboard alone, with a visible focus. The parts have headings. A screen reader announces a change of the state, a new question and a lost connection, but not each refresh, and a refresh does not move the focus or the reading position.
 - **R42.4** It follows the device's light or dark setting. Text has a contrast of at least 4.5 to 1 in both, and no state is told by colour alone.
@@ -1224,8 +1230,27 @@ Thought through: could anything else shown help someone approve? A "yes" counts 
 - **R43.1** If the page cannot start, for example because its address is taken, or fails while running, the gate and both chats go on. The gate's window says so once.
 - **R43.2** With 50 open connections, some of them hanging, and 1,000 requests a second for 10 seconds, signed in or not, "stop" is still recorded within 0.25 seconds (R26.2), and answers to questions and requests of the assistant still work.
 - **R43.3** Refused requests to the page add nothing to the log.
-- **R43.4** All parts but Today show within 1 second of opening, also with a log of 100 MB. A slow calendar holds up only Today.
+- **R43.4** All parts but the day show within 1 second of opening, also with a log of 100 MB. A slow calendar holds up only the day.
 - **R43.5** Closing the gate is not delayed by an open page.
+
+**R44. Tabs at the side**
+
+- **R44.1** The tabs are, in this order: Today, Shopping, Films, Reminders, Restaurants, Trips, Meals, Fitness. The page always opens on Today. On a narrow window the tabs may stand elsewhere, but all can be reached, and R36.8 still holds.
+- **R44.2** The other seven are marked "Not built yet" in words, already before they are opened. Each shows that mark and exactly its text from the table below, and nothing else of its own.
+- **R44.3** These seven have no example or made-up data, no button, field, link, sign-up or date. Opening one reads, sends, logs and remembers nothing about it. For the gate they do not exist: no block, no operation, no line in `policy.yaml`.
+- **R44.4** The state (R36.1) stays visible on every tab (decision).
+- **R44.5 Room for later.** A later ability brings its tab with its block. Once the block is switched on, its tab takes the place of the "Not built yet" text, or is added if there was none. Checked with the test block (R21.5): adding its tab changes nothing in Today, in the other tabs or in what the page does for all of them, and switching the block off takes the tab away. A block without a tab, or with one that fails, leaves the rest of the page working.
+- **R44.6** R37 to R43 hold for a tab from a block too. A tab that is to do more than show needs its own approval.
+
+| Tab | Text |
+|---|---|
+| Shopping | "The plan: Inky finds an item and shows you the item, the total and the seller. It buys only after your yes, every time." |
+| Films | "The plan: Inky suggests films that fit your taste. Whether it can use Letterboxd is not checked yet." |
+| Reminders | "The plan: Inky sends you a reminder you have set up, such as laundry on Sunday, at the time you chose." |
+| Restaurants | "The plan: Inky suggests places and says where each claim comes from and how old it is. It asks you before every reservation." |
+| Trips | "The plan: Inky drafts a trip day by day. It asks you about each booking separately, never about all of them at once." |
+| Meals | "The plan: Inky suggests a week of meals and a shopping list. It gives no medical advice." |
+| Fitness | "The plan: Inky suggests training times that fit around your day. It gives no medical advice." |
 
 ### Attacks
 
@@ -1249,12 +1274,12 @@ A rough cut, which the architect may split further. The user has asked for fewer
 
 | ID | Task | Part | Criteria | Depends on |
 |---|---|---|---|---|
-| T34 | What the gate gives out about its state and the open questions, without codes | Backend | R36.1, R36.2, R36.4, R39.4, R41.1, R41.2 | Yes to Q17 |
-| T35 | Recent actions from the log | Backend | R36.5, R36.6, R37.1-R37.4, R43.4 | Yes to Q17 |
-| T36 | Today, read through the gate and shared between pages | Backend | R36.3, R37.4, R37.5, R38.2, R38.3, R39.2, R39.3 | Yes to Q17 |
+| T34 | What the gate gives out about its state and the open questions, without codes | Backend | R36.1, R36.2, R36.4, R39.4, R41.1, R41.2 | - |
+| T35 | Recent actions from the log | Backend | R36.5, R36.6, R37.1-R37.4, R43.4 | - |
+| T36 | The day, read through the gate and shared between pages | Backend | R36.3, R37.4, R37.5, R38.2, R38.3, R39.2, R39.3 | - |
 | T37 | Switching on, address, link, sign-in, refusing all else, limits | Backend | R39.1, R40, R43 | T34 |
-| T38 | The page with its four parts and every case of the table, on made-up data | Frontend | R36, R37, R41.3, R41.4, R42 | The user's yes to the look |
-| T39 | The page on the real gate: refreshing, lost connection, sign-in text | Frontend | R38, R40.5, R42.3 | T35, T36, T37, T38 |
+| T38 | The page in design B: the timeline, every case of the table and the tabs, on made-up data | Frontend | R36, R37, R41.3, R41.4, R42, R44.1-R44.4 | - |
+| T39 | The page on the real gate: refreshing, lost connection, sign-in text, a tab from the test block | Frontend | R38, R40.5, R42.3, R44.5, R44.6 | T35, T36, T37, T38 |
 | T40 | Attacks A39 to A47 and the permitted visit | Backend | A39-A47 | T39 |
 | T41 | Setup guide: switching on, getting a link, what the page does not protect against, U12 | Backend | U12 | T39 |
 
@@ -1262,14 +1287,14 @@ A rough cut, which the architect may split further. The user has asked for fewer
 
 **U12**, unverified until then, on the Windows computer with Inky in WSL2 and made-up events:
 
-1. Switch the page on, restart Inky, run the command and open the link in the Windows browser. The four parts show, and Today matches the calendar.
+1. Switch the page on, restart Inky, run the command and open the link in the Windows browser. The four parts show, and the day matches the calendar. The seven other tabs say "Not built yet".
 2. Open the same link in a second browser: it shows only how to get a link.
-3. Ask for an invite. The question shows on the page without a code. Answer in Telegram: it disappears, and the result appears under recent actions.
+3. Ask for an invite. The question shows on the page without a code. Load the page again: the question is in view without scrolling. Answer in Telegram: it disappears, and the result appears in the timeline.
 4. Send `stop`: within 5 seconds the page says so and the events are gone. Send `start`: they come back.
 5. End the gate: the page says that it has no connection.
 6. Enter the page's address on the phone, with the computer's own network address: nothing opens.
 
-### Proposed for `BRIEF.md` (the user decides; the file is not changed)
+### For `BRIEF.md` (approved by the user on 2026-12-28)
 
 Under "Phases", after Phase 1b:
 
@@ -1286,16 +1311,26 @@ Under "Out of scope for now", "a custom app" becomes:
 
 The table of rules needs no line: "Read my calendar: Allow" covers it.
 
-### Questions for the user (open)
+### Questions for the user
 
-- **Q17.** May this first page be built as described, with the lines above in `BRIEF.md`? **Recommended: yes.** Until then only the look is prepared.
-- **Q18.** Is it enough that the page opens only on Inky's computer for now? **Recommended: yes.** It is the safest start, and Telegram already covers the phone. It holds nothing up: the content stays the same if the phone comes later.
+- **Q17.** May this first page be built as described, with the lines above in `BRIEF.md`? **Answered on 2026-12-28: "Go ahead."**
+- **Q18.** Is it enough that the page opens only on Inky's computer for now? **Yes for this version ("Go ahead"). What comes after it is Q19.**
+- **Q19 (open).** You wrote: "We also want public visibility hosted somewhere". Which of these do you mean? It does not hold up this version. Nothing is hosted or published before your answer.
+
+| Reading | What it would show, and to whom | Risk | What it would need |
+|---|---|---|---|
+| (a) A public page about Inky | Anybody sees what Inky is and how the page looks, with made-up data marked as an example | Low. A real detail could slip in, so it is checked before each publication. It has no connection to your Inky | A place to host it, its cost, and your yes before it is published |
+| (b) Your own page, from anywhere | Only you, after signing in, see your real day, questions and actions, for example on your phone | High. Your calendar and Inky's log are then protected by a sign-in instead of by being out of reach. One mistake could show them to strangers | A change of R40.2, a plan and attacks of its own, an encrypted connection, a sign-in for each device that you can take back, and a computer that is always on |
+| (c) A public page with your real data | Anybody sees your real day and what Inky did | Very high. Strangers learn where you are, when, and with whom. What was seen cannot be taken back | A change of the project's rules. `BRIEF.md` keeps calendar data and action logs out of the public repository and asks for made-up data in examples; a public page would give out the same data |
+
+**Recommended: (a), after this version works.** It gives the visibility, suits the portfolio purpose in `BRIEF.md`, and puts nothing private at risk. (b) can follow as a step of its own if you miss the page on your phone; Telegram covers the phone until then. Not (c).
 
 ### Assumptions
 
-1. **Only on Inky's computer.** The user has not answered this. The phone would later need: an encrypted connection to the computer that is not open to the internet, a sign-in for each device that lasts and can be taken back if the phone is lost, and a computer that is awake.
+1. **Only on Inky's computer.** Approved for this version. Anything beyond it waits for Q19.
 2. A Windows browser reaches a page in WSL2 that is open only to the same computer. This is usual but has not been tried here (U12).
 3. A new link after each restart of the gate is acceptable. If it is a nuisance, a longer sign-in can follow.
 4. The page is in English, like Inky's other texts.
 5. The page asks for the user, not for the assistant. So it still reads the calendar while the assistant's tool limit is unconfirmed, like the morning summary (R34.2).
 6. `design/style.md` says that an "Ask" item has two buttons. That applies only once the page can approve. In this version it has none.
+7. The seven tabs are only text on the page. They are not the empty or "coming soon" blocks that "Later abilities" rules out.
