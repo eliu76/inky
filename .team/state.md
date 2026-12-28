@@ -62,7 +62,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T33 | todo | backend-dev | 0 | Setup guide and U11. Needs T30, T31 |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
-| Web UI | doing | pm, architect | 0 | Requirements for a first page that only shows things, and research of the two looks the user named. Then a design to look at. No product code before a yes |
+| W1 (web UI) | doing | frontend-dev, then user | 0 | First page, only to view: requirements R36 to R43 written, attacks A39 to A47. Two designs are being drawn. Then one approval by the user: design, Q17, Q18. No product code before it |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
 
@@ -316,3 +316,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: M1 is complete with fakes. Its one review covered T25 (the sending); T23, T24, T26 and T27 were read and run by the lead, as the user's lighter process allows. Known: after a "stop" during a read, the log's `stopped` line comes two minutes later; nothing is sent. Next is I2, which waits for the user's choice of version.
 - 2026-12-28: The user, to the three questions (1. the small safety check with one stricter safety test, 2. the web page, 3. which computer): "1. Ok 2. It should take inspiration from grok bot and pickle UI. But make it unique. Your suggestion seems okay 3.windows". So I2 is built in its small version, and the setup guide's WSL2 way is the user's.
 - 2026-12-28: Web page, look: `architect` takes "grok bot" as xAI's Grok Bot and "pickle UI" as the Pickle agent app ("Raise your AI", about 80% sure). Both known only from search results; no screen was seen, as x.ai and pickle.com are blocked here. Two directions of our own, A "At the rail" (recommended) and B "The watch log", are being drawn with made-up data for the user to choose from.
+- 2026-12-28: W1, a difference to settle after the drawings: R36.4 shows a question only in the gate's own words (action and start), without title or guests, so that outside text cannot mislead about an approval; the drawn designs show the whole question. The requirement holds unless the user wants otherwise.
