@@ -86,6 +86,7 @@ const why =
     }
     const [field] = issue.path;
     if (field === 'start' || field === 'end') {
+      if (!Object.hasOwn(args as object, field)) return `The ${field} is missing.`;
       return `The ${field} is not a real date and time with an offset.`;
     }
     return field === 'guests' ? 'A guest is not a valid address or name.' : INVALID;
