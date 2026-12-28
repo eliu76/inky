@@ -17,6 +17,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
 | T6 | done | backend-dev | 3 | Reviewer PASS on the fourth review. One minor finding moved to T7 |
 | T16 | done | reviewer | 1 | Personality (R13 Part A) built and simplified; lead's run: 2654 pass, 1 skipped, 29 of 29 blocked, both patches apply to a clean pinned copy. Review 1 FAIL: the guide's commit in NanoClaw stops it from starting; the rest minor; rework 1 built, lead's run: 2690 pass, 1 skipped, 29 of 29 blocked; simplified; PASS (2nd review), 2690 pass, 29 of 29 blocked. Open for the user: U9 |
+| B0 | doing | backend-dev | 0 | Golden transcript of what the gate says, offers and logs; part of T18, needed before any move |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
@@ -232,3 +233,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: T16 PASS (2nd review). NanoClaw was not run. For T18: a test that the U9 script refuses any ID but its own (now only `primary` is tried); a way back in the guide after a failed NanoClaw update; key sentences "Do not urge", "One request or yes", "Drop it" in the instructions test.
 - 2026-12-28: `pm` works on the room for later functions and its half of the improvement round (R21 on, "Later abilities"); `architect` follows when an agent is free.
 - 2026-12-28: `pm` finished "Later abilities: room for blocks" (spec: R21 to R26, attacks K1 to K8, T19 to T22, I1 to I5, Q12 to Q14); checked: only lines added. Its ID is REQ-9, as REQ-8 is taken by R1A. All of it is a proposal until the user answers. Sent to `architect` for the plan, with the question which rules can wait for the first block that needs them.
+- 2026-12-28: `architect` finished plan section 11 (blocks, speed, cleanup in 14 tasks, B0 to T22b); checked: only lines added. Waiting for the user: Q12 to Q14, path-only changes to gate tests, the three spec points of 11.2, model comparison, container 12 h, poll patch, four agents. B0 starts now: it is part of the approved T18 and touches no gate code. It does not depend on T15a, as it uses the fake chat.

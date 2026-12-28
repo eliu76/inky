@@ -644,3 +644,222 @@ There are no tests, so none passed or failed before this change. Tools seen: nod
 **Update 2026-12-27 (lead): the `simplifier` (T17, T18), asked for by the user.**
 - **T17.** Files: `.claude/agents/simplifier.md` (new, a copy of `.team/drafts/simplifier.md`), `.claude/agents/orchestrator.md` (tools line, team table, workflow: a step "Simplify" between "Check scope" and "Review"). Nothing else in `.claude/`.
 - **T18.** Goal: organized, well placed, intentional code, with less of it. First a list of what could go or move, by file, with an estimate; the lead picks the parts. Then one part at a time: `gate/gate.ts`; `gate/write.ts` with `gate/undo.ts`; `calendar/google.ts` with `chat/telegram.ts` (both have their own copy of the request code and of `hasTooManyMarks`); the file helpers in `stop.ts`, `undo.ts`, `limit.ts`, `log.ts` and `telegram.ts`; the tests and their setup. Each part: suite and `pnpm attacks` before and after, "stop" floods for parts that touch its path, then `reviewer`.
+
+## 11. Blocks, speed and cleanup (PLAN-4)
+
+2026-12-28. A proposal: nothing is built before the user's yes. Marks: **read** (source or doc), **ran**, **assumed**. After a yes it replaces the T18 part list at the end of section 6, the file layout in 3.1, and adds to section 7. Older text is left as it is.
+
+**Start state (ran, tree had another developer's edits to `telegram.ts` and its test):** `pnpm typecheck` clean; `pnpm lint` clean; `pnpm test` 35 files, 2703 passed, 1 skipped, 42 s; `pnpm attacks` 29 of 29 blocked. No test failed. No dependency is added.
+
+### 11.1 Today (read)
+
+| Calendar tie in the common part | Where |
+|---|---|
+| Imports, `Approved`, executor gets a calendar reader | `gate/gate.ts` 7-70 |
+| Calendar reasons, `subject` solo/others, reader and one-write writer by method name | `gate.ts` 174-276 |
+| Messages, descriptions, operation list | `gate.ts` 282-329 |
+| Constructor builds write executor, undo store, limit from the undo path | `gate.ts` 366-412 |
+| Dispatch by operation name, wrong calendar, `WriteContext`, guests, reads | `gate.ts` 472-688 |
+| Wrong calendar again before the send; "Check your calendar" | `gate.ts` 955-960, 1035 |
+| `Proposal` is a union of calendar actions | `gate/approvals.ts` 13-48 |
+| Question text (almost the whole file) | `gate/message.ts` 13-323 |
+| Three calendar sentences; calls `summarise`, `writeQuestion` | `gate/chat.ts` 379-388, 11-17 |
+| Calendar schemas and `whyInvalid` | `gate/requests.ts` |
+| Wholly calendar | `gate/read.ts`, `write.ts`, `undo.ts`, most of `bounds.ts`, `connect.ts` (Google) |
+
+**Already general:** `decide`, `policy`, `Approvals` class, `stop`, `limit`, `calendar-guard` (mechanism; only its name), `log` (but field `eventId`), ask/answer/stop/start/send paths in `gate.ts`, `server/`, `faults`. `GateResponse.result` is an open record. `WriteContext` (`write.ts` 48-75) and `Executor`/`Prepared` are already nearly the block interface.
+
+**Data path (read):** MCP server -> `Gate.handle` -> schema, settings, policy, stop -> `decide` -> log -> read, or write now (limit count, undo record, one write), or approval in memory -> gate chat -> `yes CODE` -> executor re-reads -> last checks -> one write. Stored: `log`, `stop`, `limit.json`, `undo.json`. None changes format.
+
+### 11.2 The block
+
+**Chosen:** blocks live under `src/gate/blocks/`, so every boundary rule for `gate/` covers them unchanged. `src/calendar/` (connection) stays where it is. **Not** `src/blocks/`: it would mean rewriting the rules of `tests/boundary.test.ts`.
+
+```
+src/gate/            gate.ts, send.ts (new: last check and send), block.ts (the type), chat, approvals,
+                     decide, policy, stop, limit, log, settings, message (shared text only), requests (parse only), connect
+src/gate/blocks/     index.ts            the one list
+src/gate/blocks/calendar/  index.ts, operations.ts, read.ts, write.ts, undo.ts, question.ts, bounds.ts
+src/calendar/        google.ts, types.ts (unchanged path)
+```
+
+```ts
+type Block<C, R, W> = Readonly<{
+  name: string;                                   // 'calendar'
+  noun: string;                                   // 'your calendar', for shared sentences
+  operations: ReadonlyMap<string, { fields: z.ZodType; description: string; explain?(args: unknown): string }>;
+  actions: readonly string[];                     // policy lines it needs; it cannot add one
+  outsideText: readonly string[];                 // fields it puts under `untrusted`
+  data: { reads: string; keeps: string; wants: readonly string[] };   // none may be blank
+  connection?: { reader(get: () => C): R; writer(take: () => C): W };  // `take` works once; the gate counts
+  open(parts: { clock: Clock; folder?: string }): {
+    run(request: { name: string; args: unknown }, ctx: BlockContext<R, W>): Promise<GateResponse>;
+    approved(a: Approved, ctx: BlockContext<R, W>): Promise<Prepared>;   // Prepared also gets check?(): GateResponse | undefined (sync)
+    question?(p: Proposal, ctx: QuestionContext): string[] | undefined; // detail lines only
+    undo?(actionId: string | undefined, ctx: BlockContext<R, W>): Promise<GateResponse>;
+    refuses?(settings: Settings): Refusal | undefined;                  // today: wrong_calendar
+  };
+}>;
+// src/gate/blocks/index.ts
+export const BLOCKS: readonly Block<any, any, any>[] = [calendar];
+// Gate takes `blocks` (default BLOCKS) and `on` (names): only connect.ts and tests set them.
+// Proposal becomes { action: string; calendarId?: string; eventId?: string } & block fields.
+```
+`BlockContext` is today's `WriteContext` without calendar words (`source`, `recorder`).
+
+| Through the block | How |
+|---|---|
+| Policy lines | Gate still calls `decide(policy, action, subject)`. `policy.yaml` and its parser do not change |
+| Question | The gate writes the heading, the code line and "This cannot be undone." (no `undo`); the block only the details. Gate enforces the length limit. Text identical for the calendar |
+| Untrusted fields | Block marks them in its results and quotes them in its lines with `shown()`; its attacks prove it |
+| Undo | `get_policy` and `undo` stay common. `undo` goes to the block that has one. Store and records stay in the calendar block. A second undoing block is refused until a shared index exists |
+| Connection | `connect.ts` stays the only maker (Google). The one-write and close logic stay common |
+| Which block answers a "yes" | The gate keeps the block name beside the approval, not inside the proposal (digest and log unchanged) |
+| Off | Operations not listed; a direct call gets `refused` / `unknown_action`, log rule `block_off` |
+| Incomplete (a part missing or blank, or a name already taken) | Same, rule `block_incomplete:<part>`; checked once at start; other blocks work. No new `Refusal` value |
+
+| Paper check | Fits | Breaks or needs |
+|---|---|---|
+| Laundry reminder | Ask with a code, store in `folder`, log, stop | Nothing starts it at a time. Needs an added `tick(ctx)` and a gate-started message through the gate chat, checking stop and policy first. Quiet hours and 5 a day (G8, G9). Spec conflict 1 |
+| Films, one source | Read operation, `allow` with subject `none`, untrusted fields, own size bounds | A new network file: new entry in `NETWORK` of the boundary test (needs written approval). Saving a taste needs its own undo (shared index). Web text needs R25.4 first |
+| Purchase | Ask every time, one write, lost reply gives `unknown_result`, total re-checked like the event fingerprint | No undo: question says so. A block flag so that `allow` in policy is read as `ask`. `GateResponse` words say "calendar"-type reasons; new reasons edit `types.ts`. `buy: refuse` changes only with written approval |
+
+So the interface needs one later addition (`tick`), a shared undo index, and new refusal words. All are additions; none is built now.
+
+**Spec points that cannot be met as written (not changed):**
+- R21.4 against R21.2/3: the log field `eventId` and the settings keys `calendar`, `guests` must stay. The check exempts `log.ts`, `settings.ts` and `connect.ts`, by name.
+- R23.1, part 2: refusing the whole calendar when `policy.yaml` lacks one line would change today's behaviour (R21.1). Read it as: the block's list of actions is missing -> block refused; a missing policy line refuses that action, as now.
+- R25.1: with no way to ask for another block's data there is no request to refuse or log (see 11.3).
+
+### 11.3 What waits
+
+| Requirement | When | Why |
+|---|---|---|
+| R21.1-R21.5 | Now | The block itself. R21.4 check: banned operation, action and field names outside `blocks/`; no block imports another |
+| R22 parts 1-6 | Now | Fields of the type; a start-up check of about 30 lines |
+| R22 parts 7-8 | Now | One test: every listed block has `fakes/<name>.ts` and attack IDs |
+| R23.1, 23.2, 23.4, 23.6 | Now | Cheap, and only stricter |
+| R23.3, 23.5 (owner switches on; off ends approvals) | With the first optional block | There is nothing to switch. The list and the `on` names are fixed at start now |
+| R24.1-R24.6 | Now, as tests with the test block | Stop, approvals, limit and log are already shared; almost no new code. R24.5: a block has no network import (read: boundary test `NETWORK`) |
+| R25.1 | Now, by shape only | A block gets only its own connection and folder |
+| R25.2-R25.4 | With the first block that reads another's data or web text | The gate only sees one MCP connection as a "conversation" (`server/mcp.ts` 231), not what the assistant remembers. Guessing now gives code that no real flow proves |
+
+**The guard that keeps this from loosening:** a test fails when `BLOCKS` holds more than `calendar`. It is removed only together with R25.2-R25.4 (or a written reason they do not apply) and the owner's switch. K7 and the pair half of K2 wait with them.
+
+### 11.4 Speed
+
+Nothing here was timed in a running system. NanoClaw lines read at the pinned commit.
+
+| Where the seconds go | Source | Could save | How | Risk | Fakes show it |
+|---|---|---|---|---|---|
+| Model: each step thinks, then writes | 2 steps (question, free time, solo change, invite), 3 (move) | Largest part; maybe 1-4 s a step (assumed) | Setting: model, effort | Weaker judgment; rerun U2, U9 | No |
+| Cold container after 30 min idle | `reconcile-session.ts` 64-77, `config.ts` 117 | 5-12 s on that message (NanoClaw's own comment) | Setting `NANOCLAW_ABSOLUTE_CEILING_MS` (up to 24 h) | Memory held; a hung one is also killed later | No |
+| Wait to pick up the message | `poll-loop.ts` 40-41: 1 s idle, 0.5 s busy | about 0.35 s | Patch (constants) | CPU, database reads | No |
+| Wait to send the answer | `delivery.ts` 44: 1 s | about 0.4 s | Patch (constant) | Same | No |
+| Tool list and instructions | 8 schemas 2,015 characters, instructions 4,321 (ran); preset prompt not measured | Small; cached 5 min | None | Preset removal changes behaviour | No |
+| Gate: checks, disk syncs | `gate.ts`, `log.ts`, `undo.ts` | Under 0.5 s (assumed; R26.1 proves it) | None | None | Yes |
+| Google: a new connection for every request | `google.ts` `agent: false`; token cached; 1-3 requests a change | 0.1-0.3 s a request (assumed) | Keep-alive for reads only; writes stay as they are | A stale socket; "sent or not" must stay exact | Partly |
+| Typing sign | NanoClaw `modules/typing` sends it at once, every 4 s | Already there (read; Telegram not run) | None | | No |
+
+**Model, effort, fast mode** (all docs read 2026-12-28):
+- NanoClaw sets them per assistant: `ncl groups config update --model --effort --speed` (read: `resources/groups.ts`).
+- Pinned Claude Code 2.1.352: unset model most likely means Opus 5.5; 2.1.354 moves defaults to 5.6 ([model config](https://code.claude.com/docs/en/model-config)). Which the user's account gets: not confirmed.
+- Try `claude-sonnet-5-5` with effort `medium`, then `low`. Its default is `high` on the API, so set it. "For chat and other latency-sensitive work, start with medium or low" ([effort](https://platform.claude.com/docs/en/build-with-claude/effort)). `claude-sonnet-5-6` is newer than the pinned program: effect there not confirmed. Haiku 5.5 is fastest, but at `low` may skip a check.
+- Fast mode: **not recommended.** It speeds output only, not the first word, costs extra ($8/$40 per million tokens on Opus 5.5), and Sonnet has none ([fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode)). Short answers gain little. Not confirmed headless in NanoClaw.
+
+**Best three, benefit for effort:** (1) model and effort: several seconds, settings only; (2) warm container, 12 h: 5-12 s on the first message after a pause, one setting; (3) both poll waits to 0.25 s: about 0.75 s a message, up to 1.5 s, two-constant patch and a new checksum.
+
+**R26 targets:** stop rows: the gate side is already tested; realistic. "Sign in 3 s": realistic (typing sign). "After yes, 4 s": realistic, no model in the path. 8 s question and 10 s change: plausible on Sonnet, doubtful on the default, unmeasured. Move needs 3 model steps: watch it in U8. R26.3 is met today (move 2, invite 1). R26.1, 26.2 provable with fakes.
+
+### 11.5 Cleanup (T18 merged; every file is rearranged once)
+
+| Step | Removes | Lines (estimate) |
+|---|---|---|
+| B1 move | Nothing; `git mv` and import paths | 0 |
+| B2 type and split | Calendar words from `gate.ts` (1,088 -> about 600 + `send.ts` 250), `message.ts` split | src +150 |
+| B3 block insides | Repeated two-day margin, `LAST_MS`, sort by start; long parts of `write.ts`, `undo.ts` split | -40 |
+| C1 polling | Simpler loop (halve on a stuck offset; remember how many fitted), one state object, too-big method, `#confirm`/`#known` joined, slow-trim guard if proven idle | -60 to -100 |
+| C3 Google and marks | One pure `src/marks.ts`; `nextTurn` uses `ownTurn` | -30 |
+| C4 files | One `src/files.ts` for open, temp, rename, folder sync (stop, limit, undo, telegram) | -60 |
+| C5 small | `STOP_EDGES` once, user lookup to `settings.ts` and its stale comment, home lock to own file, `TOO_LONG`, export `atTime` | -30 |
+| C2 tests | Shared gate and MCP set-up (4 files), doubled attack cases, A25 split, telegram and boundary repeats | tests -200 to -300 |
+| C6 gaps and guide | `staysDead`, chat scan, undo-file and byte-count gaps, `messages_missed` x3, U9 ID, key sentences, order test, slow 5 s test; setup.md: agent group, way back after update | +80 |
+
+**Left out on purpose:** sharing the request code of `google.ts` and `telegram.ts`. A shared sender is a third network file, which loosens `tests/boundary.test.ts` for about 40 lines.
+
+**Total (estimate):** `src/` about -100 after T18, +250 to +350 from T19-T20; tests -200 to -300 from cleanup, +700 for the new rules and speed.
+
+### 11.6 Tasks
+
+All backend. Each: `pnpm typecheck && pnpm lint && pnpm test && pnpm attacks`; plus the flood tests for anything on the stop path.
+
+| ID | Task and files | Own tests | After |
+|---|---|---|---|
+| B0 | Golden transcript of operation list, questions, log entries (time and IDs masked): new `tests/transcript.test.ts` | itself | T15a done |
+| B1 | Move calendar files into `gate/blocks/calendar/`; import paths; `COMPUTED` keys | all | B0 |
+| B2 | `block.ts`, list, `send.ts`, question frame; `gate.ts`, `approvals`, `chat`, `message`, `requests`; `EventView` and `Untrusted` leave `src/types.ts` for the block | gate, chat, message, boundary | B1 |
+| B3 | Tidy `blocks/calendar/` insides | write, read, undo | B2 |
+| C1 | `chat/telegram.ts`, its test | telegram | T15a |
+| C2 | Test set-up and repeats | those files | B2 |
+| C3 | `google.ts`, `marks.ts` (one import line in `telegram.ts`) | google, telegram | C1 |
+| C4 | `files.ts`; stop, limit, undo, log, telegram | stop, limit, undo, log | B3, C1 |
+| C5 | `main.ts`, `settings.ts`, `chat.ts`, `message.ts`, `time.ts` | main, chat, message | C4 (telegram), T20 |
+| C6 | `docs/setup.md`, instruction, u9, nanoclaw tests | those | any |
+| T20 | Block checks, on names, `tests/blocks/testblock.ts`, `fakes/` rule, K1, K3 | new `blocks.test.ts` | B2 |
+| T21 | R24, K4-K6, K8, the one-block guard | new tests | T20 |
+| T22a | `tests/speed.test.ts` (R26.1-26.3) | itself | B1 |
+| T22b | U8 steps, model and container settings, poll patch: `nanoclaw/patches`, `docs/setup.md` | nanoclaw-files | C6 |
+
+| Round | Two at a time | Four at a time |
+|---|---|---|
+| 1 | B0, C6 | B0, C6, C1 |
+| 2 | B1, C1 | B1, C3, T22b |
+| 3 | B2, C3 | B2, T22a |
+| 4 | B3, T22b | B3, T20, C2 |
+| 5 | C4, T20 | C4, T21 |
+| 6 | C5, C2 | C5 |
+| 7 | T21, T22a | - |
+
+14 tasks; two at a time 7 rounds, four 6. More agents gain little: `gate.ts` is one chain (B0-B1-B2).
+
+**How a reviewer checks a move quickly**
+1. Before and after: `pnpm vitest run --reporter=json`, compare the sorted pairs of full test name and status (`vitest list` gave 1,178 lines for 2,704 tests, so do not use it).
+2. `git diff -M -U0 -- tests | grep '^[-+]' | grep -Ev '^[-+](import|} from)'` should show path strings only, and no `expect` line.
+3. `tests/transcript.test.ts` passes with its recorded file untouched.
+4. `pnpm attacks`: same 29 IDs blocked.
+
+### 11.7 Improvements
+
+| Technical (at most three) | Why | Size |
+|---|---|---|
+| The golden transcript stays for good | Holds R21.2 against every later block | Small (B0) |
+| `scripts/timing.ts`: seconds between messages from the times already in the action log | Real U8 numbers for the gate part; log unchanged | Small |
+| Keep-alive for Google reads, token renewed before expiry | 0.1-0.6 s a change (assumed) | Small; after U8 shows it matters |
+
+| Idea | Effort | Risk and note | Where |
+|---|---|---|---|
+| I2 warn on a lost tool limit | Medium | Gate checks the patched file's checksum in the NanoClaw folder and refuses if wrong. Proves the file, not the running program. Stricter only | First, after T20 |
+| I1 one start command | Medium | Depends on how NanoClaw runs on the user's computer (assumed unknown) | After I2 |
+| I3 setup check | Medium | Must never print a value | With I1 |
+| I4 report an approved action | Small | The gate's notices (`#keepNotice`) reach the assistant only at its next gate call, not at every message; say so | After B2 |
+| I5 "Say undo" | Small | Instructions only; U9 again | With the next instruction change |
+
+### 11.8 Risks and decisions
+
+| Risk | Handling |
+|---|---|
+| A move changes behaviour unseen | B0 first; moves and changes in separate commits |
+| `send.ts` split puts an `await` between the last check and the send | Move `#run`/`#policyNow`/`#send` whole; T8b and stop tests; reviewer reads it |
+| The interface is shaped by one example | Three paper checks; expect one change with the second block |
+| Faster model follows instructions worse | It counts only if U2 and U9 pass (R26.9) |
+| `telegram.ts` is being changed now | C1, C3, C4 start after it is committed |
+
+| Decision for the user | Recommendation |
+|---|---|
+| Build the block room now (Q12), with R23.3, R23.5, R25.2-R25.4 waiting for the block that needs them | Yes |
+| Let gate tests change where they find files (paths only, no expectation) | Yes; this is your written approval under the project rules |
+| Accept the three spec points in 11.2 | Yes |
+| Model: compare Sonnet 5.5 at medium and low with today's default in U9 | Yes; no fast mode |
+| Keep the assistant's container up 12 h | Yes |
+| Patch NanoClaw's two waits to 0.25 s | Yes, after the first timing |
+| Run four agents instead of two | Optional; saves one round |
