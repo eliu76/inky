@@ -1156,7 +1156,7 @@ Spec note (not changed): R33.1 "at least every 60 seconds" and R32.3's repeat me
 
 ### 13.10 Decided: the small version (files only)
 
-The user approved it on 2026-12-28, with the stricter expectation in `tests/access.test.ts`. This overrides 13.3 to 13.9 where they differ. Everything marked **[D]** is out: no Docker, no container or image rule, no change to `tests/boundary.test.ts`, no T28b, no A38, A39 (their numbers stay unused only if `pm` says so; the count of attacks is 38).
+The user approved it on 2026-12-28, with the stricter expectation in `tests/access.test.ts`. This overrides 13.3 to 13.9 where they differ. Everything marked **[D]** is out: no Docker, no container or image rule, no change to `tests/boundary.test.ts`, no T28b, no A38, A39 (the old A40 is now A38, in `tests/attacks/a36-a38.test.ts`; the count of attacks is 38).
 
 - `Lost`: `code_no_limit`. `Unknown`: `not_confirmed`, `record_damaged`, `code_changed`, `code_unreadable`, `timed_out`. No other reason.
 - `fingerprint(folder): Promise<{ code: string; hasLimit: boolean } | undefined>`. No times.
@@ -1165,3 +1165,4 @@ The user approved it on 2026-12-28, with the stricter expectation in `tests/acce
 - `pnpm run confirm -- FOLDER`, by default `~/nanoclaw`. It needs no running assistant. It shows the folder, asks for a typed `yes` from `/dev/tty`, looks again, and records only if nothing changed and the limit is in it.
 - The guide must say what is not noticed: an assistant that still runs older code, a second agent group with other settings, a changed image. So restart the assistant after a repair, and before confirming.
 - Tasks: T28a, then T29 and T31, then T30 and T32, then T33. One review, over the gate part (T29, T30, T31).
+- The words of the messages and the all-clear are those of the spec (R34, R35.1), which was cut after 13.3 to 13.8 were written.
