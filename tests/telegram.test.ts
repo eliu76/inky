@@ -623,8 +623,13 @@ describe('hostile replies', () => {
     });
     const chat = adapter();
     // As the gate trims a text.
-    const edges = /^[\s\p{P}\p{S}\uFE0F]+|[\s\p{P}\p{S}\uFE0F]+$/gu;
-    chat.onMessage(async (message) => void message.text.replace(edges, ''));
+    const edge = /[\s\p{P}\p{S}\uFE0F]/u;
+    const inside = (one: string) => !edge.test(one);
+    chat.onMessage(async (message) => {
+      const characters = [...message.text];
+      const from = characters.findIndex(inside);
+      if (from >= 0) characters.slice(from, characters.findLastIndex(inside) + 1).join('');
+    });
     await until(() => expect(polls().length).toBeGreaterThanOrEqual(2));
     expect(worst!()).toBeLessThan(100);
   });
