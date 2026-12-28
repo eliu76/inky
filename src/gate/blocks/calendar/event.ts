@@ -59,12 +59,16 @@ export function instant(time: EventTime | undefined, timeZone: string): number |
 export const isAllDay = (event: CalEvent) =>
   event.start?.dateTime === undefined && event.start?.date !== undefined;
 
-/** Free events, cancelled ones and declined invitations do not block; all else does (R7.5). */
-export function isBusy(event: CalEvent): boolean {
+/** An invitation the user declined. */
+export function isDeclined(event: CalEvent): boolean {
   // Listed twice and not declined each time counts as not declined.
   const mine = event.attendees?.filter((guest) => guest.self === true) ?? [];
-  const declined = mine.length > 0 && mine.every((guest) => guest.responseStatus === 'declined');
-  return event.status !== 'cancelled' && event.transparency !== 'transparent' && !declined;
+  return mine.length > 0 && mine.every((guest) => guest.responseStatus === 'declined');
+}
+
+/** Free events, cancelled ones and declined invitations do not block; all else does (R7.5). */
+export function isBusy(event: CalEvent): boolean {
+  return event.status !== 'cancelled' && event.transparency !== 'transparent' && !isDeclined(event);
 }
 
 /** Only the user's own event with nobody else in it. Anything missing means with others. */
