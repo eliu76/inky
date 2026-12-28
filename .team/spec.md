@@ -854,7 +854,7 @@ All are backend. The architect may split them further.
 
 ## Morning summary (step 9)
 
-**Status: the user asked for it on 2026-12-28: "Build the morning summary next." The new policy line (Q15) still needs the user's written yes.** Task ID: M1. This is the summary half of R14, made exact. R14.1 to R14.5 and G8 to G10 apply and are not repeated. "Decision" marks a choice made here by `pm`, which the user can change.
+**Status: the user asked for it on 2026-12-28: "Build the morning summary next." The user approved the policy line (Q15) and the lines for `BRIEF.md` (Q16) in writing on 2026-12-28.** Task ID: M1. This is the summary half of R14, made exact. R14.1 to R14.5 and G8 to G10 apply and are not repeated. "Decision" marks a choice made here by `pm`, which the user can change.
 
 ### Goal
 

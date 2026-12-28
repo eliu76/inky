@@ -47,7 +47,12 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | FINAL | done | reviewer | 0 | Full pass over the branch in two halves (tasks/final.md), 139 criteria: 120 PASS, 0 FAIL, 14 only provable with real accounts (U2, U8, U9), 5 later as agreed. A (R1 to R6, R21 to R26) and B (R7 to R13) both PASS |
 | F1 | done | lead | 0 | Time zone the same on both sides (guide and instructions), README, no "Overlaps: none" for `undo_create`. Checked against the source of NanoClaw and applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | F2 | done | lead | 0 | Outdated comments and unused imports. Applied: 2830 pass, 1 skipped, 29 of 29 blocked |
-| M1 | blocked | user | 0 | Morning summary: requirements R27 to R31 and plan section 12 are written. Waits for the one approval, with Q15 (policy line) and Q16 (`BRIEF.md`) |
+| M1 | doing | lead | 0 | Morning summary: requirements R27 to R31, plan section 12, approved by the user with the policy line (Q15) and the lines for `BRIEF.md` (Q16) |
+| T23 | doing | backend-dev | 0 | Summary time in the settings; `BRIEF.md` (tasks/t23.md) |
+| T24 | doing | backend-dev | 0 | Text of the summary and reading of the day (tasks/t24.md) |
+| T25 | todo | backend-dev | 0 | Policy line, daily time, sending once, "stop", log, window. Needs T23, T24. Gate core and sending: one review |
+| T26 | todo | backend-dev | 0 | Attacks A30 to A35 and the permitted day. Needs T25 |
+| T27 | todo | backend-dev | 0 | Setup guide and U10. Needs T25 |
 | I2 | doing | architect | 0 | Inky warns and does not act when the assistant's tool limit is lost. Approved by the user. Requirements R32 to R35, A36 to A40, T28 to T33 in the spec; plan running; built after M1 |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
@@ -296,3 +301,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: Plan 12 read by the lead. Settled from the evidence, without a change of what the user was shown: the used dates are a short list, not one date (12.9, 2); after a failed read and then a failed send there is no third try (12.9, 3); the window names the time through an error of its own (12.9, 1).
 - 2026-12-28: To do with the next change of tests/telegram.test.ts: the row "a hundred long texts" trims in its own handler with the old slow pattern, not as the gate does now. It passes, but could fail on a busy computer.
 - 2026-12-28: To show the user with the plan for I2: "cannot tell" refuses too, there is no off switch, and after the update nothing is taken from the assistant until step 8 and one confirm command are done.
+- 2026-12-28: The user, to both questions of the approval for M1 (the plan with the policy line `send_summary: allow   # the morning summary, only to the user's own gate chat`, and the lines for `BRIEF.md`): "Also yes to both quesitons".
