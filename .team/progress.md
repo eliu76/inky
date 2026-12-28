@@ -41,3 +41,14 @@ This asks for room, not yet for any of these features. Next, as soon as a review
 1. `pm` sorts the ideas: what each needs, its risks, what it shares with others, and where it fits in the approved order of later steps.
 2. `architect` plans how the calendar becomes the first block and what a new block has to bring (operations, policy lines, words of its question, undo or "cannot be undone", fake, attacks). Seen by the lead: the calendar's actions are named in 8 files of `src/gate/`, so there is no such place today.
 3. The user approves the plan. It would then be done with the cleanup (T18), without changing what Inky does.
+
+## Speed (the user's wish, 2026-12-28)
+
+In the user's words: "run things in parallel if you can. this needs to be a high speed effort. inky itself also needs to be quick and responsive."
+
+**The work:** both agent places stay filled. `pm` and `architect` run side by side, and cleanup parts without a file in common too. Going above two at once needs the user's yes, as the team's rules (`.claude/agents/orchestrator.md`) say two.
+
+**Inky:** read in the source by the lead, nothing measured in a running NanoClaw:
+- NanoClaw looks for a new message every 1 s (0.5 s while working) and for an answer to send every 1 s (`poll-loop.ts`, `delivery.ts`), so up to about 2 s of waiting per message.
+- Its settings for the model, effort and fast mode are per assistant. The model's thinking time is expected to be the largest part; only U8 can show it.
+- For `architect`: a target in seconds for each kind of request, where the time goes, what is safe to shorten (the two waits, one operation instead of several, model settings, a container that stays warm), and how the user measures it in U8. No safety check is dropped for speed.
