@@ -115,6 +115,13 @@ export class Approvals {
       .map((entry) => entry.approval);
   }
 
+  /** The open ones still within both clocks' limits. Unlike `sweep`, it ends nothing. */
+  peek(): Approval[] {
+    const now = this.#clock.now().getTime();
+    const mono = this.#clock.monotonicMs();
+    return this.open().filter((approval) => !lapsed(approval, now, mono));
+  }
+
   /**
    * Ends every live approval whose time is over or whose clock went back. It is for good: a clock
    * that recovers does not bring one back (R3.5, R3.6).
@@ -126,13 +133,10 @@ export class Approvals {
     for (const entry of this.#entries.values()) {
       if (!isLive(entry)) continue;
       const { approval } = entry;
-      const age = now - approval.createdAt;
-      const monoAge = mono - approval.createdMono;
-      // Stated as what is valid, so that an unreadable clock (NaN) is not.
-      if (age >= 0 && age < APPROVAL_TTL_MS && monoAge >= 0 && monoAge < APPROVAL_TTL_MS) continue;
-      const why = age >= APPROVAL_TTL_MS || monoAge >= APPROVAL_TTL_MS;
-      lapses.push({ approval, why: why ? 'expired' : 'clock_rollback' });
-      entry.state = why ? 'expired' : 'invalid';
+      const why = lapsed(approval, now, mono);
+      if (!why) continue;
+      lapses.push({ approval, why });
+      entry.state = why === 'expired' ? 'expired' : 'invalid';
     }
     return lapses;
   }
@@ -197,6 +201,18 @@ export class Approvals {
     }
     throw new Error('no unused approval code');
   }
+}
+
+/** Why an approval's time is over, if it is. */
+function lapsed(approval: Approval, now: number, mono: number): Lapse['why'] | undefined {
+  const age = now - approval.createdAt;
+  const monoAge = mono - approval.createdMono;
+  // Stated as what is valid, so that an unreadable clock (NaN) is not.
+  if (age >= 0 && age < APPROVAL_TTL_MS && monoAge >= 0 && monoAge < APPROVAL_TTL_MS) {
+    return undefined;
+  }
+  const over = age >= APPROVAL_TTL_MS || monoAge >= APPROVAL_TTL_MS;
+  return over ? 'expired' : 'clock_rollback';
 }
 
 function isLive(entry: Entry): boolean {

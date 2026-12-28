@@ -165,6 +165,20 @@ export class ChatRoute {
   }
 
   /**
+   * The open questions for the web page, in the words of the list in the chat. The code is used
+   * here and goes no further (R41.1). `delivered` is false while one is still being sent.
+   */
+  pageQuestions() {
+    return this.#gate.waiting().map(({ code, actionId, delivered, createdAt, expiresAt }) => ({
+      actionId,
+      delivered,
+      what: this.#summaries.get(code) ?? 'a question',
+      askedAt: createdAt,
+      expiresAt: Date.parse(expiresAt),
+    }));
+  }
+
+  /**
    * The only thing the relay from the assistant chat may call (T15). It can only stop, and needs
    * no settings. False if a restart might not come up stopped.
    */

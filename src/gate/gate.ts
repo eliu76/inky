@@ -5,9 +5,18 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Look } from '../tool-limit/types.ts';
+import { localDate } from '../time.ts';
 import type { Clock, GateApi, GateResponse, OperationDef, Refusal, Subject } from '../types.ts';
+import type { DayEvent, View } from '../web/types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
-import type { Answer, BlockContext, OperationSpec, Opened, Source } from './block.ts';
+import {
+  NotRead,
+  type Answer,
+  type BlockContext,
+  type OperationSpec,
+  type Opened,
+  type Source,
+} from './block.ts';
 import {
   BLOCKS,
   type AnyBlock,
@@ -21,6 +30,7 @@ import { ChangeLimit, countPathBeside, type Limited } from './limit.ts';
 import { entryAbout, type ActionLog, type LogEntry } from './log.ts';
 import { MAX_MESSAGE_LENGTH, type Context, type Words } from './message.ts';
 import { openBlocks } from './open-blocks.ts';
+import type { LogWords } from './page-log.ts';
 import { loadPolicy, type Policy } from './policy.ts';
 import { operationsOf, parseRequest, whyInvalid, type Operations } from './requests.ts';
 import { runApproved, sendNow, STOPPED_UNSENT, unknownResult, type Sending } from './send.ts';
@@ -146,6 +156,17 @@ export type DirectWrite = {
   tellsUnknown?: boolean;
 };
 
+/** The day as it was read for the web page. */
+export type DayRead = Readonly<{
+  date: string;
+  timeZone: string;
+  readAt: number;
+  events: DayEvent[];
+  more: number;
+  /** False for good once a "stop" has arrived since the read began. */
+  live(): boolean;
+}>;
+
 /** What a block without a connection of its own gets for a reader or a writer. */
 const NONE = undefined as never;
 
@@ -231,8 +252,8 @@ export class Gate implements GateApi {
   #limit?: ChangeLimit;
   /** By action: why a question was asked about a change the policy allows. In memory, too. */
   #limited = new Map<string, Limited>();
-  /** The requests of the assistant that are not yet answered. */
-  #handling = new Set<Promise<GateResponse>>();
+  /** The requests of the assistant and the reads for the web page that are not yet done. */
+  #handling = new Set<Promise<unknown>>();
 
   constructor(parts: {
     clock: Clock;
@@ -391,7 +412,7 @@ export class Gate implements GateApi {
     this.#connection?.close?.();
   }
 
-  /** Resolves when every request of the assistant has been answered, and so logged. */
+  /** Resolves when every request and read for the page has been answered, and so logged. */
   async idle(): Promise<void> {
     while (this.#handling.size > 0) await Promise.all(this.#handling);
   }
@@ -412,6 +433,129 @@ export class Gate implements GateApi {
     } finally {
       this.#handling.delete(answering);
     }
+  }
+
+  /**
+   * Why the web page is not to read or show today's events just now, if so. `rule` is what the log
+   * says of a read refused for it; "stop" needs no entry.
+   */
+  #today() {
+    const block = this.#blocks.find((one) => one.page?.today);
+    const today = block?.page?.today;
+    const no = (say: string, rule?: string) => ({
+      ok: false as const,
+      action: today?.reads,
+      say,
+      rule,
+    });
+    const unconnected = 'No calendar is connected.';
+    if (this.stopped) return no('Inky is stopped, so your calendar is not read.');
+    if (!block || !today || !this.#config) return no(unconnected);
+    const policy = loadPolicy(this.#config.policyPath);
+    if (!policy.ok) {
+      const say = 'The policy file is missing or invalid, so your calendar is not read.';
+      return no(say, `policy_invalid:${policy.reason}`);
+    }
+    const loaded = loadSettings(this.#config.settingsPath);
+    if (!loaded.ok) {
+      const say = 'The settings file is missing or invalid, so your calendar is not read.';
+      return no(say, `settings_invalid:${loaded.reason}`);
+    }
+    const { settings } = loaded;
+    const decision = decide(policy.policy, today.reads, 'none');
+    if (decision.verdict !== 'allow') {
+      return no('The policy does not allow reading your calendar.', decision.rule);
+    }
+    const unfit = block.refuses?.(this.#connectedTo(), settings);
+    if (unfit) return no(unfit.message, unfit.reason);
+    const none = settings.calendar.provider === 'none';
+    if (none || block !== this.#owner || !this.#connection) return no(unconnected, 'not_connected');
+    return { ok: true as const, today, timeZone: settings.timezone };
+  }
+
+  dayRefused(): string | undefined {
+    const found = this.#today();
+    return found.ok ? undefined : found.say;
+  }
+
+  /**
+   * Today's events for the web page: decided, logged and ended by "stop" as any other read
+   * (R39.3). Nothing if they were not all read. It never rejects.
+   */
+  async readDay(): Promise<DayRead | undefined> {
+    const reading = this.#readDay().catch(() => undefined);
+    this.#handling.add(reading);
+    try {
+      return await reading;
+    } finally {
+      this.#handling.delete(reading);
+    }
+  }
+
+  async #readDay(): Promise<DayRead | undefined> {
+    const found = this.#today();
+    const actionId = randomUUID();
+    if (!found.ok) {
+      const { action, rule } = found;
+      if (action && rule) {
+        this.#tryWrite({ action, actionId, decision: 'refuse', rule: `page:${rule}` });
+      }
+      return undefined;
+    }
+    const { today, timeZone } = found;
+    const entry = { action: today.reads, actionId };
+    if (!this.#tryWrite({ ...entry, decision: 'allow', rule: 'page' })) return undefined;
+    const operation = this.#guard.operation();
+    const result = (rule: 'ok' | 'failed', reason: string) =>
+      this.#tryWrite({ ...entry, decision: 'result', rule, result: reason });
+    try {
+      const date = localDate(this.#clock.now(), timeZone);
+      const listed = await today.list(this.#source(operation)!, { date, timeZone });
+      operation.assertLive();
+      result('ok', 'ok');
+      const readAt = this.#clock.now().getTime();
+      return { ...listed, date, timeZone, readAt, live: () => operation.live };
+    } catch (error) {
+      const why = error instanceof NotRead ? error.reason : 'internal_error';
+      result('failed', operation.live ? why : 'stopped');
+      return undefined;
+    }
+  }
+
+  /** What the blocks that are on say of their log entries. One that fails says nothing. */
+  pageWords(): LogWords {
+    const parts = this.#blocks.flatMap((block) => {
+      try {
+        const { names, reasons } = block.page!;
+        return [{ names: [...names], reasons: [...reasons] }];
+      } catch {
+        return [];
+      }
+    });
+    return {
+      names: new Map(parts.flatMap(({ names }) => names)),
+      reasons: new Map(parts.flatMap(({ reasons }) => reasons)),
+      noun: this.noun,
+      daily: this.#blocks.find((block) => block.daily)?.daily?.action,
+    };
+  }
+
+  /** The tabs of the blocks that are on. One that fails takes nothing from the others. */
+  tabs(): View['tabs'] {
+    return this.#blocks.flatMap((block): View['tabs'] => {
+      try {
+        const tab = block.page?.tab;
+        if (!tab) return [];
+        const { title } = tab;
+        try {
+          return [{ title, lines: [...tab.lines()] }];
+        } catch {
+          return [{ title, lines: null }];
+        }
+      } catch {
+        return [];
+      }
+    });
   }
 
   /** `handle`, with what was noted for the conversation added to the response. */
@@ -905,6 +1049,14 @@ export class Gate implements GateApi {
   /** The open questions that reached the user. */
   openQuestions(): Approval[] {
     return this.openApprovals().filter(({ code }) => !this.#delivering.has(code));
+  }
+
+  /** The open questions, looked at without ending or logging any. None while stopped. */
+  waiting(): (Approval & { delivered: boolean })[] {
+    if (this.stopped) return [];
+    return this.#approvals
+      .peek()
+      .map((approval) => ({ ...approval, delivered: !this.#delivering.has(approval.code) }));
   }
 
   #end(reason: string, actionId?: string): Approval[] {
