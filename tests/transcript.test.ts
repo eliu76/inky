@@ -1,7 +1,6 @@
 // The golden transcript (R13.7, R21.2): what the gate offers, answers, asks, says, sends to the
 // calendar and logs, over the common paths, compared with transcript.golden.txt. After a change
-// of behaviour that is meant, record it again and read the difference:
-//   INKY_RECORD_TRANSCRIPT=1 pnpm vitest run tests/transcript.test.ts
+// of behaviour that is meant, record it again (see HOW) and read the difference.
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -42,8 +41,8 @@ const slot = (day: string, from: string, to: string) => ({
   end: at(day, to),
 });
 
-/** Everything that came out, with what differs by chance still in it. */
-async function run(): Promise<{ raw: string; folder: string }> {
+/** Everything that came out, with the random IDs and codes still in it. */
+async function run(): Promise<string> {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-tr-')));
   const home = join(folder, 'home');
   const paths = layout(home);
@@ -281,14 +280,14 @@ async function run(): Promise<{ raw: string; folder: string }> {
     await gate.close();
     rmSync(folder, { recursive: true, force: true });
   }
-  return { raw: `${out.join('\n')}\n`, folder };
+  return `${out.join('\n')}\n`.replaceAll(folder, 'FOLDER');
 }
 
 /**
  * Replaces only what differs by chance. Each different value gets its own number, in the order of
  * first appearance, so which is which stays.
  */
-function mask(raw: string, folder: string): string {
+function mask(raw: string): string {
   const numbered = (text: string, name: string, pattern: RegExp) => {
     const found = new Map<string, string>();
     return text.replace(pattern, (value) => {
@@ -296,7 +295,7 @@ function mask(raw: string, folder: string): string {
       return found.get(value)!;
     });
   };
-  let text = raw.replaceAll(folder, 'FOLDER');
+  let text = raw;
   text = numbered(text, 'id', /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g);
   text = numbered(text, 'digest', /\b[0-9a-f]{64}\b/g);
   text = numbered(text, 'event', /\b[0-9a-v]{26}\b/g);
@@ -309,8 +308,7 @@ function mask(raw: string, folder: string): string {
 const recording = run();
 
 test('the gate offers, answers, asks, says and logs what is on record', async () => {
-  const { raw, folder } = await recording;
-  const transcript = mask(raw, folder);
+  const transcript = mask(await recording);
   if (process.env['INKY_RECORD_TRANSCRIPT'] === '1') writeFileSync(GOLDEN, transcript);
   // Never written otherwise, so a missing file fails too.
   const recorded = existsSync(GOLDEN) ? readFileSync(GOLDEN, 'utf8') : '';
@@ -318,7 +316,7 @@ test('the gate offers, answers, asks, says and logs what is on record', async ()
 });
 
 test('the masks hide no changed word, field, reason, order or reference', async () => {
-  const { raw, folder } = await recording;
+  const raw = await recording;
   const lines = raw.split('\n');
   const first = lines.findIndex((line) => line.startsWith('log: '));
   const swapped = lines.with(first, lines[first + 1]!).with(first + 1, lines[first]!);
@@ -332,6 +330,6 @@ test('the masks hide no changed word, field, reason, order or reference', async 
   };
   for (const [what, changed] of Object.entries(changes)) {
     expect(changed, what).not.toBe(raw);
-    expect(mask(changed, folder), what).not.toBe(mask(raw, folder));
+    expect(mask(changed), what).not.toBe(mask(raw));
   }
 });
