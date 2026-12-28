@@ -476,10 +476,11 @@ export class Gate implements GateApi {
         // Begun before the first `await`, so that any later "stop" ends it (R5.4).
         const operation = this.#guard.operation();
         // What one send without a code needs of this request (R24.1). Each is good for one send.
-        let place: (Place & { ok: true }) | undefined;
+        type Taken = { within(limit: number): boolean; free(): void; back(): void };
+        let place: Taken | undefined;
         const allowed = new Set<string>();
         /** The places of the sends that may have changed something. */
-        const used = new Set<Place>();
+        const used = new Set<Taken>();
         const context: BlockContext<Reader, Writer> = {
           clock: this.#clock,
           policy: policy.policy,
@@ -505,6 +506,12 @@ export class Gate implements GateApi {
             const { within } = mine;
             const { conversation } = entry;
             const before = this.#guard.requests;
+            // From here on the gate settles the place. What the block gives back is only noted, and
+            // only from the block with the connection, before any request went out (R24.1).
+            let unchanged = false;
+            mine.back = () => {
+              unchanged ||= block === this.#owner && this.#guard.requests === before;
+            };
             const response = await this.sendDirect(
               operation,
               { ...write, ruled: { ...ruled, action, within, conversation } },
@@ -515,9 +522,8 @@ export class Gate implements GateApi {
             );
             // Once sent, the place counts, unless it is certain that nothing was changed (R24.1).
             const unknown = response.status === 'failed' && response.reason === 'unknown_result';
-            const none = response.status !== 'ok' && !unknown && this.#guard.requests === before;
-            if (none) used.delete(mine);
-            if (!used.has(mine)) mine.giveBack();
+            if (unchanged && response.status !== 'ok' && !unknown) used.delete(mine);
+            if (!used.has(mine)) mine.free();
             return response;
           },
           stopped: () => this.stopped,
@@ -528,14 +534,14 @@ export class Gate implements GateApi {
             if (!this.#limit) return { ok: false, limited: { why: 'count_unknown', limit } };
             const taken = this.#limit.take(limit);
             if (!taken.ok) return taken;
-            place = taken;
-            // From the send on, the gate alone settles it.
-            const giveBack = () => {
-              if (place !== taken) return;
+            const back = () => {
+              if (place !== own) return;
               place = undefined;
               taken.giveBack();
             };
-            return Object.freeze({ ok: true, within: taken.within, giveBack });
+            const own: Taken = { within: taken.within, free: taken.giveBack, back };
+            place = own;
+            return Object.freeze({ ok: true, within: taken.within, giveBack: () => own.back() });
           },
           limited: this.#limited,
         };

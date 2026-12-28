@@ -10,9 +10,10 @@ import { ATTACK_IDS } from '../../scripts/attacks.ts';
 import { FakeCalendar } from '../../fakes/calendar.ts';
 import { FakeChat } from '../../fakes/chat.ts';
 import { FakeClock } from '../../fakes/clock.ts';
+import { CalendarError } from '../../src/calendar/types.ts';
 import type { BlockContext, OpenParts } from '../../src/gate/block.ts';
 import { BLOCKS, type AnyBlock } from '../../src/gate/blocks/index.ts';
-import { CalendarGuard } from '../../src/gate/calendar-guard.ts';
+import { CalendarGuard, StoppedError } from '../../src/gate/calendar-guard.ts';
 import { ChatRoute } from '../../src/gate/chat.ts';
 import { Gate } from '../../src/gate/gate.ts';
 import { createCount, type Place } from '../../src/gate/limit.ts';
@@ -252,6 +253,20 @@ test.each<[string, string, number, (steps: Steps) => unknown]>([
     },
   ],
   [
+    'gave an older place back, sends once and',
+    'no_place',
+    1,
+    async (s) => {
+      const older = s.take();
+      s.take();
+      if (older.ok) older.giveBack();
+      s.log();
+      await s.send();
+      s.log();
+      return s.send();
+    },
+  ],
+  [
     'sends twice',
     'no_place',
     1,
@@ -310,31 +325,64 @@ const done = answered({ status: 'ok', result: {} });
 const broken = async () => Promise.reject(new Error('broken'));
 const unreached = answered({ status: 'failed', reason: 'not_connected', message: 'no' });
 
-// R24.1: with a limit of 1, the next change is asked about exactly if the first still counts.
-test.each<[string, string, () => Promise<GateResponse>, 'before' | 'after']>([
-  ['counts after "ok"', 'pending_approval', done, 'after'],
-  ['counts if given back during a send that then answers "ok"', 'pending_approval', done, 'before'],
-  ['counts if the result is unknown', 'pending_approval', broken, 'after'],
-  ['is free if the answer says nothing changed', 'ok', unreached, 'after'],
-])('a place given back %s', async (_, next, send, when) => {
+const stopped = async () => Promise.reject(new StoppedError());
+/** A request of other work, which the guard counts. */
+const reads = async () => {
+  await calendar.listEvents({ timeMin: EVENT.start, timeMax: EVENT.end });
+  return unreached();
+};
+const counted = () => JSON.parse(readFileSync(join(folder, 'limit.json'), 'utf8')).changes.length;
+
+// R24.1: only the block with the connection can say that a send changed nothing, and only before any
+// request went out. "has" boots the lamps with the connection, in place of the calendar.
+test.each<[string, number, 'has' | 'lacks', () => Promise<GateResponse>, 'during' | 'after']>([
+  ['is free if given back before a failed answer', 0, 'has', unreached, 'during'],
+  ['counts after "ok"', 1, 'has', done, 'during'],
+  ['counts if the result is unknown', 1, 'has', broken, 'during'],
+  ['counts if a request went out before it was given back', 1, 'has', reads, 'during'],
+  ['counts if given back only after the answer', 1, 'has', unreached, 'after'],
+  ['counts after a failed answer of a block without it', 1, 'lacks', unreached, 'during'],
+  ['counts after a StoppedError of a block without it', 1, 'lacks', stopped, 'during'],
+])('a sent place %s', async (_, count, has, send, when) => {
   let giveBack = () => {};
   const sent = async () => {
-    if (when === 'before') giveBack();
-    return send();
+    if (when === 'after') return send();
+    try {
+      return await send();
+    } finally {
+      giveBack();
+    }
   };
-  boot(
-    taking(sent, async (place, go) => {
-      giveBack = place.giveBack;
-      try {
-        return await go();
-      } finally {
-        if (when === 'after') giveBack();
-      }
-    }),
-  );
-  limitTo(1);
+  const made = taking(sent, async (place, go) => {
+    giveBack = place.giveBack;
+    try {
+      return await go();
+    } finally {
+      giveBack();
+    }
+  });
+  if (has === 'has') boot({ ...made, connection }, ['lamps']);
+  else boot(made);
   await lamp();
-  expect(await create()).toMatchObject({ status: next });
+  expect(counted()).toBe(count);
+});
+
+test('a create that was not sent does not count, though another read went out since', async () => {
+  boot();
+  let other: unknown;
+  calendar.insertEvent = async () => {
+    // Goes out after the calendar gave the place back, and before the gate has the answer.
+    let turn = Promise.resolve();
+    for (let i = 0; i < 3; i++) turn = turn.then(() => {});
+    void turn.then(() => {
+      const day = { from: EVENT.start, to: EVENT.end };
+      other = gate.handle('list_events', day, ctx);
+    });
+    throw new CalendarError('auth_expired');
+  };
+  expect(await create()).toMatchObject({ reason: 'auth_expired' });
+  expect(await other).toMatchObject({ status: 'ok' });
+  expect(counted()).toBe(0);
 });
 
 test('a block that throws after its send went out is answered "unknown", and logged', async () => {
@@ -434,12 +482,25 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
     },
   );
 
-  test.each<[string, Partial<AnyBlock>, string[] | undefined]>([
-    ['off', {}, ['calendar']],
-    ['incomplete', { actions: [] }, undefined],
-  ])('a block that is %s and listed first takes nothing away', async (_, change, on) => {
+  test.each<[string, Partial<AnyBlock>, string[]]>([
+    ['off', {}, []],
+    ['incomplete', { actions: [] }, ['actions']],
+    [
+      'incomplete, as it cannot say what its connection goes to,',
+      {
+        connection: {
+          ...connection,
+          id: () => {
+            throw new Error('broken');
+          },
+        },
+      },
+      ['connection'],
+    ],
+  ])('a block that is %s and listed first takes nothing away', async (state, change, parts) => {
     const first = { ...block(), ...operations('create_event'), connection, ...change };
-    boot(block(), on, first);
+    boot(block(), state === 'off' ? ['calendar'] : undefined, first);
+    expect(said).toEqual(parts.map((part) => expect.stringContaining(`(${part})`)));
     expect(await create()).toMatchObject({ status: 'ok' });
     expect(calendar.requests).not.toEqual([]);
   });
