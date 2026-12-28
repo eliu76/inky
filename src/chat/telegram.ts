@@ -98,7 +98,7 @@ export type TelegramOptions = {
   chatId: () => string | undefined;
   /** Where the offset is kept. Its folder must exist. */
   offsetPath: string;
-  /** Told once of each fault until a poll succeeds again, and of each further loss passed over. */
+  /** Told once of each fault until a poll succeeds again, and of each further loss, or possible one. */
   onFault?: (fault: TelegramFault) => void;
   /** For tests: a fake server on this computer. A port is all that can be chosen, never a host. */
   testPort?: number;
@@ -116,8 +116,11 @@ export class TelegramSendError extends Error {
   }
 }
 
-/** What could still be told of a reply too big to be read: of its first update, and how many fit. */
-type TooBig = { first?: number; sender?: string; fit: number };
+/**
+ * What could still be told of a reply too big to be read: of its first update, how many fit, and how
+ * it starts.
+ */
+type TooBig = { first?: number; sender?: string; fit: number; head: string };
 
 type Outcome =
   | { ok: true; result: unknown; reply: string }
@@ -357,7 +360,7 @@ export class TelegramChat implements ChatPort {
   /** Asked with when no number to go on from is known: all but that many newest are dropped. */
   #newest?: number;
   #told = new Set<TelegramFault>();
-  /** The last reply, if none of its updates had a number. */
+  /** The last reply if none of its updates had a number, or the start of one too big to read. */
   #stuck?: string;
 
   constructor(options: TelegramOptions) {
@@ -445,7 +448,8 @@ export class TelegramChat implements ChatPort {
    * - Too big even alone: go on after its number.
    * - No number, too big or not: ask for all, to find the number of a later one. If there is none,
    *   step past as many as are in the way, counted from the last known number. With no number known,
-   *   ask for ever fewer of the newest.
+   *   ask for ever fewer of the newest. Each such request may drop earlier ones, so a loss is told
+   *   after it, unless fewer came than asked for or the reply is the very same as the last.
    * - A failed request: the same again after a growing pause.
    */
   async #poll(): Promise<void> {
@@ -478,7 +482,13 @@ export class TelegramChat implements ChatPort {
       // Asked once more, on a new connection, which cannot fail in this way.
       if (!outcome.ok && outcome.again) continue;
       if (!outcome.ok && outcome.tooBig) {
-        const { first, sender, fit } = outcome.tooBig;
+        const { first, sender, fit, head } = outcome.tooBig;
+        // Too big to count. A message's number is near its start, so another reply starts otherwise.
+        if ((offset ?? 0) < 0 && head !== this.#stuck) {
+          this.#told.delete('messages_missed');
+          this.#fault('messages_missed');
+        }
+        this.#stuck = head;
         if (last === 'unnumbered') {
           // Asked for many: a number found now is of one after it. With a number to go on from,
           // what is passed over was not passed over before, so it is told again.
@@ -530,10 +540,13 @@ export class TelegramChat implements ChatPort {
       const stuckReply = stuck ? outcome.reply : undefined;
       if (stuckReply === undefined || stuckReply !== this.#stuck) this.#told.clear();
       this.#stuck = stuckReply;
+      // Fewer than asked for are all there were: none was dropped.
+      if ((offset ?? 0) < 0 && updates.length >= Math.min(limit, -offset!)) {
+        this.#fault('messages_missed');
+      }
       if (stuck) {
         // Without a number none is handled: this only tells of each, before it is passed over.
         await this.#deliver(updates);
-        if (this.#closed) return;
         last = 'read';
         const known = fresh(this.#known);
         // With no number known, and fewer than asked for, nothing is behind them: they stay.
@@ -800,20 +813,25 @@ export class TelegramChat implements ChatPort {
           if (status !== 200) return failed;
           const part = Buffer.concat(chunks);
           const seen = part.toString('latin1');
-          tooBig ??= { sender: senderIn(seen.slice(0, 300)), fit: fitting(seen, limit) };
+          const head = seen.slice(0, 300);
+          tooBig ??= { sender: senderIn(head), fit: fitting(seen, limit), head };
           tooBig.first = numberIn(seen);
           chunks = [part.subarray(-64)];
         }
         if (length > MAX_SEARCH_BYTES) break;
       }
       if (tooBig) return { ...failed, tooBig };
-      text = Buffer.concat(chunks).toString('utf8');
+      const body = Buffer.concat(chunks);
+      text = body.toString('utf8');
       await new Promise<void>((resolve) => setImmediate(resolve));
       const excess = tooManyMarksAt(text);
       if (excess >= 0) {
         if (status !== 200) return failed;
         const fit = fitting(text, excess);
-        return { ...failed, tooBig: { first: numberIn(text), sender: senderIn(text), fit } };
+        // Read as above, so that one reply starts the same however it was too big.
+        const head = body.toString('latin1', 0, 300);
+        const found = { first: numberIn(text), sender: senderIn(text), fit, head };
+        return { ...failed, tooBig: found };
       }
       reply = JSON.parse(text);
     } catch {

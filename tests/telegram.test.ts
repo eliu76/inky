@@ -812,7 +812,8 @@ describe('messages too big to read', () => {
     listening();
     await until(() => expect(texts()).toEqual(['stop']));
     expect(offsets().slice(0, 6)).toEqual([undefined, undefined, undefined, -100, -100, -50]);
-    expect(faults).toEqual(['bad_reply', 'messages_missed']);
+    // Told again: with one asked for of the newest 50, others may have been dropped.
+    expect(faults).toEqual(['bad_reply', 'messages_missed', 'messages_missed']);
     // Once something was read, its number is asked with again.
     await until(() => expect(polls().at(-1)!.body.offset).toBe(501));
   });
@@ -1157,8 +1158,11 @@ describe('what may have been the "stop" of the user', () => {
  * returns. `at` is the number an update goes by, also if it does not show one.
  */
 type Queued = { at: number; json: string };
-function serve(): (queue: Queued[]) => void {
+function serve(
+  answered: (body: Record<string, unknown>, add: (...more: Queued[]) => void) => void = () => {},
+): (queue: Queued[]) => void {
   let held: Queued[] = [];
+  const add = (...more: Queued[]) => void (held = [...held, ...more]);
   const answer: Answer = (response, { body }) => {
     api.next('getUpdates', answer);
     const offset = (body.offset as number | undefined) ?? 0;
@@ -1169,6 +1173,7 @@ function serve(): (queue: Queued[]) => void {
     const part = held.slice(0, body.limit as number);
     part.forEach((one, i) => response.write(i === 0 ? one.json : `,${one.json}`));
     response.end(']}');
+    answered(body, add);
   };
   api.next('getUpdates', answer);
   return (queue) => (held = queue);
@@ -1409,6 +1414,177 @@ describe('every reply moves the polling forward', () => {
     listening({ timing: { ...TIMING, firstPauseMs: 0, maxPauseMs: 0 } });
     await until(() => expect(polls().length).toBeGreaterThanOrEqual(3));
     expect(offsets()[2]).toBe(200);
+  });
+});
+
+describe('with no number known, a loss is told', () => {
+  const missed = () => faults.filter((fault) => fault === 'messages_missed').length;
+  const quick = { ...TIMING, firstPauseMs: 0, maxPauseMs: 0 };
+
+  /** Lets many polls go by: what stays the same is not told of again. */
+  async function settled() {
+    const now = polls().length;
+    await until(() => expect(polls().length).toBeGreaterThan(now + 10));
+  }
+
+  test.each([
+    [
+      '150 without a number, then "stop" and 60 more',
+      150,
+      {},
+      60,
+      (body: Record<string, unknown>) => body.offset === -100,
+    ],
+    [
+      'one of 17 MB without a number, then "stop" and another',
+      1,
+      { caption: 'a'.repeat(17 * MAX_REPLY_BYTES) },
+      1,
+      (body: Record<string, unknown>) => body.offset === -1 && body.limit === 100,
+    ],
+  ])('%s', async (_, before, fields, after, when) => {
+    const many = (from: number, count: number) =>
+      Array.from({ length: count }, (__, i) => queued(from + i, fields, 'none'));
+    let added = false;
+    let toldBefore: number | undefined;
+    // They arrive in the pause after a reply, and the next request drops the "stop". What was told
+    // before it is counted when that request is answered.
+    serve((body, add) => {
+      if (added) toldBefore ??= missed();
+      else if (when(body)) {
+        added = true;
+        add(userStop(2000), ...many(2001, after));
+      }
+    })(many(1000, before));
+    listening({ timing: { ...quick, firstPauseMs: 200, maxPauseMs: 200 } });
+    await until(() => expect(missed()).toBeGreaterThan(toldBefore!));
+    // Also with nothing new since.
+    await settled();
+    expect(missed()).toBe(toldBefore! + 1);
+    expect(texts()).toEqual([]);
+  });
+
+  test('with fewer than were asked for, none was dropped, so nothing is told', async () => {
+    const one = () => ({ message: api.message({ from: stranger, chat: undefined }) });
+    answerWith({ ok: true, result: Array.from({ length: 100 }, one) });
+    answerWith({ ok: true, result: [one()] });
+    listening({ timing: quick });
+    await until(() => expect(polls().length).toBeGreaterThanOrEqual(3));
+    expect(offsets()[1]).toBe(-100);
+    expect(faults).toEqual(['bad_update', 'messages_missed', 'bad_update']);
+  });
+
+  test('one too big by its length or by its parts is known for the same', async () => {
+    // Two are too long for one reply, and one alone has too many parts.
+    const from = { id: 5, first_name: '\u00e9' };
+    const fields = { from, rich_message: huge(), caption: 'a'.repeat((MAX_REPLY_BYTES * 3) / 5) };
+    serve()([queued(100, fields, 'none'), queued(101, fields, 'none')]);
+    listening({ timing: quick });
+    await until(() => expect(offsets()).toContain(-25));
+    expect(missed()).toBe(1);
+  });
+
+  test('the newest one is asked for at the least, never all from the start', async () => {
+    answerWith(crowded(''), 30);
+    api.say('stop');
+    listening({ timing: quick });
+    await until(() => expect(texts()).toEqual(['stop']));
+    expect(offsets()).toContain(-1);
+    expect(offsets()).not.toContain(0);
+  });
+});
+
+describe('what one reply leaves behind for the next', () => {
+  const stuck = () => ({ ok: true, result: [{ message: api.message({ chat: undefined }) }] });
+  const numbered = crowded('"update_id":500,');
+
+  test('after a stuck reply, one too big is cut again, not passed over', async () => {
+    answerWith(crowded(''), 2);
+    answerWith(stuck());
+    answerWith(numbered);
+    listening();
+    await until(() => expect(polls().length).toBeGreaterThanOrEqual(5));
+    expect(offsets()[4]).toBeUndefined();
+  });
+
+  test('a number found behind, after a loss that was told, is told again', async () => {
+    answerWith(stuck());
+    answerWith(crowded(''), 2);
+    answerWith(numbered);
+    api.nextId = 501;
+    listening();
+    await marker();
+    expect(faults).toEqual(['messages_missed', 'bad_reply', 'messages_missed']);
+  });
+
+  test('one passed over by count, after a loss that was told, is told again', async () => {
+    const load = serve();
+    const lost = queued(100, { ...fromUser, rich_message: huge() });
+    load([queued(99, {}), lost, queued(101, { ...fromUser, rich_message: huge() }, 'none')]);
+    listening({ timing: { ...TIMING, firstPauseMs: 0, maxPauseMs: 0 } });
+    await until(() =>
+      expect(faults.filter((fault) => fault === 'messages_missed')).toHaveLength(2),
+    );
+  });
+
+  test('an old one too big that comes again is told once', async () => {
+    answerWith(numbered, 5);
+    api.nextId = 501;
+    listening();
+    await marker();
+    expect(faults).toEqual(['bad_reply', 'messages_missed']);
+  });
+
+  test('with a number known, stuck replies are each followed by the same short pause', async () => {
+    answerWith({ ok: true, result: [{ update_id: 99 }] });
+    for (let i = 0; i < 3; i++) answerWith(stuck());
+    api.nextId = 200;
+    const slept = timers(20, 40, 80);
+    listening();
+    await marker();
+    expect(slept()).toEqual([20, 20, 20]);
+  });
+
+  test.each([
+    ['one that was read', () => [{ ok: true, result: [{ update_id: 10 }] }]],
+    ['one too big, passed over by its number', () => [numbered, numbered]],
+    ['a number found behind', () => [crowded(''), crowded(''), numbered]],
+  ])('after %s, the next pause is the first again', async (_, replies) => {
+    const failure = () => api.next('getUpdates', (r) => refuse(r, 500, 'x'));
+    failure();
+    for (const body of replies()) answerWith(body);
+    failure();
+    api.nextId = 501;
+    const slept = timers(20, 40, 80);
+    listening();
+    await marker();
+    expect(slept()).toEqual([20, 20]);
+  });
+
+  /** A number that is known, and then more than a day gone by. */
+  function staleNumber() {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    answerWith({ ok: true, result: [{ update_id: 900 }] });
+    api.next('getUpdates', (r) => {
+      now.mockReturnValue(1_000_000 + 25 * 3_600_000);
+      reply(r, 200, { ok: true, result: [] });
+    });
+  }
+
+  test('by a number too old, a stuck reply is not passed over', async () => {
+    staleNumber();
+    answerWith(stuck(), 2);
+    listening();
+    await until(() => expect(polls().length).toBeGreaterThanOrEqual(5));
+    expect(offsets().slice(2, 5)).toEqual([undefined, undefined, undefined]);
+  });
+
+  test('with a number too old, the same one too big is told once', async () => {
+    staleNumber();
+    answerWith(crowded(''), 8);
+    listening();
+    await until(() => expect(polls().length).toBeGreaterThanOrEqual(11));
+    expect(faults).toEqual(['bad_reply', 'messages_missed']);
   });
 });
 
