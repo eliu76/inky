@@ -55,11 +55,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T27 | done | lead | 0 | Setup guide and U10. Read and applied by the lead; docs only |
 | I2 | doing | lead | 0 | Safety check for the tool limit, small version (plan 13.10), approved by the user with the stricter expectation in tests/access.test.ts |
 | T28a | done | lead | 0 | The check itself, not wired (`src/tool-limit/`, 157 lines). Read and applied by the lead: 2883 pass, 1 skipped, 35 of 35 blocked. One gap goes into T31: "lost" must win when the folder cannot be read in full |
-| T29 | review | lead | 0 | The gate refuses unless the limit is confirmed (`tool-limit/watch.ts`). Read and applied by the lead: 2899 pass, 1 skipped, 35 of 35 blocked. Waits for the one review with T30, T31 |
-| T31 | review | lead | 0 | `pnpm run confirm`, and "lost" wins over "cannot read". Read and applied by the lead: 2889 pass, 1 skipped, 35 of 35 blocked. Waits for the one review with T29, T30 |
-| T30 | rework | backend-dev | 1 | Warnings in the chat and the window, and all of T28a, T29, T31. Review at 77bce87: FAIL on one point of R34.1: a refusal carried waiting notices with calendar information. Being corrected (tasks/t30b.md); the rest PASS |
+| T29 | done | lead | 0 | The gate refuses unless the limit is confirmed (`tool-limit/watch.ts`). Reviewed with T30 |
+| T31 | done | lead | 0 | `pnpm run confirm`, and "lost" wins over "cannot read". Reviewed with T30 |
+| T30 | done | lead | 1 | Warnings in the chat and the window. The review's finding is corrected (T30b: notices wait until a request has passed its look), read by the lead, with a test of the same steps: 2974 pass, 1 skipped, 35 of 35 blocked. The full pass at the end looks at it again |
 | T32 | doing | backend-dev | 0 | Attacks A36 to A38 (tasks/t32.md) |
-| T33 | todo | backend-dev | 0 | Setup guide and U11. Needs T30, T31 |
+| T33 | doing | backend-dev | 0 | Setup guide for the safety check and U11 (tasks/t33.md) |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | W1 (web UI) | doing | lead | 0 | First page, only to view: design B with tabs, requirements R36 to R44, plan section 14, the exception in tests/boundary.test.ts approved |
@@ -336,3 +336,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: For T34, from T35: `waiting` must also hold questions that are still being delivered, or their rows say "no longer open". `recentActions(path)(words, now, timeZone, waiting)` is the call. `approved` in `Outcome` is never produced: remove it with the last clean-up if still so.
 - 2026-12-28: Review of I2 at 77bce87. On the list, not fixed, as none happens in normal use or the spec allows it: (3) after any earlier warning, a brief "cannot tell" that nobody was told of still sends an all-clear; (4) lost, in place, lost during one slow send gives one warning; (5) if `~/nanoclaw` is a link that is later pointed elsewhere, the old target stays watched: the guide (T33) says to confirm again after moving NanoClaw; (6) limit lines inside a comment count, and two odd file names can hide a change: accident, not attacker. Not checked: the real NanoClaw (U11), real Telegram, a disk that hangs in the kernel.
 - 2026-12-28: T37: the approved R40.1 asks for a line in the window also when the page is off. It changes one line of the transcript, so T39 adds both; accepted by the lead as with the summary's line.
+- 2026-12-28: T30b: a request that was not valid no longer carries waiting notices either; they come with the next one that passed its look. Stricter, no rule or expectation changed.
