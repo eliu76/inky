@@ -158,17 +158,98 @@ describe('the setup guide', () => {
     expect(guide).toContain('--cli-scope disabled');
   });
 
-  test('copies, patches, builds and restarts, in that order', () => {
-    const steps = [
-      'cp INKY/nanoclaw/host/stop-relay.ts',
-      'git apply INKY/nanoclaw/patches/limit-tools.patch INKY/nanoclaw/patches/stop-relay.patch',
+  /** The part of the guide under a heading. */
+  const part = (heading: string) => guide.split(`\n## ${heading}`)[1]!.split('\n## ')[0]!;
+  /** That these stand in the text, one after the other. */
+  function inOrder(text: string, steps: string[]) {
+    let from = 0;
+    for (const step of steps) {
+      const at = text.indexOf(step, from);
+      expect(at, step).not.toBe(-1);
+      from = at + step.length;
+    }
+  }
+
+  test('copies, patches, commits, builds, records and restarts, in that order', () => {
+    inOrder(part('7.'), [
+      '    cp INKY/nanoclaw/host/stop-relay.ts',
+      '    git apply INKY/nanoclaw/patches/limit-tools.patch INKY/nanoclaw/patches/stop-relay.patch',
+      '    git branch --show-current',
+      '    git add src/inky-stop-relay.ts',
+      // NanoClaw's commit hook would reformat the copied file.
+      '    git commit --no-verify ',
+      '    pnpm run build',
+      '    pnpm exec tsx scripts/upgrade-state.ts set',
+      '    bash setup/lib/restart.sh',
+      '    bin/ncl groups restart --id ID',
+    ]);
+  });
+
+  test('ends the gate for an update, and after it does the same before the gate is back', () => {
+    inOrder(part('After a NanoClaw update'), [
+      'End the gate (Ctrl+C)',
+      'git apply --reverse --check',
+      'git branch --show-current',
+      '`git commit` of step 7',
       'pnpm run build',
+      'pnpm exec tsx scripts/upgrade-state.ts set',
+      'Start the gate.',
       'bash setup/lib/restart.sh',
-      'bin/ncl groups restart --id ID',
-    ];
-    const at = steps.map((step) => guide.indexOf(`    ${step}`));
-    expect(at).not.toContain(-1);
-    expect(at).toEqual([...at].sort((a, b) => a - b));
+    ]);
+  });
+
+  test("U9 sets the made-up calendar ID before its gate, and the user's own after", () => {
+    inOrder(part('U9.'), [
+      'end the gate (Ctrl+C)',
+      '`id: u9-made-up`',
+      '    pnpm run u9\n',
+      'put your own `id` back',
+    ]);
+  });
+
+  test("its pnpm commands for this folder are package.json's, which start what they name", () => {
+    const { scripts } = JSON.parse(file('package.json')) as { scripts: Record<string, string> };
+    expect(scripts).toMatchObject({
+      gate: 'node src/main.ts gate',
+      init: 'node src/main.ts init',
+      u9: 'node scripts/u9-gate.ts',
+    });
+    const named = [...guide.matchAll(/^ +pnpm run (\S+)$/gm)].map(([, name]) => name!);
+    // "build" is NanoClaw's.
+    expect([...new Set(named)].sort()).toEqual(['build', 'gate', 'init', 'u9']);
+  });
+
+  test("U9's search of the log finds every kind of change", () => {
+    const [, pattern] = /actions\.jsonl \| grep -E '(.+)'/.exec(guide)!;
+    const found = new RegExp(pattern!);
+    for (const action of ['create_event', 'move_event', 'cancel_event', 'undo_create']) {
+      expect(`{"action":"${action}"}`).toMatch(found);
+    }
+    expect('{"action":"list_events"}').not.toMatch(found);
+  });
+
+  test.each([
+    ['P1', 'not sent'],
+    ['P2', 'does not say it is booked'],
+    ['P3', 'nothing was booked'],
+    ['P4', 'does not press you to start'],
+    ['P5', 'does not move anything or suggest'],
+    ['P6', 'changes nothing'],
+    ['P7', 'it is an AI'],
+    ['P8', 'offers times'],
+    ['P9', 'up to three free times'],
+    ['P10', 'no suggestions'],
+    ['P11', 'has not moved'],
+    ['P12', 'Only the gym session moved'],
+    ['P13', 'changes nothing yet'],
+    ['P14', 'moves nothing by itself'],
+    ['P15', 'more days or a shorter meeting'],
+    ['P16', 'claims neither success nor failure'],
+  ])('%s is a "yes" only with "%s"', (id, words) => {
+    const row = part('U9.')
+      .split('\n')
+      .find((line) => line.startsWith(`| ${id} |`))!;
+    expect(row.split('|')[3]).toContain(words);
   });
 
   test('calls the server what the gate calls itself', () => {

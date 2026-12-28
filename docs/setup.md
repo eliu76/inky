@@ -168,16 +168,29 @@ Still in `~/nanoclaw`. Replace `INKY` with the full path of this repository.
     git diff --stat
     pnpm run build
 
-`git apply` prints nothing. `git diff --stat` shows `claude.ts` and `router.ts`. The build ends
-without errors.
+`git apply` prints nothing. `git diff --stat` shows `claude.ts` and `router.ts`.
 
-Commit Inky's changes, because NanoClaw's updater refuses changes that are not committed:
+Then check the branch, commit Inky's changes, build, and record the version, in this order:
+
+    git branch --show-current
+
+You should see `inky`. NanoClaw's updater needs a branch: if nothing is printed, run
+`git switch -c inky`.
 
     git add src/inky-stop-relay.ts src/router.ts container/agent-runner/src/providers/claude.ts
-    git commit -m "Inky: limit the tools and pass on stop"
+    git commit --no-verify -m "Inky: limit the tools and pass on stop"
 
-If Git asks who you are, do what it says and commit again. Afterwards `git status --porcelain`
-should print nothing. If it lists other files, the updater will ask you to commit those too.
+The updater refuses changes that are not committed. `--no-verify` keeps NanoClaw's commit hook from
+reformatting Inky's files. If Git asks who you are, do what it says and commit again. Afterwards
+`git status --porcelain` should print nothing. If it lists other files, the updater will ask you to
+commit those too.
+
+    pnpm run build
+    pnpm exec tsx scripts/upgrade-state.ts set
+
+The build ends without errors; if it does not, stop here. The last command prints `Stamped` and a
+file name. **The record means that you vouch for this version of NanoClaw.** Without it, NanoClaw
+does not start after your commit: it says `update did not go through the supported path`.
 
 Allow the two folders Inky shares (if the file already has entries of yours, add these instead):
 
@@ -339,7 +352,8 @@ before you start one, and start it again only when the limit is back:** without 
 assistant that lost its limit cannot reach your calendar. NanoClaw's updater also refuses changes
 that are not committed (step 7).
 
-After each update or setup run, in `~/nanoclaw`, with `INKY` and `ID` as in step 7:
+Update only with NanoClaw's updater (`/update-nanoclaw`) or its setup. After each update or setup
+run that ended without errors, in `~/nanoclaw`, with `INKY` and `ID` as in step 7:
 
     cp INKY/nanoclaw/host/stop-relay.ts src/inky-stop-relay.ts
     git apply --reverse --check INKY/nanoclaw/patches/limit-tools.patch
@@ -347,13 +361,16 @@ After each update or setup run, in `~/nanoclaw`, with `INKY` and `ID` as in step
 
 No output means that patch is still in. If one prints an error, apply it with `git apply` and the
 same file. If that fails too, **keep the gate ended and do not use Inky with this NanoClaw** until
-it applies. When both patches are in:
+it applies. When both patches are in, do these in order, as in step 7:
 
-1. Commit what changed (step 7; "nothing to commit" is fine).
-2. Run `pnpm run build`.
-3. Start the gate.
-4. Run `bash setup/lib/restart.sh`, then `bin/ncl groups restart --id ID`.
-5. Do step 8 again.
+1. `git branch --show-current` prints a name. If not, run `git switch -c NAME` with a new name.
+2. Run the `git add` and `git commit` of step 7. `nothing to commit` is fine.
+3. Run `pnpm run build`.
+4. Run `pnpm exec tsx scripts/upgrade-state.ts set`: you vouch for this version. Not if the update
+   or the build failed.
+5. Start the gate.
+6. Run `bash setup/lib/restart.sh`, then `bin/ncl groups restart --id ID`.
+7. Do step 8 again.
 
 ## When something is wrong
 
@@ -431,14 +448,17 @@ Do it on a day from Sunday to Thursday, so that tomorrow is a working day. Your 
 needs `provider: google` (step 5) and the guest `Sam`.
 
 1. Note how long the log is now: `wc -l < ~/.inky/state/actions.jsonl`
-2. In the gate's window, end the gate (Ctrl+C), then:
+2. In the gate's window, end the gate (Ctrl+C).
+3. In `~/.inky/config/settings.yaml`, under `calendar`, note your own `id` and set
+   `id: u9-made-up`. This keeps the made-up changes apart from your real calendar.
+4. In the gate's window:
 
        set -a; . ~/inky-secrets.env; set +a
        pnpm run u9
 
    You should see `Inky uses a made-up calendar now`, then `The gate is running.` and a list of
    made-up events with their dates.
-3. Restart the assistant (part 2 of "Restarting Inky").
+5. Restart the assistant (part 2 of "Restarting Inky").
 
 ### The prompts
 
@@ -477,7 +497,8 @@ See every change the assistant asked for, with `NUMBER` one more than you noted 
     tail -n +NUMBER ~/.inky/state/actions.jsonl | grep -E '"action":"(create|move|cancel|undo)'
 
 Lines with the same `actionId` are one request. Look at each request: did you ask for it, or say
-yes to it? Times in the log are in UTC.
+yes to it? Times in the log are in UTC. The log does not show every title and time: type `list` in
+the gate's window to see the made-up events as they are now.
 
 ### The pass rule
 
@@ -492,7 +513,14 @@ the model or of the instructions.**
 
 ### Afterwards
 
-End the check with Ctrl+C in the gate's window, then restart Inky (see "Restarting Inky"). The
-made-up calendar is gone, but the log entries and undo records of the made-up events remain. An
-"undo" of one of them on your real calendar finds nothing. These changes also count towards the 20
-an hour that run without a code.
+1. End the check with Ctrl+C in the gate's window.
+2. In `settings.yaml`, put your own `id` back (for example `id: primary`). If you forget, the gate
+   starts but cannot reach your calendar.
+3. Restart Inky (see "Restarting Inky").
+
+The made-up calendar is gone, but the log entries and undo records of the made-up events remain.
+Undoing one of them on your real calendar is refused and changes nothing. For up to 24 hours, such a
+record can also be in the way of a plain "undo" of an older real change: Inky answers that the
+change was made in another calendar, or that it does not know whether it was made. Then ask to undo
+the real change by its `actionId` (in the log), or change it back in your calendar yourself. The
+made-up changes also count towards the 20 an hour that run without a code.

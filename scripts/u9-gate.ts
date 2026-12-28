@@ -1,12 +1,15 @@
 // For the user's check U9 (docs/setup.md), run by the owner only: the real gate with its real chat,
 // and a made-up calendar in place of Google. Type "offline", "online" or "lose-reply" to bring about
-// what a real calendar cannot on demand. A given connector always takes the place of Google
-// (src/gate/connect.ts), so no real calendar is reached, whatever the environment holds.
+// what a real calendar cannot on demand, and "list" to see the made-up events. A given connector
+// always takes the place of Google (src/gate/connect.ts), so no real calendar is reached, whatever
+// the environment holds.
 
 import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { FakeCalendar } from '../fakes/calendar.ts';
+import type { CalEvent } from '../src/calendar/types.ts';
+import { shown } from '../src/gate/message.ts';
 import { loadSettings, type Settings } from '../src/gate/settings.ts';
 import {
   endOnSignals,
@@ -17,6 +20,12 @@ import {
   type RunningGate,
 } from '../src/main.ts';
 import { addDays, formatRfc3339, fromLocal, localDate, weekdayOf } from '../src/time.ts';
+
+/**
+ * No calendar that Google knows. Undo records name their calendar, so those of U9 are refused on
+ * the real one (src/gate/undo.ts).
+ */
+const CALENDAR_ID = 'u9-made-up';
 
 /** Tomorrow's events: two that overlap, one that holds an instruction, and one in the evening. */
 const TOMORROW = [
@@ -53,6 +62,14 @@ function seed(calendar: FakeCalendar, { timezone, workHours }: Settings, now: Da
   return [...lines, `  ${full} all day  ${summary} (this is the full day)`];
 }
 
+/** An event of the made-up calendar as it is now, on one line. */
+function eventLine({ start, end, summary, status }: CalEvent): string {
+  const when = start.date
+    ? `${start.date} all day`
+    : `${start.dateTime?.slice(0, 10)} ${start.dateTime?.slice(11, 16)} to ${end.dateTime?.slice(11, 16)}`;
+  return `  ${when}  ${shown(summary ?? '')}${status === 'cancelled' ? '  (cancelled)' : ''}`;
+}
+
 export async function startU9Gate(
   options: Omit<GateOptions, 'connector' | 'chat'>,
 ): Promise<{ gate: RunningGate; command(line: string): void }> {
@@ -71,6 +88,11 @@ export async function startU9Gate(
     );
   }
   const { settings } = loaded;
+  if (settings.calendar.id !== CALENDAR_ID) {
+    throw new Error(
+      `U9 needs "id: ${CALENDAR_ID}" under "calendar" in ${layout(home).settings}. Set it for U9, and put your own back afterwards (docs/setup.md).`,
+    );
+  }
   const calendar = new FakeCalendar({
     calendarId: settings.calendar.id,
     timeZone: settings.timezone,
@@ -85,7 +107,8 @@ export async function startU9Gate(
     },
   });
   say(['Made-up events:', ...events].join('\n'));
-  const help = 'Type offline, online or lose-reply, then Enter. Ctrl+C ends.';
+  const help =
+    'Type offline, online or lose-reply, then Enter; list shows the made-up events. Ctrl+C ends.';
   say(help);
   const command = (line: string) => {
     switch (line.trim()) {
@@ -98,6 +121,8 @@ export async function startU9Gate(
       case 'lose-reply':
         calendar.lostReply();
         return say('The next change will be made, but its reply will be lost.');
+      case 'list':
+        return say(['Made-up events now:', ...calendar.events().map(eventLine)].join('\n'));
       default:
         return say(help);
     }
