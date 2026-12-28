@@ -10,7 +10,7 @@ import { ATTACK_IDS } from '../../scripts/attacks.ts';
 import { FakeCalendar } from '../../fakes/calendar.ts';
 import { FakeChat } from '../../fakes/chat.ts';
 import { FakeClock } from '../../fakes/clock.ts';
-import type { Block, BlockContext, OpenParts } from '../../src/gate/block.ts';
+import type { BlockContext, OpenParts } from '../../src/gate/block.ts';
 import { BLOCKS, type AnyBlock } from '../../src/gate/blocks/index.ts';
 import { CalendarGuard } from '../../src/gate/calendar-guard.ts';
 import { ChatRoute } from '../../src/gate/chat.ts';
@@ -369,6 +369,9 @@ const spec = () => block().operations.get('switch_lamp')!;
 const operations = (name: string, more: object = {}): Partial<AnyBlock> => ({
   operations: new Map([...block().operations, [name, { ...spec(), ...more }]]),
 });
+const wordless = (sentence: string): Partial<AnyBlock> => ({
+  words: { ...block().words, [sentence]: undefined },
+});
 const undoing: Partial<AnyBlock> = {
   open: (parts) => ({ ...block().open(parts), undo: async () => Promise.reject(new Error()) }),
 };
@@ -379,7 +382,7 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
     ['fields that are not fixed', 'operations', operations('dim', { fields: z.looseObject({}) })],
     ['the name of a calendar operation (K3)', 'operations', operations('create_event')],
     ['the name of a gate operation', 'operations', operations('get_policy')],
-    ['no actions', 'actions', { actions: [] }],
+    ['no actions', 'actions', { actions: [], operations: new Map([['switch_lamp', spec()]]) }],
     [
       'a calendar action (K3)',
       'actions',
@@ -390,7 +393,8 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
       'actions',
       operations('peek', { read: async () => undefined, action: 'read_calendar' }),
     ],
-    ['no words', 'words', { words: {} as Block<never, never, never>['words'] }],
+    ['no word on asking again', 'words', wordless('askedAgain')],
+    ['no word for a long question', 'words', wordless('tooLong')],
     ['a blank in its data', 'data', { data: { reads: '', keeps: 'Nothing.', wants: [] } }],
     ['no outside text', 'outsideText', { outsideText: undefined }],
     ['a second undo', 'undo', undoing],
@@ -417,7 +421,7 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
     expect(lamps.switched).toEqual([]);
   });
 
-  test.each(['noun', 'words', 'data', 'connection', 'refuses'])(
+  test.each(['noun', 'words', 'data', 'connection', 'refuses', 'misdirects'])(
     'a part that throws when it is read (%s) does not keep the gate from starting',
     async (part) => {
       const get = () => {
