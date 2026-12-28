@@ -136,16 +136,14 @@ export function stopInterceptor(host: RelayHost, timing = TIMING) {
     const { text, userId } = read(event);
     // Others can stop nothing, and their words go on as if this were not here.
     if (!isStop(text) || userId === undefined) return false;
-    let owner: boolean;
     try {
-      owner = await host.isOwner(userId);
+      if (!(await host.isOwner(userId))) return false;
     } catch (error) {
       // It may be the owner or a stranger. So: no stop and no reply, which gives a stranger
       // nothing, and the agent does not get it, so it cannot say that anything stopped.
       host.report(error);
       return true;
     }
-    if (!owner) return false;
     void sendStop(host.socketPath, timing)
       .then((stopped) => reply(host, event, stopped ? STOPPED_REPLY : FAILED_REPLY))
       .catch((error: unknown) => host.report(error));

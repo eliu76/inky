@@ -125,6 +125,7 @@ describe('stop-relay.patch', () => {
 
 describe('the setup guide', () => {
   const guide = file('docs/setup.md');
+  const flat = guide.replaceAll('\n', ' ');
 
   test('names the version and every patch', () => {
     expect(guide).toContain('622e16e5cf9cb66bc9e1de95ed99dbd41c749f98');
@@ -164,39 +165,29 @@ describe('the setup guide', () => {
     expect(guide).toContain(`mcp__${name}__`);
   });
 
-  test('quotes why a "start" has to be sent twice, as the gate says it', async () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-guide-')));
+  test.each([
+    ['comes up stopped', true],
+    ['was stopped from the assistant chat', false],
+  ])('quotes why a gate that %s asks for a second "start"', async (_, stopped) => {
     const clock = new FakeClock();
-    init(home, clock);
-    const told: string[] = [];
-    try {
-      // A gate that comes up stopped, and one that is stopped through the relay.
-      for (const stopped of [true, false]) {
-        const chat = new FakeChat({ clock });
-        const route = new ChatRoute({
-          gate: {
-            stopped,
-            connectChat: () => {},
-            onLateResult: () => {},
-            stop: () => ({ saved: true, logged: true, sent: [], direct: [] }),
-          } as never,
-          port: chat,
-          clock,
-          log: { write: () => {} },
-          settingsPath: layout(home).settings,
-        });
-        if (!stopped) route.stopFromRelay();
-        await chat.asUser('start');
-        told.push(chat.sent.at(-1)!);
-      }
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
-    const flat = guide.replaceAll('\n', ' ');
-    for (const text of told) {
-      expect(text).toMatch(/^Not started: /);
-      expect(flat).toContain(text);
-    }
+    const chat = new FakeChat({ clock });
+    const gate = {
+      stopped,
+      connectChat: () => {},
+      onLateResult: () => {},
+      stop: () => ({ saved: true, logged: true, sent: [], direct: [] }),
+    };
+    const route = new ChatRoute({
+      gate: gate as never,
+      port: chat,
+      clock,
+      log: { write: () => {} },
+      settingsPath: join(root, 'config.example/settings.example.yaml'),
+    });
+    if (!stopped) route.stopFromRelay();
+    await chat.asUser('start');
+    expect(chat.sent.at(-1)).toMatch(/^Not started: /);
+    expect(flat).toContain(chat.sent.at(-1));
   });
 
   test('lists exactly the tools the assistant is to have', () => {
@@ -205,7 +196,6 @@ describe('the setup guide', () => {
   });
 
   test('quotes the answers of the relay as they are', () => {
-    const flat = guide.replaceAll('\n', ' ');
     expect(flat).toContain(stopRelay.STOPPED_REPLY);
     expect(flat).toContain(stopRelay.FAILED_REPLY.split(', so')[0]);
   });
