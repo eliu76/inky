@@ -96,7 +96,7 @@ export const explain = {
   move_event: why(schemas.move_event),
 };
 
-/** What a proposal to create a cancelled event again says about who can see the copy. */
+/** What a proposal says about who can see the copy of a cancelled event. Only for `undo_cancel`. */
 export type Restoring = {
   /** Sent with the copy. Missing for the calendar's default. */
   visibility?: Exclude<Visibility, 'default'>;
@@ -119,7 +119,6 @@ export type Proposal =
       timeZone: string;
       transparency: 'opaque' | 'transparent';
       sendUpdates: SendUpdates;
-      // Only for `undo_cancel`.
     } & Restoring)
   | {
       action: 'move_event' | 'undo_move';

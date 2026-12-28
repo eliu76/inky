@@ -10,9 +10,7 @@ type Guest = { email: string; flagged: boolean };
 
 export type Lookup =
   | { ok: true; guests: Guest[] }
-  | ({ ok: false; rule: 'guest_unknown' | 'guest_ambiguous' } & {
-      message: string;
-    });
+  | { ok: false; rule: 'guest_unknown' | 'guest_ambiguous'; message: string };
 
 const lower = (value: string) => value.toLowerCase();
 

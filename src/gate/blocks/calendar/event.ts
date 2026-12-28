@@ -91,6 +91,7 @@ export function interval(event: CalEvent, timeZone: string): Interval {
   }
   return { from: Math.min(from, to), to: Math.max(from, to), unreadable: false };
 }
+
 /** A field that should hold text, or nothing. */
 export const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
