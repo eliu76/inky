@@ -242,7 +242,12 @@ first follow "After a NanoClaw update".
 The `grep` below shows that the file holds the limit. The list of tools shows that the running
 assistant has it. You need both.
 
-In the assistant's chat:
+First end a running assistant, which may have started before the patch. In `~/nanoclaw`, with `ID`
+as in step 7:
+
+    bin/ncl groups restart --id ID
+
+The next message starts a new one. In the assistant's chat:
 
 | Ask | You should see |
 |---|---|
@@ -271,7 +276,8 @@ and use its name for `NAME`:
     docker exec NAME touch /workspace/extra/inky-config/test
     docker exec NAME sh -c 'env | grep -c -i -e google -e TELEGRAM_BOT_TOKEN'
 
-You should see: the line `strictMcpConfig: true,` (the limit is in the running container); the
+You should see: the line `strictMcpConfig: true,` (the file in the container has the limit; that
+the assistant started with it comes from the restart above); the
 two Inky folders with `writable=false`, nothing from `~/.inky/state` or
 `~/.inky/control`, and no `inky-secrets` file; then `Read-only file system`; then `0`.
 
