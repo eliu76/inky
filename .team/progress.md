@@ -15,7 +15,7 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 | 5 | Personality: friendly and proactive | done | Reviewed; the user confirms it with U9 |
 | 6 | Room for later abilities, cleanup | done | Plan 11 approved except the speed settings; each part reviewed, behaviour unchanged |
 | 7 | Final review and report | done | Every requirement has a PASS with evidence |
-| 9 | Morning summary | **started** | Reviewed; the user sees it arrive on time |
+| 9 | Morning summary | done, with fakes | Reviewed; the user sees it arrive on time |
 | 10 | Safety check: Inky notices a lost tool limit (I2) | next | Reviewed |
 | 8 | Your check with real accounts | yours | U1 to U9 in `docs/setup.md` |
 
@@ -23,7 +23,8 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 
 1. Reached: "stop" is never lost without a warning (T15a).
 2. Reached: the calendar is the first block, and Inky behaves as before, apart from three corrected wordings (B1 to B3, T20, T21).
-3. Now: the user's check with real accounts (U1 to U9).
+3. Now: the user's check with real accounts (U1 to U10).
+4. Reached: the morning summary (M1), with fakes. Next: the safety check (I2), once the user chooses its version.
 
 Reached: the setup guide puts the limits into the assistant (T15c); the personality (T16). Both proven from the source and with fakes; the user confirms them with U4 and U9.
 
