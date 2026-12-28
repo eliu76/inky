@@ -89,6 +89,10 @@ Touch-ups from the review, before the web UI: `inky-app-icon-mono.svg` must work
 
 ## Web UI (needs its own approval)
 
+**The user, 2026-12-28:** "I also want inky to be in its own UI eventually. It should have functionality to communicate with the user thru telegram, but there should also be a clean and functional UI web page."
+
+What this changes: the approved step was a page to view only. Now the page is to be Inky's own place beside Telegram, not instead of it, "clean and functional". Whether the user also chats, approves, stops and starts there is asked before `pm` starts. A first version that only shows things stays the recommendation; approving there needs a sign-in of its own (R4.1, R5.7). "Eventually": nothing is built now.
+
 The user wants "a nice web UI" and asked to be asked for more details when we reach it. `BRIEF.md` line 142 lists a custom app as out of scope, so `pm` updates `spec.md` and the user approves before building. For the architect: a page that can approve, "stop" or "start" is a new route to the gate, and must meet R4.1 and R5.7.
 
 ## Later (not in Phase 1, not approved for building)
