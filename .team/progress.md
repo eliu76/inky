@@ -12,16 +12,17 @@ Updated 2026-12-28. Kept by the lead, updated when a milestone moves. Details: `
 | 2 | Google Calendar connection | done | Reviewed against the fake Google |
 | 3 | 29 attacks, all blocked | done | Reviewed; run again at every step |
 | 4 | Telegram, assistant side, setup guide | **now** | T15a passes review (T15b and T15c have passed) |
-| 5 | Personality: friendly and proactive | **started** | T16 passes review |
-| 6 | Cleanup of all code | open | T18: each part reviewed, behaviour unchanged |
+| 5 | Personality: friendly and proactive | done | Reviewed; the user confirms it with U9 |
+| 6 | Room for later abilities, speed, cleanup | **planning** | Plan approved by the user; T18: each part reviewed, behaviour unchanged |
 | 7 | Final review and report | open | Every requirement has a PASS with evidence |
 | 8 | Your check with real accounts | yours | U1 to U9 in `docs/setup.md` |
 
 ## Goals now
 
-1. "stop" always arrives, also if Telegram sends something broken (T15a). Built and proven by the developer; in its fifth review.
-2. Reached on 2026-12-28: the setup guide puts the limits into the running assistant (T15c). Proven from NanoClaw's source; the user confirms it with U4.
-3. Inky's personality: friendly, exact, proactive, and it asks before changing what nobody asked for (T16).
+1. "stop" is never lost without a warning, also if Telegram sends something broken (T15a). Time targets met; one last untold loss is being fixed.
+2. A plan for the user to approve: blocks for later abilities, and a quick Inky.
+
+Reached: the setup guide puts the limits into the assistant (T15c); the personality (T16). Both proven from the source and with fakes; the user confirms them with U4 and U9.
 
 ## Improvement round
 

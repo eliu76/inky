@@ -16,7 +16,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
 | T6 | done | backend-dev | 3 | Reviewer PASS on the fourth review. One minor finding moved to T7 |
-| T16 | review | reviewer | 1 | Personality (R13 Part A) built and simplified; lead's run: 2654 pass, 1 skipped, 29 of 29 blocked, both patches apply to a clean pinned copy. Review 1 FAIL: the guide's commit in NanoClaw stops it from starting; the rest minor; rework 1 built, lead's run: 2690 pass, 1 skipped, 29 of 29 blocked; simplified, 2690 pass; second review sent |
+| T16 | done | reviewer | 1 | Personality (R13 Part A) built and simplified; lead's run: 2654 pass, 1 skipped, 29 of 29 blocked, both patches apply to a clean pinned copy. Review 1 FAIL: the guide's commit in NanoClaw stops it from starting; the rest minor; rework 1 built, lead's run: 2690 pass, 1 skipped, 29 of 29 blocked; simplified; PASS (2nd review), 2690 pass, 29 of 29 blocked. Open for the user: U9 |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
@@ -229,3 +229,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: The user asked for room for later functions (words and next steps in progress.md, "Room for more"). `pm` and `architect` plan it when an agent is free, together with the improvement round; the T18 parts that touch the gate wait for that plan. No new feature is approved by this.
 - 2026-12-28: The user wants high speed, parallel work, and a quick Inky (progress.md, "Speed"). Asked: may more than two agents run at once? Until the answer, two.
 - 2026-12-28: T15a review 5: rule proven with about 1,400 random queues, all flood targets met, 36 breaks, 9 unnoticed. One untold loss left, rarer than before, so fixing goes on as the user allowed. For T18, polling loop: the simpler design only keeps the target for oversized updates if it remembers how many fitted.
+- 2026-12-28: T16 PASS (2nd review). NanoClaw was not run. For T18: a test that the U9 script refuses any ID but its own (now only `primary` is tried); a way back in the guide after a failed NanoClaw update; key sentences "Do not urge", "One request or yes", "Drop it" in the instructions test.
+- 2026-12-28: `pm` works on the room for later functions and its half of the improvement round (R21 on, "Later abilities"); `architect` follows when an agent is free.
