@@ -4,6 +4,7 @@ import type { CalendarConnection } from '../../../calendar/types.ts';
 import type { Block, OperationSpec } from '../../block.ts';
 import { writeExecutor } from './approved.ts';
 import { descriptions, explain, schemas, type FrozenProposal } from './operations.ts';
+import { page } from './page.ts';
 import type { OneWrite } from './perform.ts';
 import { WRONG_CALENDAR } from './problems.ts';
 import { words } from './question.ts';
@@ -79,6 +80,7 @@ export const calendar: Block<Connection, Reader, Writer> = {
   misdirects: (connected, proposal) =>
     connected === (proposal as FrozenProposal).calendarId ? undefined : wrongCalendar,
   words,
+  page,
   open(parts) {
     const { clock, undoPath, guard } = parts;
     const recorder = undoPath === undefined ? undefined : new UndoStore(undoPath, clock);

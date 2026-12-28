@@ -16,7 +16,7 @@ const MAX_PLACE = 60 + 2;
 type Day = { date: string; timeZone: string };
 type Range = { from: number; to: number };
 /** `group` is the place in the message: all day, then timed, then time unclear. */
-type Entry = { event: CalEvent; at: Interval; group: 0 | 1 | 2 };
+export type Entry = { event: CalEvent; at: Interval; group: 0 | 1 | 2 };
 
 const range = ({ date, timeZone }: Day): Range => ({
   from: startOfDay(date, timeZone).getTime(),
@@ -34,7 +34,10 @@ function entry(event: CalEvent, day: Range, timeZone: string): Entry | undefined
   return { event, at, group: at.unreadable ? 2 : whole ? 0 : 1 };
 }
 
-function line({ event, at, group }: Entry, day: Range, timeZone: string): string {
+/** What a list says of one event of the day. Title and place are marked and cut. */
+export function described({ event, at, group }: Entry, date: Day) {
+  const day = range(date);
+  const { timeZone } = date;
   const time = (ms: number) => formatRfc3339(new Date(ms), timeZone).slice(11, 16);
   let when: string;
   if (group === 2) when = 'Time unclear';
@@ -44,8 +47,16 @@ function line({ event, at, group }: Entry, day: Range, timeZone: string): string
   else when = `${time(at.from)} to ${time(at.to)}`;
   const title = text(event.summary);
   const place = text(event.location);
-  const what = title === '' ? '(no title)' : shortened(title, MAX_TITLE);
-  return `${when}: ${what}${place === '' ? '' : `, at ${shortened(place, MAX_PLACE)}`}`;
+  return {
+    when,
+    title: title === '' ? '(no title)' : shortened(title, MAX_TITLE),
+    place: place === '' ? '' : shortened(place, MAX_PLACE),
+  };
+}
+
+function line(one: Entry, day: Day): string {
+  const { when, title, place } = described(one, day);
+  return `${when}: ${title}${place === '' ? '' : `, at ${place}`}`;
 }
 
 function greeting({ date, timeZone }: Day): string {
@@ -56,16 +67,18 @@ function greeting({ date, timeZone }: Day): string {
   return `Hello! Your day, ${weekday} ${date} (${timeZone}).`;
 }
 
-function write(found: (Entry | undefined)[], day: Day): string {
-  const entries = found
+/** The listed events, in the order of the list. */
+const inOrder = (found: (Entry | undefined)[]) =>
+  found
     .filter((one) => one !== undefined)
     .sort(
       (a, b) =>
         a.group - b.group || earlierFirst(a.at.from, b.at.from) || earlierFirst(a.at.to, b.at.to),
     );
+
+function write(entries: Entry[], day: Day): string {
   if (entries.length === 0) return `${greeting(day)}\nNothing is on your calendar today.`;
-  const today = range(day);
-  const lines = entries.slice(0, MAX_LINES).map((one) => line(one, today, day.timeZone));
+  const lines = entries.slice(0, MAX_LINES).map((one) => line(one, day));
   const message = () => {
     const left = entries.length - lines.length;
     return [
@@ -82,10 +95,18 @@ function write(found: (Entry | undefined)[], day: Day): string {
 /** The message for a day whose events are `events`. */
 export function summaryText(events: readonly CalEvent[], day: Day): string {
   const today = range(day);
-  return write(
-    events.map((event) => entry(event, today, day.timeZone)),
-    day,
+  return write(inOrder(events.map((event) => entry(event, today, day.timeZone))), day);
+}
+
+/** Reads all events of the day. Throws rather than give only some of them. */
+export async function dayEntries(source: Source, day: Day): Promise<Entry[]> {
+  const today = range(day);
+  const events = await readAround(source, today);
+  const found = await inTurns(source.operation, events, (event) =>
+    entry(event, today, day.timeZone),
   );
+  source.operation.assertLive();
+  return inOrder(found);
 }
 
 /** Reads the day and writes its message. `read` is false if the text says it could not be read. */
@@ -95,13 +116,7 @@ export async function dayMessage(
 ): Promise<{ text: string; read: boolean }> {
   if (source) {
     try {
-      const today = range(day);
-      const events = await readAround(source, today);
-      const found = await inTurns(source.operation, events, (event) =>
-        entry(event, today, day.timeZone),
-      );
-      source.operation.assertLive();
-      return { text: write(found, day), read: true };
+      return { text: write(await dayEntries(source, day), day), read: true };
     } catch {
       // Whatever failed, part of a day must not pass for all of it. The error is not repeated.
     }

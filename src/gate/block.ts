@@ -3,7 +3,8 @@
 // blocks/index.ts.
 
 import { z } from 'zod';
-import type { Clock, GateResponse, Refusal } from '../types.ts';
+import type { Clock, Failure, GateResponse, Refusal } from '../types.ts';
+import type { DayEvent } from '../web/types.ts';
 import type { FrozenProposal } from './approvals.ts';
 import type { CalendarGuard, Operation } from './calendar-guard.ts';
 import type { Approved, AskRequest, AskUserResult, ConfigPaths, Prepared, Ruled } from './gate.ts';
@@ -114,6 +115,36 @@ export type Opened<R, W> = {
   approved(approved: Approved, reader: R): Promise<Prepared>;
 };
 
+/** Thrown by a read for the web page, with what the log is to say of it. */
+export class NotRead extends Error {
+  readonly reason: Failure;
+
+  constructor(reason: Failure) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+/** What the web page shows of a block. It only shows: nothing here changes anything. */
+export type PagePart<R> = Readonly<{
+  /** What log entries are called, by action or operation. A read that succeeds is not listed. */
+  names: ReadonlyMap<string, { words: string; read?: true }>;
+  /** By log rule, for the rules that only this block has. */
+  reasons: ReadonlyMap<string, string>;
+  /** The events of one day. */
+  today?: Readonly<{
+    /** The policy line of the read; also in `actions`. */
+    reads: string;
+    /** Throws rather than give part of a day. */
+    list(
+      source: Source<R>,
+      day: { date: string; timeZone: string },
+    ): Promise<{ events: DayEvent[]; more: number }>;
+  }>;
+  /** Text only, from memory: no connection and no file. */
+  tab?: Readonly<{ title: string; lines(): string[] }>;
+}>;
+
 /** `C` is the connection to the block's service, `R` and `W` what of it reads and writes. */
 export type Block<C, R, W> = Readonly<{
   name: string;
@@ -138,6 +169,7 @@ export type Block<C, R, W> = Readonly<{
   /** Why an approved proposal must not be written to what is connected. */
   misdirects?(connected: string, proposal: FrozenProposal): Refused | undefined;
   words: Words;
+  page?: PagePart<R>;
   open(parts: OpenParts): Opened<R, W>;
   /** A message that the gate sends the user once a day. */
   daily?: Readonly<{
