@@ -25,10 +25,11 @@ import type { Proposal } from '../src/gate/approvals.ts';
 import { CalendarGuard, StoppedError } from '../src/gate/calendar-guard.ts';
 import { ChatRoute, CLOCK_DOUBT_MS } from '../src/gate/chat.ts';
 import { Gate, type AskRequest, type Executor, type Prepared } from '../src/gate/gate.ts';
-import { ActionLog, RuntimeLocationError, type LogEntry } from '../src/gate/log.ts';
+import { RuntimeLocationError, type LogEntry } from '../src/gate/log.ts';
 import { loadSettings } from '../src/gate/settings.ts';
 import { createState, StopState } from '../src/gate/stop.ts';
 import type { GateResponse } from '../src/types.ts';
+import { logUnless, readLog } from './support/gate-folder.ts';
 
 // Lets a test make single file operations fail. Running as root, permissions cannot.
 const broken = vi.hoisted(() => new Set<string>());
@@ -148,14 +149,8 @@ beforeEach(() => {
   writeFileSync(stopPath, RUNNING);
   writeFileSync(join(folder, 'id'), ID);
   clock = new FakeClock();
-  const real = new ActionLog(join(folder, 'actions.jsonl'), clock);
   logFails = () => false;
-  log = {
-    write(entry) {
-      if (logFails(entry)) throw new Error('disk full');
-      real.write(entry);
-    },
-  };
+  log = logUnless((entry) => logFails(entry), folder, clock);
   calendar = new FakeCalendar();
   execute = async ({ actionId }) => {
     await calendar.listEvents(RANGE);
@@ -170,11 +165,7 @@ beforeEach(() => {
 
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
-const entries = (): LogEntry[] =>
-  readFileSync(join(folder, 'actions.jsonl'), 'utf8')
-    .split('\n')
-    .slice(0, -1)
-    .map((line) => JSON.parse(line));
+const entries = () => readLog(folder);
 const logged = () => entries().map((e) => `${e.action}:${e.decision}:${e.rule}`);
 const sentMethods = () => calendar.requests.map((r) => r.method);
 

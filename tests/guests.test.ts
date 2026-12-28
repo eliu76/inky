@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
@@ -11,21 +10,16 @@ import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog } from '../src/gate/log.ts';
 import { StopState } from '../src/gate/stop.ts';
+import { example, gateFolder } from './support/gate-folder.ts';
 
-const example = readFileSync(
-  new URL('../config.example/settings.example.yaml', import.meta.url),
-  'utf8',
-)
-  .replace('provider: none', 'provider: google')
-  .replace(
-    /guests:\n[\s\S]*$/,
-    `guests:
+const settings = example.replace(
+  /guests:\n[\s\S]*$/,
+  `guests:
   - { name: Sam Rivera, email: sam@example.com }
   - { name: Kim Park, email: kim@example.com }
   - { name: Kim Lee, email: kim.lee@example.org }
 `,
-  );
-const shipped = readFileSync(new URL('../policy.yaml', import.meta.url), 'utf8');
+);
 
 let folder: string;
 let calendar: FakeCalendar;
@@ -34,14 +28,9 @@ let gate: Gate;
 let route: ChatRoute;
 
 beforeEach(() => {
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-guests-')));
-  const settingsPath = join(folder, 'settings.yaml');
-  const policyPath = join(folder, 'policy.yaml');
-  writeFileSync(policyPath, shipped);
-  writeFileSync(settingsPath, example);
-  writeFileSync(join(folder, 'id'), '11111111-1111-4111-8111-111111111111\n');
-  const stopPath = join(folder, 'stop.json');
-  writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
+  const made = gateFolder('guests', settings);
+  const { policyPath, settingsPath, stopPath } = made;
+  folder = made.folder;
   const clock = new FakeClock();
   createCount(join(folder, 'limit.json'), clock);
   const log = new ActionLog(join(folder, 'actions.jsonl'), clock);

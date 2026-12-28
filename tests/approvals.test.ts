@@ -7,9 +7,10 @@ import { MAX_OPEN_APPROVALS } from '../src/gate/approvals.ts';
 import type { Proposal } from '../src/gate/blocks/calendar/operations.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { Gate, type Approved, type AskRequest, type Prepared } from '../src/gate/gate.ts';
-import { ActionLog, type LogDecision, type LogEntry } from '../src/gate/log.ts';
+import type { LogDecision, LogEntry } from '../src/gate/log.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { GateResponse } from '../src/types.ts';
+import { logUnless, readLog } from './support/gate-folder.ts';
 
 // Lets a test choose the next codes drawn, and see the range asked for.
 const draws = vi.hoisted(() => [] as number[]);
@@ -63,14 +64,8 @@ const newGate = () => new Gate({ clock, log, guard, execute: (approved) => execu
 beforeEach(() => {
   folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-approvals-')));
   clock = new FakeClock(START);
-  const real = new ActionLog(join(folder, 'actions.jsonl'), clock);
   failing = new Set();
-  log = {
-    write(entry) {
-      if (failing.has(entry.decision)) throw new Error('disk full');
-      real.write(entry);
-    },
-  };
+  log = logUnless((entry) => failing.has(entry.decision), folder, clock);
   changes = [];
   execute = write;
   draws.length = 0;
@@ -85,11 +80,7 @@ beforeEach(() => {
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 const logText = () => readFileSync(join(folder, 'actions.jsonl'), 'utf8');
-const entries = (): (LogEntry & { time: string })[] =>
-  logText()
-    .split('\n')
-    .slice(0, -1)
-    .map((line) => JSON.parse(line));
+const entries = () => readLog(folder);
 const decisions = () => entries().map((entry) => `${entry.decision}:${entry.rule}`);
 
 type Create = Extract<Proposal, { action: 'create_event' | 'undo_cancel' }>;

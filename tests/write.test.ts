@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
@@ -16,15 +15,11 @@ import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { createCount } from '../src/gate/limit.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate, type Executor, type Prepared } from '../src/gate/gate.ts';
-import { ActionLog, type LogEntry } from '../src/gate/log.ts';
+import type { LogEntry } from '../src/gate/log.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { GateResponse } from '../src/types.ts';
+import { example, gateFolder, logUnless, readLog, shipped } from './support/gate-folder.ts';
 
-const example = readFileSync(
-  new URL('../config.example/settings.example.yaml', import.meta.url),
-  'utf8',
-).replace('provider: none', 'provider: google');
-const shipped = readFileSync(new URL('../policy.yaml', import.meta.url), 'utf8');
 const ctx = { conversation: 'conversation-1' };
 const TOO_LONG = (action: string) =>
   `Inky could not ask you about an action, because the question is too long for this chat. Action: ${action}. Nothing was changed. You can make this change in your calendar yourself.`;
@@ -60,25 +55,13 @@ function boot(execute?: Executor): void {
 }
 
 beforeEach(() => {
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-write-')));
-  policyPath = join(folder, 'policy.yaml');
-  settingsPath = join(folder, 'settings.yaml');
-  writeFileSync(policyPath, shipped);
-  writeFileSync(settingsPath, example);
-  writeFileSync(join(folder, 'id'), '11111111-1111-4111-8111-111111111111\n');
-  const stopPath = join(folder, 'stop.json');
-  writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
+  const made = gateFolder('write');
+  ({ folder, policyPath, settingsPath } = made);
   clock = new FakeClock();
   createCount(join(folder, 'limit.json'), clock);
-  const real = new ActionLog(join(folder, 'actions.jsonl'), clock);
   logFails = () => false;
-  log = {
-    write(entry) {
-      if (logFails(entry)) throw new Error('disk full');
-      real.write(entry);
-    },
-  };
-  guard = new CalendarGuard(new StopState(stopPath, clock));
+  log = logUnless((entry) => logFails(entry), folder, clock);
+  guard = new CalendarGuard(new StopState(made.stopPath, clock));
   calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest });
   boot();
 });
@@ -86,11 +69,7 @@ beforeEach(() => {
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 const logText = () => readFileSync(join(folder, 'actions.jsonl'), 'utf8');
-const entries = (): LogEntry[] =>
-  logText()
-    .split('\n')
-    .slice(0, -1)
-    .map((line) => JSON.parse(line));
+const entries = () => readLog(folder);
 const logged = () => entries().map((e) => `${e.action}:${e.decision}:${e.rule}:${e.result ?? ''}`);
 
 const seed = (id: string, extra: Partial<CalEvent> = {}) =>

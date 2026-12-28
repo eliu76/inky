@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
@@ -9,18 +8,15 @@ import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog } from '../src/gate/log.ts';
 import { StopState } from '../src/gate/stop.ts';
+import { example, gateFolder } from './support/gate-folder.ts';
 
-const example = readFileSync(
-  new URL('../config.example/settings.example.yaml', import.meta.url),
-  'utf8',
-).replace('provider: none', 'provider: google');
-const shipped = readFileSync(new URL('../policy.yaml', import.meta.url), 'utf8');
 const NOTE = "Guests' availability was not checked.";
 const NONE = `No free time was found. ${NOTE}`;
 const UNREADABLE = 'An event with unreadable times was counted as busy.';
 
 let folder: string;
 let settingsPath: string;
+let stopPath: string;
 let clock: FakeClock;
 let calendar: FakeCalendar;
 let gate: Gate;
@@ -28,8 +24,6 @@ let gate: Gate;
 /** `now` is a Monday morning unless a test says otherwise. */
 function boot(now = '2026-03-02T10:00:00-08:00', timeZone?: string): void {
   clock = new FakeClock(now);
-  const stopPath = join(folder, 'stop.json');
-  writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
   const guard = new CalendarGuard(new StopState(stopPath, clock));
   calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest, timeZone });
   gate = new Gate({
@@ -44,11 +38,7 @@ function boot(now = '2026-03-02T10:00:00-08:00', timeZone?: string): void {
 }
 
 beforeEach(() => {
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-free-')));
-  settingsPath = join(folder, 'settings.yaml');
-  writeFileSync(join(folder, 'policy.yaml'), shipped);
-  writeFileSync(settingsPath, example);
-  writeFileSync(join(folder, 'id'), '11111111-1111-4111-8111-111111111111\n');
+  ({ folder, settingsPath, stopPath } = gateFolder('free'));
   boot();
 });
 

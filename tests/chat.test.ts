@@ -22,6 +22,7 @@ import { ActionLog, type LogEntry } from '../src/gate/log.ts';
 import { loadSettings, parseSettings } from '../src/gate/settings.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { GateResponse } from '../src/types.ts';
+import { readLog } from './support/gate-folder.ts';
 
 const example = readFileSync(
   new URL('../config.example/settings.example.yaml', import.meta.url),
@@ -80,11 +81,7 @@ afterEach(() => {
 });
 
 const logText = () => readFileSync(join(folder, 'actions.jsonl'), 'utf8');
-const entries = (): LogEntry[] =>
-  logText()
-    .split('\n')
-    .slice(0, -1)
-    .map((line) => JSON.parse(line));
+const entries = () => readLog(folder);
 const reasons = () => entries().map((entry) => `${entry.action}:${entry.decision}:${entry.rule}`);
 /** Each "stop" and "start" the gate acted on, also one that changed nothing. */
 const switched = () =>

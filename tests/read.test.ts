@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   serializeMessage,
@@ -19,17 +18,13 @@ import {
 } from '../src/gate/blocks/calendar/bounds.ts';
 import { CalendarGuard, type Operation } from '../src/gate/calendar-guard.ts';
 import { Gate } from '../src/gate/gate.ts';
-import { ActionLog, type LogEntry } from '../src/gate/log.ts';
+import type { LogEntry } from '../src/gate/log.ts';
 import { MAX_LIST_BYTES, MAX_PAGES, VIEWS_PER_TURN } from '../src/gate/blocks/calendar/read.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { EventView } from '../src/gate/blocks/calendar/read.ts';
 import type { GateResponse } from '../src/types.ts';
+import { example, gateFolder, logUnless, readLog, shipped } from './support/gate-folder.ts';
 
-const example = readFileSync(
-  new URL('../config.example/settings.example.yaml', import.meta.url),
-  'utf8',
-).replace('provider: none', 'provider: google');
-const shipped = readFileSync(new URL('../policy.yaml', import.meta.url), 'utf8');
 const ctx = { conversation: 'conversation-1' };
 const DAY = { from: '2026-03-09T00:00:00-07:00', to: '2026-03-10T00:00:00-07:00' };
 const FIND = { durationMinutes: 30, range: { type: 'next_week' } };
@@ -50,24 +45,12 @@ let logFails: (entry: LogEntry) => boolean;
 let log: { write(entry: LogEntry): void };
 
 beforeEach(() => {
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-read-')));
-  policyPath = join(folder, 'policy.yaml');
-  settingsPath = join(folder, 'settings.yaml');
-  writeFileSync(policyPath, shipped);
-  writeFileSync(settingsPath, example);
-  writeFileSync(join(folder, 'id'), '11111111-1111-4111-8111-111111111111\n');
-  const stopPath = join(folder, 'stop.json');
-  writeFileSync(stopPath, '{"stopped":false,"since":"2026-03-02T18:00:00.000Z"}\n');
+  const made = gateFolder('read');
+  ({ folder, policyPath, settingsPath } = made);
   clock = new FakeClock();
-  const real = new ActionLog(join(folder, 'actions.jsonl'), clock);
   logFails = () => false;
-  log = {
-    write(entry) {
-      if (logFails(entry)) throw new Error('disk full');
-      real.write(entry);
-    },
-  };
-  guard = new CalendarGuard(new StopState(stopPath, clock));
+  log = logUnless((entry) => logFails(entry), folder, clock);
+  guard = new CalendarGuard(new StopState(made.stopPath, clock));
   calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest });
   gate = build();
 });
@@ -87,11 +70,7 @@ function build(parts: Partial<ConstructorParameters<typeof Gate>[0]> = {}): Gate
   });
 }
 
-const entries = (): (LogEntry & { time: string })[] =>
-  readFileSync(join(folder, 'actions.jsonl'), 'utf8')
-    .split('\n')
-    .slice(0, -1)
-    .map((line) => JSON.parse(line));
+const entries = () => readLog(folder);
 const logged = () => entries().map((e) => `${e.action}:${e.decision}:${e.rule}:${e.result ?? ''}`);
 const list = (args: object = DAY) => gate.handle('list_events', args, ctx);
 
