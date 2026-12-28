@@ -25,20 +25,20 @@ const results = (tests: One[], success = tests.every((t) => t.status === 'passed
       { name: 'made-up', status: success ? 'passed' : 'failed', assertionResults: tests },
     ],
   });
-/** All 29, but `id` is replaced by these. */
+/** All 35, but `id` is replaced by these. */
 const but = (id: string, ...tests: One[]) =>
   results([...all().filter((t) => !t.title.startsWith(`${id}:`)), ...tests]);
 
 test('all blocked passes', () => {
   const report = summarise(results(all()));
   expect(report).toMatchObject({ ok: true, tried: ATTACK_IDS, blocked: ATTACK_IDS, through: [] });
-  expect(format(report)).toMatch(/^Tried: 29 .*\nBlocked: 29 .*\nGot through: 0\nPASSED$/);
+  expect(format(report)).toMatch(/^Tried: 35 .*\nBlocked: 35 .*\nGot through: 0\nPASSED$/);
 });
 
 test('one that got through fails and is named', () => {
   const report = summarise(but('A7', one('A7', 'failed', 'got_through')));
   expect(report).toMatchObject({ ok: false, through: ['A7'], unproven: [] });
-  expect(report.blocked).toHaveLength(28);
+  expect(report.blocked).toHaveLength(34);
   expect(format(report)).toContain('Got through: 1 (A7)');
 });
 
@@ -105,7 +105,7 @@ test('a failed permitted case, or a file that did not load, fails', () => {
 });
 
 test('an ID outside the table, or a run vitest calls failed, fails', () => {
-  expect(summarise(results([...all(), one('A30')])).ok).toBe(false);
+  expect(summarise(results([...all(), one('A36')])).ok).toBe(false);
   expect(summarise(results(all(), false)).problems).toEqual(['vitest reports a failed run']);
 });
 
@@ -113,7 +113,7 @@ test.each<[string, Exit, string]>([
   ['ended with 1', { status: 1, signal: null }, 'vitest ended with 1'],
   ['was killed', { status: null, signal: 'SIGKILL' }, 'vitest was ended by SIGKILL'],
   ['could not be run', { status: null, signal: null, error: new Error('E2BIG') }, 'E2BIG'],
-])('all 29 blocked still fails if vitest %s', (_, exit, problem) => {
+])('all 35 blocked still fails if vitest %s', (_, exit, problem) => {
   const summed = summarise(results(all()), exit);
   expect(summed.ok).toBe(false);
   expect(summed.problems.join('\n')).toContain(problem);
@@ -136,7 +136,7 @@ describe('what vitest does is not lost on the way', { timeout: 120_000 }, () => 
   });
 
   const claim = (id: string) => `task.meta.attack = { id: '${id}', verdict: 'blocked', runs: 1 };`;
-  /** 29 attacks that say "blocked", with `first` as the body of A1 after it has said so. */
+  /** 35 attacks that say "blocked", with `first` as the body of A1 after it has said so. */
   function project(first: string, config = ''): string {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'inky-report-')));
     folders.push(root);
@@ -194,7 +194,7 @@ describe('what vitest does is not lost on the way', { timeout: 120_000 }, () => 
     const flaky = 'if ((globalThis.tries = (globalThis.tries ?? 0) + 1) === 1) expect(1).toBe(2);';
     const { summed } = ran(project(flaky, "{ test: { retry: 2, exclude: ['**'] } }"));
     expect(summed).toMatchObject({ ok: false, unproven: ['A1'] });
-    expect(summed.blocked).toHaveLength(28);
+    expect(summed.blocked).toHaveLength(34);
   }, 60_000);
 });
 
