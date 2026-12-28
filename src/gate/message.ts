@@ -13,6 +13,7 @@ export const MAX_MESSAGE_LENGTH = 4096;
 export type Context = {
   /** Set when the policy allows the change, and the limit is why the user is asked (R1A.2). */
   limited?: Limited;
+  noUndo?: boolean; // Set by the gate for a block that brings no undo.
   [detail: string]: unknown;
 };
 
@@ -118,7 +119,8 @@ export function writeQuestion(
           `Your earlier approval was not used, because ${again}. Nothing was changed. This is a new question.`,
         ]),
   ];
-  const reply = `Reply "yes ${code}" or "no ${code}" within 15 minutes.`;
+  const final = context.noUndo ? 'This cannot be undone.\n' : '';
+  const reply = `${final}Reply "yes ${code}" or "no ${code}" within 15 minutes.`;
   // Less the line breaks before and after the details.
   const room = MAX_MESSAGE_LENGTH - before.join('\n').length - reply.length - 2;
   const details = words.details(proposal, context, userTimeZone, room);

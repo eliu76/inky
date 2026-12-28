@@ -25,6 +25,36 @@ export const OUTSIDE =
 
 export const UNCHANGED = 'Nothing was changed.';
 
+const said = (text: unknown) => typeof text === 'string' && text.trim() !== '';
+const list = (all: unknown): all is string[] => Array.isArray(all) && all.every(said);
+const fixed = (of: unknown) => of instanceof z.ZodObject && of.def.catchall instanceof z.ZodNever;
+
+/**
+ * The first part of R22 (1 to 6) that a block leaves out or blank, or whose name is `taken`.
+ * Part 4 needs no look: without an undo, the gate says so in each question.
+ */
+export function missingPart(
+  { operations, actions, words, data, outsideText }: Block<any, any, any>,
+  taken: { operations: ReadonlySet<string>; actions: ReadonlySet<string> },
+): string | undefined {
+  const all = [...(operations ?? [])];
+  const fits = ([name, spec]: (typeof all)[number]) =>
+    said(name) && !taken.operations.has(name) && said(spec.description) && fixed(spec.fields);
+  if (all.length === 0 || !all.every(fits)) return 'operations';
+  if (!list(actions) || !actions.length || actions.some((one) => taken.actions.has(one))) {
+    return 'actions';
+  }
+  // A read is decided by one of the block's own lines, never by another's.
+  if (all.some(([name, { read, action = name }]) => read && !actions.includes(action))) {
+    return 'actions';
+  }
+  const { details, askedAgain, summary, tooLong } = words ?? {};
+  const sentences = [details, askedAgain, summary, tooLong];
+  if (!sentences.every((one) => typeof one === 'function')) return 'words';
+  if (!said(data?.reads) || !said(data.keeps) || !list(data.wants)) return 'data';
+  return list(outsideText) ? undefined : 'outsideText';
+}
+
 export type OperationRequest = { name: string; args: unknown };
 
 /** Why something is not done, in gate words and without what did not happen. */

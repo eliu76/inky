@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { Clock, GateApi, GateResponse, OperationDef, Refusal, Subject } from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
 import type { Answer, BlockContext, OpenParts, OperationSpec, Opened, Source } from './block.ts';
+import { missingPart } from './block.ts';
 import {
   BLOCKS,
   type AnyBlock,
@@ -144,6 +145,9 @@ export type DirectWrite = {
   tellsUnknown?: boolean;
 };
 
+/** What a block without a connection of its own gets for a reader or a writer. */
+const NONE = undefined as never;
+
 /** Notices kept for one conversation; the oldest give way. */
 const MAX_NOTICES = 5;
 
@@ -211,8 +215,10 @@ export class Gate implements GateApi {
   #blocks: readonly AnyBlock[];
   #opened: ReadonlyMap<AnyBlock, Opened<Reader, Writer>>;
   #operations: Operations;
-  /** How the one block that has a connection reads and writes through it. */
-  #through: AnyBlock['connection'];
+  /** By operation of a block that is off or incomplete: the rule its refusal is logged with. */
+  #refused = new Map<string, string>();
+  /** The one block the connection is for. No other block is handed a reader or a writer. */
+  #owner?: AnyBlock;
   #connection?: Connection;
   #sending: Sending;
   #chat?: ChatHooks;
@@ -242,6 +248,10 @@ export class Gate implements GateApi {
     undoPath?: string;
     /** Only tests give their own. */
     blocks?: readonly AnyBlock[];
+    /** The names of the blocks that are on. Without it, all are. */
+    on?: readonly string[];
+    /** Writes one line to the gate's window. */
+    say?: (line: string) => void;
   }) {
     // The guard carries "stop": there is no gate without it.
     if (!(parts.guard instanceof CalendarGuard)) throw new Error('a gate needs a calendar guard');
@@ -254,32 +264,63 @@ export class Gate implements GateApi {
     this.#config = config;
     this.#log = parts.log;
     this.#approvals = new Approvals(clock);
-    this.#blocks = parts.blocks ?? BLOCKS;
-    this.#operations = operationsOf(this.#blocks);
-    this.#through = this.#blocks.find((block) => block.connection)?.connection;
+    const listed = parts.blocks ?? BLOCKS;
+    this.#owner = listed.find((block) => block.connection);
     this.#connection = parts.calendar;
-    const given: OpenParts = {
+    const given: Omit<OpenParts, 'ask'> = {
       clock,
       guard,
       config,
       undoPath,
       connected: this.#connectedTo(),
-      ask: (request, context) => this.#askInChat(request, context),
       limited: this.#limited,
       tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
     };
-    this.#opened = new Map(this.#blocks.map((block) => [block, block.open(given)]));
+    const opened = new Map<AnyBlock, Opened<Reader, Writer>>();
+    const say = parts.say ?? console.error;
+    // With what the gate has for itself.
+    const names = new Set(['get_policy', 'undo', REFUSED_MESSAGE]);
+    const taken = { operations: names, actions: new Set<string>() };
+    for (const block of listed) {
+      let part = missingPart(block, taken);
+      const off = parts.on?.includes(block.name) === false;
+      if (!part && !off) {
+        const ask: OpenParts['ask'] = (asked, about) => this.#askInChat(block, asked, about);
+        const one = block.open({ ...given, ask });
+        // Until there is a shared index of what can be undone, only one block may undo.
+        if (one.undo && [...opened.values()].some(({ undo }) => undo)) part = 'undo';
+        else opened.set(block, one);
+      }
+      const rule = part ? `block_incomplete:${part}` : off ? 'block_off' : undefined;
+      if (rule) for (const name of block.operations?.keys() ?? []) this.#refused.set(name, rule);
+      if (part) {
+        say(`The block ${block.name} is incomplete (${part}), so all it offers is refused.`);
+        continue;
+      }
+      for (const name of block.operations.keys()) taken.operations.add(name);
+      for (const action of block.actions) taken.actions.add(action);
+    }
+    this.#opened = opened;
+    this.#blocks = [...opened.keys()];
+    this.#operations = operationsOf(this.#blocks);
+    // A name that a block which is on also has stays that block's.
+    for (const name of this.#operations.keys()) this.#refused.delete(name);
     if (undoPath !== undefined) this.#limit = new ChangeLimit(countPathBeside(undoPath), clock);
     this.#execute =
       parts.execute ??
-      ((approved, reader) =>
-        this.#opened.get(this.#blockOf(approved.proposal.action))!.approved(approved, reader));
+      (async (approved, reader) => {
+        const block = this.#blockOf(approved.proposal.action);
+        const one = this.#opened.get(block)!;
+        if (block === this.#owner) return one.approved(approved, reader);
+        const next = await one.approved(approved, NONE);
+        return next.kind === 'send' ? { ...next, send: () => next.send(NONE) } : next;
+      });
     this.#sending = {
       guard,
       policyPath: config?.policyPath,
       approvals: this.#approvals,
       noun: this.noun,
-      writer: () => oneWrite(this.#through, this.#connection),
+      writer: () => oneWrite(this.#owner?.connection, this.#connection),
       misdirected: (proposal) => {
         const to = this.#connectedTo();
         return to === undefined
@@ -317,12 +358,12 @@ export class Gate implements GateApi {
   }
 
   #connectedTo(): string | undefined {
-    return this.#connection && this.#through?.id(this.#connection);
+    return this.#connection && this.#owner?.connection?.id(this.#connection);
   }
 
   /** It has no way to write, also not by a cast. */
   #reader(): Reader {
-    return this.#through?.reader(() => connected(this.#connection));
+    return this.#owner?.connection?.reader(() => connected(this.#connection));
   }
 
   /** For one request. Its operation begins now, so that any later "stop" ends it (R5.4). */
@@ -408,6 +449,8 @@ export class Gate implements GateApi {
 
       entry.conversation = ctx.conversation;
       if (name === REFUSED_MESSAGE) return refuse('invalid_request');
+      const rule = this.#refused.get(name);
+      if (rule) return refuse('unknown_action', rule);
       const parsed = parseRequest(name, args, this.#operations);
       if (!parsed.ok) {
         if (parsed.reason !== 'invalid_request') return refuse(parsed.reason);
@@ -450,11 +493,11 @@ export class Gate implements GateApi {
           clock: this.#clock,
           policy: policy.policy,
           settings,
-          source: this.#source(operation),
+          source: block === this.#owner ? this.#source(operation) : undefined,
           actionId,
           conversation: entry.conversation,
           log: (more) => this.#tryWrite({ ...entry, ...more }),
-          ask: (question, about) => this.#askInChat(question, about),
+          ask: (question, about) => this.#askInChat(block, question, about),
           tell: (text) => this.#chat?.tell(text),
           send: (what, ruled, send) => {
             const { conversation } = entry;
@@ -462,7 +505,7 @@ export class Gate implements GateApi {
             return this.sendDirect(
               operation,
               { ...write, ruled: { ...ruled, conversation } },
-              send,
+              block === this.#owner ? send : () => send(NONE),
             );
           },
           stopped: () => this.stopped,
@@ -496,7 +539,7 @@ export class Gate implements GateApi {
 
       let answer: Answer;
       try {
-        const source = this.#source();
+        const source = this.#owner?.operations.has(request.name) ? this.#source() : undefined;
         answer = await read(request, { actionId, clock: this.#clock, settings, source });
       } catch {
         const reason = 'internal_error';
@@ -539,8 +582,11 @@ export class Gate implements GateApi {
     return { status: 'ok', actionId: entry.actionId, result: { actions, limits } };
   }
 
-  async #askInChat(request: AskRequest, context: Context): Promise<AskUserResult | undefined> {
-    return this.#chat?.ask(request, context);
+  /** A block asks about its own actions only: a "yes" runs in the block that has the action. */
+  async #askInChat(block: AnyBlock, request: AskRequest, context: Context) {
+    if (!block.actions.includes(request.proposal.action)) throw new Error('not its action');
+    const noUndo = !this.#opened.get(block)!.undo;
+    return this.#chat?.ask(request, noUndo ? { ...context, noUndo } : context);
   }
 
   #keepNotice(conversation: string | undefined, text: string): void {

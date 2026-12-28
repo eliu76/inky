@@ -9,6 +9,7 @@ import { GoogleCalendar } from '../calendar/google.ts';
 import type { CalendarConnection } from '../calendar/types.ts';
 import type { Clock } from '../types.ts';
 import type { CalendarGuard } from './calendar-guard.ts';
+import { BLOCKS } from './blocks/index.ts';
 import { Gate, type ConfigPaths } from './gate.ts';
 import type { ActionLog } from './log.ts';
 import { loadSettings, type Settings } from './settings.ts';
@@ -78,6 +79,7 @@ export function connectGate(parts: {
     guard,
     config,
     undoPath,
+    on: BLOCKS.map(({ name }) => name),
     calendar: !wanted
       ? undefined
       : connector
