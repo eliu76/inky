@@ -272,7 +272,12 @@ export class Gate implements GateApi {
       connection: this.#connection,
       parts: (block) => ({
         clock,
-        guard,
+        guard: Object.freeze({
+          operation: () => guard.operation(),
+          get requests() {
+            return guard.requests;
+          },
+        }),
         config,
         undoPath,
         connected: this.#connection && block.connection?.id(this.#connection),

@@ -92,7 +92,8 @@ export type BlockContext<R, W> = ReadContext<R> & {
 /** What a block is given once, when the gate is built. */
 export type OpenParts = {
   clock: Clock;
-  guard: CalendarGuard;
+  /** Without the state of "stop", which no block may change. */
+  guard: Pick<CalendarGuard, 'operation' | 'requests'>;
   config?: ConfigPaths;
   /** What the connection goes to, if there is one. */
   connected?: string;
