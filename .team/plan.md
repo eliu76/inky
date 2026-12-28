@@ -564,6 +564,13 @@ Steps:
 
 6. (Lead, 2026-12-28.) `startGate` now takes `telegramToken` and `connector`, so `scripts/u9-gate.ts` needs no new export. The patch changes, so its checksum in `tests/nanoclaw-files.test.ts` changes too, after `git apply` was proven again on the pinned commit. From the second T15c review, in `docs/setup.md`: end the gate before a NanoClaw update and start it only when the limit is back; commit Inky's changes in the NanoClaw folder, because its updater refuses uncommitted ones; the `grep` shows the file, the tool list shows the process.
 
+**T16 rework 1** (lead, 2026-12-28, after the first review):
+- **NanoClaw's start check.** `src/index.ts` calls `enforceUpgradeTripwire()`: the host stops if commit or tree differ from `data/upgrade-state.json`. So after each commit of Inky's changes, and after a successful build, the guide has the user run `pnpm exec tsx scripts/upgrade-state.ts set` (`docs/upgrade-recovery.md`, "If you committed a local customization"), before NanoClaw is started again. The updater also needs a branch (`scripts/update/transaction.ts`, `currentBranch`), so the guide makes one if the pinned commit was checked out without.
+- **U9 keeps apart from the real calendar by its calendar ID.** Undo records name their calendar and are refused for another (`undo.ts`). `scripts/u9-gate.ts` starts only if `calendar.id` in `settings.yaml` is `u9-made-up`; the guide has the user set it before U9 and set their own again after. A forgotten one fails safely: Google knows no such calendar. No file is moved or deleted.
+- **Judging the log.** A console command `list` in `u9-gate.ts` prints the made-up events as they are now, with title and times.
+- **Instructions.** After `refused`, a wrongly written value (a date format, for example) may be corrected to what the user meant; nothing else. Times the user gives are in the zone that calendar results name.
+- **Tests.** One key sentence for each of R13.2 to R13.10 is fixed, the user's own rules among them; and the breaks the review found unnoticed in `u9-gate.ts`, `package.json` and the guide, where a short test can see them.
+
 Tests (`tests/instructions.test.ts` unless said):
 - R13.1: a section for every ID from R13.2 to R13.10; the reviewer checks the sentences.
 - R13.11: two fresh homes, with and without `instructions.md`: the same operation list, `policy.yaml` bytes, and question, "stop" and result texts (codes and IDs normalised). No file under `src/gate`, `src/server` or `src/calendar` mentions the instructions.

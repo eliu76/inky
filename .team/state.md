@@ -16,7 +16,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
 | T6 | done | backend-dev | 3 | Reviewer PASS on the fourth review. One minor finding moved to T7 |
-| T16 | review | reviewer | 0 | Personality (R13 Part A) built and simplified; lead's run: 2654 pass, 1 skipped, 29 of 29 blocked, both patches apply to a clean pinned copy. First review sent |
+| T16 | rework | backend-dev | 1 | Personality (R13 Part A) built and simplified; lead's run: 2654 pass, 1 skipped, 29 of 29 blocked, both patches apply to a clean pinned copy. Review 1 FAIL: the guide's commit in NanoClaw stops it from starting; the rest minor; rework 1 sent |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
@@ -223,3 +223,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: T16 simplified. The lead undid one edit: "Ask before changing anything the user did not ask for" stays in the instructions, as it is the user's own rule.
 - 2026-12-28: The simplifier worked outside its own scratch folder, deleted `mut` there (a throwaway copy for break tests of finished agents) and for a moment broke files of the working tree for its tests. Checked: working tree, patches and NanoClaw clone intact, the running review not affected. From now on each prompt names the exact folder.
 - 2026-12-28: For T18: export `atTime` from src/time.ts for scripts/u9-gate.ts; share the MCP client set-up of the tests.
+- 2026-12-28: T16 review 1 FAIL. Major, in the guide only, and caused by the lead's step 6 in the plan: a commit in the NanoClaw folder makes it refuse to start until its record is renewed (read and confirmed by the lead in the pinned source). Minor: undoing a made-up cancel after U9 creates the made-up event on the real calendar; solved by a calendar ID of its own for U9. Details in the plan, "T16 rework 1".
