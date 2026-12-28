@@ -214,10 +214,11 @@ describe('the setup guide', () => {
       gate: 'node src/main.ts gate',
       init: 'node src/main.ts init',
       u9: 'node scripts/u9-gate.ts',
+      confirm: 'node src/main.ts confirm',
     });
     const named = [...guide.matchAll(/^ +pnpm run (\S+)$/gm)].map(([, name]) => name!);
     // "build" is NanoClaw's.
-    expect([...new Set(named)].sort()).toEqual(['build', 'gate', 'init', 'u9']);
+    expect([...new Set(named)].sort()).toEqual(['build', 'confirm', 'gate', 'init', 'u9']);
   });
 
   test("U9's search of the log finds every kind of change", () => {

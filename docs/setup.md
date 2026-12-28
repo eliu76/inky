@@ -3,7 +3,7 @@
 Do the steps in order. Each says what you should see. If you see something else, stop there.
 
 **Nothing here has been run on real services.** NanoClaw, Telegram and Google have never been
-tried with Inky. The checks U1 to U10 are yours to do. **Check this** marks a fact that could not be
+tried with Inky. The checks U1 to U11 are yours to do. **Check this** marks a fact that could not be
 confirmed, and where to look.
 
 Use made-up events only, until every check has passed.
@@ -95,6 +95,10 @@ In the gate's window:
 You should see `No calendar is connected: ...`, `The morning summary is off.` and
 `The gate is running.` Leave the window open. Closing it ends Inky.
 
+The window also says `NanoClaw is not confirmed, so the assistant's requests are refused. Do step 8
+of docs/setup.md, then run: pnpm run confirm`. That is as it should be: you confirm after step 8,
+and until then the window says it at each start of the gate.
+
 In the chat with Inky's bot:
 
 | Send | You should see |
@@ -102,7 +106,7 @@ In the chat with Inky's bot:
 | `hello` | `That did not answer a question, so nothing was changed.` |
 | `stop` | `Stopped. ...` |
 | `/start` | It says that nothing was changed and Inky is still stopped |
-| `start` | `Started. Inky can act again. ...` |
+| `start` | `Started. Inky can act again. ...`, then `Requests from the assistant are still refused, because its tool limit is not confirmed.` |
 
 This is the first half of U3. **Check this:** Telegram sends `/start` by itself when you press
 Start. It must never turn Inky on again.
@@ -137,8 +141,8 @@ gate's window press Ctrl+C, then:
     set -a; . ~/inky-secrets.env; set +a
     pnpm run gate
 
-You should see `The gate is running.` without the "No calendar" line. A wrong Google value only
-shows later, when the assistant first reads the calendar.
+You should see `The gate is running.` without the "No calendar" line. The line about NanoClaw is
+still there. A wrong Google value only shows later, when the assistant first reads the calendar.
 
 ## 6. Install NanoClaw (U1)
 
@@ -237,7 +241,9 @@ not running. **Repeat it each time you start the gate again**: see "Restarting I
 ## 8. Check the limits (U4)
 
 The gate must be running. Do this step again **after every NanoClaw update or setup run**, but
-first follow "After a NanoClaw update".
+first follow "After a NanoClaw update". Do it again too after anything else that builds a new
+container image (such as `bin/ncl groups restart --id ID --rebuild`), and when you move NanoClaw's
+folder or point a link to it somewhere else. Each time, end with "Confirm NanoClaw" below.
 
 The `grep` below shows that the file holds the limit. The list of tools shows that the running
 assistant has it. You need both.
@@ -283,6 +289,47 @@ two Inky folders with `writable=false`, nothing from `~/.inky/state` or
 
 Last, open the credential gateway's list of secrets. It must hold no Google value and not Inky's
 bot token.
+
+### Confirm NanoClaw
+
+Do this only when everything above in step 8 was as written. With it you tell Inky that the
+assistant's code, as it is in NanoClaw now, is the one you checked. From then on Inky looks at that
+code before each request of the assistant. **Until you confirm, Inky refuses everything the
+assistant asks for.**
+
+The first time, see the refusal before you lift it. In the assistant's chat ask
+`what is on my calendar tomorrow?`. The assistant cannot tell you. Inky's bot says
+`I cannot tell whether the assistant still has its tool limit: NanoClaw has not been confirmed as
+checked. ...`. It says this once, so not again if the assistant has asked for something since the
+gate started.
+
+Then, in a window that is in the folder of this repository (not the gate's, which is busy, and
+without your secrets file):
+
+    pnpm run confirm
+
+It looks in `~/nanoclaw`. If your NanoClaw is in another folder, run this instead, with that
+folder's full path, and name it every time you confirm:
+
+    pnpm run confirm -- "FOLDER"
+
+You should see `NanoClaw's folder: ...` and `The assistant's code in it: ...`, then the question
+`Did every check of step 8 in docs/setup.md pass with this NanoClaw? Type "yes" to record it:`.
+Check that the folder is the NanoClaw you use, type `yes` and press Enter. You should see
+`Recorded: Inky takes this code as checked.`
+
+`Nothing was recorded.` means that an earlier confirmation, if there is one, still stands. The same
+line says why.
+
+Ask for tomorrow's events again. They come. If Inky's bot had warned you, it now also says
+`NanoClaw's code holds the confirmed tool limit again. ...`. You restarted the assistant at the
+start of this step, so there is nothing more to do.
+
+A restart of Inky or of the computer needs no new confirmation.
+
+**If you set up Inky before this check existed:** get the new version of this repository, run
+`pnpm install`, restart Inky (see "Restarting Inky"), do step 8 and confirm. Until then the
+assistant's requests are refused.
 
 ## 9. The other checks
 
@@ -354,7 +401,8 @@ Do these in order.
 1. **Update the program first.** Get the new version of this repository, run `pnpm install`, and
    restart Inky (see "Restarting Inky"). An older program refuses a settings file with an entry it
    does not know, and then refuses everything. So before you go back to an older version, take the
-   `summaryTime` line out.
+   `summaryTime` line out. After the update, the assistant's requests are refused until you have
+   done step 8 and confirmed NanoClaw.
 2. Open `~/.inky/config/policy.yaml` (`nano`). Under `actions:`, after the `find_free_time` line,
    add this line, with two spaces in front like its neighbours:
 
@@ -498,7 +546,11 @@ these in order, as in step 7:
 4. Run `pnpm exec tsx scripts/upgrade-state.ts set`: you vouch for this version.
 5. Start the gate.
 6. Run `bash setup/lib/restart.sh`, then `bin/ncl groups restart --id ID`.
-7. Do step 8 again.
+7. Do step 8 again, and confirm NanoClaw at its end.
+
+If the update changed the assistant's code, Inky refuses the assistant's requests until you have
+confirmed. If it did not, Inky takes them as soon as the gate runs. Do step 8 either way: an update
+can change what the check does not notice.
 
 ### Going back to before an update
 
@@ -537,8 +589,82 @@ with `git reset` alone (NanoClaw warns that the newer data would stay). Keep the
 get help with what it printed.
 
 When it says `rolled-back`, do the checks and the numbered steps above again, from the `cp` line.
+(If you came from "When the tool limit is lost", keep to the order there.)
 An update by NanoClaw's setup saves no such copy: **no way back from it is confirmed**, so keep the
 gate ended.
+
+## When the tool limit is lost
+
+Inky's bot, or the gate's window, says `Warning: NanoClaw's code no longer holds the assistant's
+tool limit.` The assistant may then be able to run commands and use the web. Inky refuses
+everything it asks for. `start` does not change this, and neither does a restart. "stop", your answers to questions already open, and the morning summary work as before.
+
+**Do not write to the assistant.** Then do these in this order:
+
+1. **End the gate** (Ctrl+C in its window). This also cancels open questions.
+2. **Put the limit back**, or go back to the earlier NanoClaw.
+   - To put it back: the `cp` line and the two checks of "After a NanoClaw update", with `git apply`
+     for each patch that is missing, then its numbered steps 1 to 4.
+   - To go back: see "Going back to before an update". When it says `rolled-back`, do the lines just
+     above.
+   - If neither works, keep the gate ended.
+3. **Restart the assistant**, in `~/nanoclaw`: `bash setup/lib/restart.sh`, then
+   `bin/ncl groups restart --id ID`. An assistant that already runs keeps the old code until then.
+4. **Only now start the gate** (part 1 of "Restarting Inky").
+5. Do step 8 and confirm NanoClaw.
+
+If the code is again exactly the one you had confirmed, Inky takes requests as soon as the gate
+runs, and the window has no line about NanoClaw.
+
+While the limit was gone, the assistant could have done things that Inky does not see, and could
+read `~/.inky/config`, with your guests' addresses. If it may have run in that time, give it a fresh
+start: see "Making a new agent group".
+
+## When the tool limit is not confirmed
+
+Inky's bot says `I cannot tell whether the assistant still has its tool limit: ...`, and the gate's
+window says the same or `NanoClaw is not confirmed, ...`. Nothing may be wrong, but until it is
+clear Inky refuses everything the assistant asks for. The bot says it at the first request it
+refuses, then not again until something changes or the gate is restarted.
+
+If you have just updated NanoClaw or run its setup, follow "After a NanoClaw update", which ends
+with the confirmation. Otherwise find the reason:
+
+| The reason given | What to do |
+|---|---|
+| `NanoClaw has not been confirmed as checked.` | Do step 8 and confirm |
+| `The record of the confirmed NanoClaw code is damaged or cannot be read.` | Do step 8 and confirm. That writes the record anew. Do not edit it |
+| `NanoClaw's code has changed since it was confirmed.` | Find out what changed it: in `~/nanoclaw`, `git status` and `git log` list most changes. Then do step 8 and confirm. Any new or changed file counts, also one an editor left behind |
+| `NanoClaw's code cannot be read in full.` | Make the folder `container/agent-runner/src` in NanoClaw's folder readable for you again. A link or anything else that is not a plain file or folder inside it also counts. If you moved NanoClaw, do step 8 and confirm its new place with `pnpm run confirm -- "FOLDER"` |
+| `The look at NanoClaw's code took too long.` | Ask the assistant again: each request looks anew. If it goes on, check the disk, and keep NanoClaw in your Linux home, not under `/mnt/c` |
+
+Step 8 begins with a restart of the assistant. Do not leave it out: confirming does not change what
+a running assistant has loaded.
+
+## What the safety check does not notice
+
+The check reads one folder of files, the assistant's code in NanoClaw. It does not ask Docker or the
+assistant anything. So it does **not** notice:
+
+- **An assistant that still runs older code**, for example one that started without the limit,
+  before you put it back. Restart the assistant after a repair, and before you confirm.
+- **A second assistant (agent group) with looser settings**, such as another provider or one more
+  tool server. Or the same change to yours. Add none (step 7).
+- **A new container image**, or a new Claude program that treats the same settings differently. Only
+  step 8 shows which tools the assistant has.
+- **Another NanoClaw than the one you confirmed.** Inky keeps to the folder it was given. If the
+  one you use is now elsewhere (moved, copied, or a link pointed to another place) and the old
+  folder is still there unchanged, Inky sees nothing wrong.
+- The "stop" relay, the credential gateway and the folders the assistant can write to (steps 8
+  and 9).
+
+Also:
+
+- It finds an accident, not an attacker. Whoever already runs programs on your computer as you can
+  change the code, the record of what you confirmed, or the gate.
+- It sees a loss after it happened, within about 70 seconds, or at the assistant's next request.
+  Inky closes only its own door, the calendar. It cannot end the assistant or cut its internet.
+- While the gate is ended, nothing is checked. Ending it before an update stays the rule.
 
 ## Making a new agent group
 
@@ -588,6 +714,9 @@ not empty (see U9).
 
 **The assistant has no calendar tools:** restart it (part 2 of "Restarting Inky").
 
+**The assistant says `Inky cannot confirm the assistant's tool limit`:** see "When the tool limit is
+lost" if Inky's bot warned of that, otherwise "When the tool limit is not confirmed".
+
 **Never delete `~/.inky/state`** or other files in it, except as above. **Never put back an old
 copy of it**, for example from a backup: that can undo a `stop`. If you did, send `stop` again.
 
@@ -610,12 +739,14 @@ Look at <https://core.telegram.org/bots/api> for Telegram. Each line says how to
 | A container can use a socket in a read-only folder | U4: the eight tools are there |
 | The two patches work inside a running NanoClaw | U3 and U4 |
 | The instructions reach the model, and it follows them | U9 |
+| A running assistant keeps the code it loaded when it started | Nothing to do: restart the assistant where this guide says so |
+| Only an update, a setup run or you write into the assistant's code | U11, and daily use: no `code has changed` without one of these |
 
 ## U9. Personality
 
 This check is about how the assistant talks and behaves. It needs your real model, so only you can
 do it. It uses a **made-up calendar** with made-up events: your real calendar is not read or
-changed.
+changed. NanoClaw must be confirmed (step 8).
 
 ### Check that the instructions are in place
 
@@ -743,3 +874,45 @@ the coming days, one of them all day and one with a place. The gate must be runn
    at the set time, and nothing from 21:00 to 07:00.
 
 If a day is not as written here, look at the log (see "A day with no summary").
+
+## U11. Safety check for the tool limit
+
+This check needs your real NanoClaw, so only you can do it. Use made-up events. Do steps 1 to 8
+first. It has only been tried with made-up folders and a fake chat.
+
+In the commands, `INKY` and `ID` are as in step 7. Run `git` in `~/nanoclaw`, where
+`git status --porcelain` must print nothing before you start.
+
+1. **Before and after you confirm.** You did this in "Confirm NanoClaw" (step 8). **You should have
+   seen** the refusal and the reason in Inky's bot, and tomorrow's events after you confirmed.
+2. Run `bin/ncl groups restart --id ID`, then ask for tomorrow's events. **You should see** them,
+   not noticeably slower than before.
+3. **A change that keeps the limit.** Add an empty line to the code, and ask again:
+
+       echo >> container/agent-runner/src/providers/claude.ts
+
+   **You should see** no events, and in Inky's bot `I cannot tell ...: NanoClaw's code has changed
+   since it was confirmed.` Then take the line out, and restart the assistant:
+
+       git checkout -- container/agent-runner/src/providers/claude.ts
+       bin/ncl groups restart --id ID
+
+   Ask again. **You should see** the events, and in Inky's bot `NanoClaw's code holds the confirmed
+   tool limit again. ...`.
+4. **The limit gone.** First end the assistant, and from here **do not write to it** until the patch
+   is back, so that none runs without the limit:
+
+       bin/ncl groups restart --id ID
+
+   Take the patch out:
+
+       git apply --reverse INKY/nanoclaw/patches/limit-tools.patch
+
+   **You should see** the warning in Inky's bot within about 70 seconds. Put the patch back:
+
+       git apply INKY/nanoclaw/patches/limit-tools.patch
+       git status --porcelain
+
+   The second command prints nothing. **You should see** within about a minute that Inky's bot says
+   the limit is there again. Then restart the assistant (`bin/ncl groups restart --id ID`) and ask.
+   **You should see** the events.
