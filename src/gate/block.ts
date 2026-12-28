@@ -139,4 +139,16 @@ export type Block<C, R, W> = Readonly<{
   misdirects?(connected: string, proposal: FrozenProposal): Refused | undefined;
   words: Words;
   open(parts: OpenParts): Opened<R, W>;
+  /** A message that the gate sends the user once a day. */
+  daily?: Readonly<{
+    /** The policy line that permits the message; also in `actions`. */
+    action: string;
+    /** The policy line of the read; also in `actions`. */
+    reads: string;
+    /** Never rejects. `read` is false if the text says that it could not be read. */
+    message(
+      source: Source<R> | undefined,
+      day: { date: string; timeZone: string },
+    ): Promise<{ text: string; read: boolean }>;
+  }>;
 }>;

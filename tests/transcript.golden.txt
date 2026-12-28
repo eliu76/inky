@@ -211,6 +211,7 @@ answer: {
     "actions": {
       "read_calendar": "allow",
       "find_free_time": "allow",
+      "send_summary": "allow",
       "create_event": {
         "solo": "allow",
         "others": "ask"
@@ -836,6 +837,7 @@ answer: {
     "actions": {
       "read_calendar": "allow",
       "find_free_time": "allow",
+      "send_summary": "allow",
       "create_event": {
         "solo": "allow",
         "others": "ask"
@@ -991,6 +993,7 @@ answer: {
     "actions": {
       "read_calendar": "allow",
       "find_free_time": "allow",
+      "send_summary": "allow",
       "create_event": {
         "solo": "allow",
         "others": "ask"

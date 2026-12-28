@@ -14,6 +14,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const expected = {
   read_calendar: 'allow',
   find_free_time: 'allow',
+  send_summary: 'allow',
   create_event: { solo: 'allow', others: 'ask' },
   move_event: { solo: 'allow', others: 'ask' },
   cancel_event: { solo: 'ask', others: 'ask' },

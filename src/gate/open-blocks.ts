@@ -43,6 +43,7 @@ export function openBlocks(
       ['actions', () => list(block.actions) && block.actions.length > 0],
       ['actions', () => !actions.some((action) => block.actions.includes(action))],
       ['actions', () => readsOnOwnLines(block)],
+      ['daily', () => dailyOnOwnLines(block)],
       ['words', () => [block.words.details, block.words.askedAgain].every(isFunction)],
       ['words', () => [block.words.summary, block.words.tooLong].every(isFunction)],
       ['data', () => said(block.data.reads) && said(block.data.keeps) && list(block.data.wants)],
@@ -79,6 +80,10 @@ export function openBlocks(
   }
   return { opened, refused };
 }
+
+/** So is what is sent each day. */
+const dailyOnOwnLines = ({ daily, actions }: AnyBlock) =>
+  !daily || [daily.action, daily.reads].every((action) => actions.includes(action));
 
 /** A read is decided by one of the block's own policy lines, never by another's. */
 const readsOnOwnLines = ({ operations, actions }: AnyBlock) =>

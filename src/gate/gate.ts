@@ -23,7 +23,7 @@ import { openBlocks } from './open-blocks.ts';
 import { loadPolicy, type Policy } from './policy.ts';
 import { operationsOf, parseRequest, whyInvalid, type Operations } from './requests.ts';
 import { runApproved, sendNow, STOPPED_UNSENT, unknownResult, type Sending } from './send.ts';
-import { loadSettings } from './settings.ts';
+import { loadSettings, type Settings } from './settings.ts';
 
 /**
  * The name under which the server hands over a message that it turned down, so that it is logged.
@@ -325,6 +325,22 @@ export class Gate implements GateApi {
       const { $schema: _, ...inputSchema } = z.toJSONSchema(fields);
       return { name, description, inputSchema };
     });
+  }
+
+  /** What is sent each day, if a block has such a message. */
+  daily() {
+    const block = this.#blocks.find((one) => one.daily);
+    if (!block?.daily) return undefined;
+    const { action, reads, message } = block.daily;
+    return {
+      action,
+      reads,
+      message: (operation: Operation, day: Parameters<typeof message>[1], settings: Settings) => {
+        const unfit = block.refuses?.(this.#connectedTo(), settings);
+        const own = block === this.#owner && !unfit;
+        return message(own ? this.#source(operation) : undefined, day);
+      },
+    };
   }
 
   /** What the blocks change, as the gate's own sentences name it. */

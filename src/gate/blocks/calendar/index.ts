@@ -8,6 +8,7 @@ import type { OneWrite } from './perform.ts';
 import { WRONG_CALENDAR } from './problems.ts';
 import { words } from './question.ts';
 import { answerRead, type ReadOnlyCalendar } from './read.ts';
+import { dayMessage } from './summary.ts';
 import { runUndo, undoCheck } from './undo.ts';
 import { UndoStore } from './undo-store.ts';
 import { runWrite, type WriteRequest } from './write.ts';
@@ -48,7 +49,9 @@ export const calendar: Block<Connection, Reader, Writer> = {
     'undo_create',
     'undo_move',
     'undo_cancel',
+    'send_summary',
   ],
+  daily: { action: 'send_summary', reads: 'read_calendar', message: dayMessage },
   outsideText: ['title', 'description', 'location', 'guestNames'],
   data: {
     reads: "The events of the calendar named in the settings, and the owner's guest list.",

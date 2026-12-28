@@ -4,7 +4,7 @@
 //   $INKY_HOME/config/   policy.yaml, settings.yaml    written by the owner, read by the gate
 //                        instructions.md               the assistant's; the gate never reads it
 //   $INKY_HOME/state/    id, stop.json, undo.json, limit.json, actions.jsonl, telegram.json,
-//                        lock.N                        the gate only
+//                        summary.json, lock.N          the gate only
 //   $INKY_HOME/run/      inky.sock, relay.js           all the assistant gets, with config/
 //   $INKY_HOME/control/  stop.sock                     never mounted in a container
 
@@ -29,6 +29,7 @@ import { TelegramChat } from './chat/telegram.ts';
 import { CalendarGuard } from './gate/calendar-guard.ts';
 import { ChatRoute } from './gate/chat.ts';
 import { connectGate, type Connector } from './gate/connect.ts';
+import { Daily, unpermitted } from './gate/daily.ts';
 import { countPathBeside, createCount } from './gate/limit.ts';
 import { assistantApi } from './gate/gate.ts';
 import { ActionLog, assertRuntimeLocation, LogError } from './gate/log.ts';
@@ -78,6 +79,7 @@ export function layout(home: string) {
     relay: join(run, 'relay.js'),
     stopSocket: join(control, 'stop.sock'),
     chatOffset: join(state, 'telegram.json'),
+    summaryDates: join(state, 'summary.json'),
   };
 }
 
@@ -286,6 +288,20 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     });
     const route =
       chat && new ChatRoute({ gate, port: chat, clock, log, settingsPath: paths.settings });
+    const job = gate.daily();
+    const daily =
+      route &&
+      job &&
+      new Daily({
+        clock,
+        job,
+        route,
+        guard,
+        log,
+        config,
+        datePath: paths.summaryDates,
+        say,
+      });
     // Left by a gate that did not end cleanly. The lock says that no other gate is using them.
     for (const socket of [paths.stopSocket, paths.socket]) {
       if (lstatSync(socket, { throwIfNoEntry: false })) unlinkSync(socket);
@@ -307,6 +323,17 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
         'No chat is connected (no TELEGRAM_BOT_TOKEN): nothing that needs your approval can run, "start" cannot be sent, and "stop" only through control/stop.sock.',
       );
     }
+    if (job && settings.ok) {
+      const { summaryTime, timezone } = settings.settings;
+      if (summaryTime === undefined) say('The morning summary is off.');
+      else {
+        say(`The morning summary is on, at ${summaryTime} (${timezone}).`);
+        if (!policy.ok || unpermitted(policy.policy, job)) {
+          say('The policy does not allow the morning summary, so none is sent.');
+        }
+        if (!chat) say('No chat is connected, so the morning summary cannot be sent.');
+      }
+    }
     if (gate.stopped) say('Inky is stopped.');
     say(`The gate is running. The assistant's socket: ${paths.socket}`);
 
@@ -314,6 +341,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       gate.tick();
       if (route) route.tick();
       else gate.retryStopSave();
+      daily?.tick();
     };
     const timer = setInterval(tick, TICK_MS);
     const close = async () => {
@@ -321,12 +349,14 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       telegram?.stopTaking();
       route?.close();
       const served = server.close();
+      daily?.close();
       // A write under way ends here, as unknown.
       gate.close();
       const ended = async () => {
         await served;
         await gate.idle();
         await route?.idle();
+        await daily?.idle();
       };
       if (!(await endsWithin(ended(), CLOSE_WAIT_MS))) {
         say('Inky ends before all it had begun has finished. Check your calendar and the log.');
@@ -345,7 +375,9 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     return {
       socketPath: paths.socket,
       tick,
-      idle: async () => route?.idle(),
+      idle: async () => {
+        await Promise.all([route?.idle(), daily?.idle()]);
+      },
       close: () => (closing ??= close()),
     };
   } catch (error) {
