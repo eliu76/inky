@@ -54,9 +54,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T26 | done | lead | 0 | Attacks A30 to A35 and the permitted day. Read and applied by the lead: 2877 pass, 1 skipped, 35 of 35 blocked |
 | T27 | done | lead | 0 | Setup guide and U10. Read and applied by the lead; docs only |
 | I2 | doing | lead | 0 | Safety check for the tool limit, small version (plan 13.10), approved by the user with the stricter expectation in tests/access.test.ts |
-| T28a | doing | backend-dev | 0 | The check itself, not wired (tasks/t28a.md) |
-| T29 | todo | backend-dev | 0 | The gate refuses unless the limit is confirmed. Needs T28a. One review with T30, T31 |
-| T31 | todo | backend-dev | 0 | `pnpm run confirm`. Needs T28a |
+| T28a | done | lead | 0 | The check itself, not wired (`src/tool-limit/`, 157 lines). Read and applied by the lead: 2883 pass, 1 skipped, 35 of 35 blocked. One gap goes into T31: "lost" must win when the folder cannot be read in full |
+| T29 | doing | backend-dev | 0 | The gate refuses unless the limit is confirmed (tasks/t29.md). One review with T30, T31 |
+| T31 | doing | backend-dev | 0 | `pnpm run confirm`, and the gap of T28a (tasks/t31.md) |
 | T30 | todo | backend-dev | 0 | Warnings in the chat and the window. Needs T29 |
 | T32 | todo | backend-dev | 0 | Attacks. Needs T29 |
 | T33 | todo | backend-dev | 0 | Setup guide and U11. Needs T30, T31 |
