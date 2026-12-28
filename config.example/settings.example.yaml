@@ -6,3 +6,4 @@ calendar: { provider: none, id: primary } # none | google
 workHours: { days: [mon, tue, wed, thu, fri], start: '09:00', end: '17:00' }
 guests:
   - { name: Sam Rivera, email: sam@example.com }
+# summaryTime: '07:30' # sends today's events to your gate chat once a day; from 07:00 to 20:59
