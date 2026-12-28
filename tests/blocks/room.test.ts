@@ -17,7 +17,9 @@ import { ChatRoute } from '../../src/gate/chat.ts';
 import { Gate } from '../../src/gate/gate.ts';
 import { createCount, type Place } from '../../src/gate/limit.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
+import { MAX_MESSAGE_LENGTH } from '../../src/gate/message.ts';
 import { createState, StopState } from '../../src/gate/stop.ts';
+import type { GateResponse } from '../../src/types.ts';
 import { FakeLamps, lampBlock } from './testblock.ts';
 
 const file = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
@@ -37,6 +39,8 @@ let chat: FakeChat;
 let entries: LogEntry[];
 let said: string[];
 let gate: Gate;
+/** The next log write fails. */
+let failWrite: boolean;
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'inky-room-'));
@@ -44,11 +48,12 @@ beforeEach(() => {
   lamps = new FakeLamps();
   entries = [];
   said = [];
+  failWrite = false;
 });
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 /** The calendar and, beside it, the lamps or what a test makes of them. */
-function boot(second: AnyBlock = lampBlock(lamps), on?: string[]): Gate {
+function boot(second: AnyBlock = lampBlock(lamps), on?: string[], first?: AnyBlock): Gate {
   const at = (name: string) => join(folder, name);
   const lines = '  switch_lamp: { solo: allow, others: ask }\n  lamp_state: allow\n';
   writeFileSync(at('policy.yaml'), file('policy.yaml').replace('actions:\n', `actions:\n${lines}`));
@@ -59,7 +64,15 @@ function boot(second: AnyBlock = lampBlock(lamps), on?: string[]): Gate {
   const guard = new CalendarGuard(new StopState(at('stop.json'), clock));
   calendar = new FakeCalendar({ beforeRequest: guard.beforeRequest });
   chat = new FakeChat({ clock });
-  const log = { write: (entry: LogEntry) => void entries.push(entry) };
+  const log = {
+    write: (entry: LogEntry) => {
+      if (failWrite) {
+        failWrite = false;
+        throw new Error('disk full');
+      }
+      entries.push(entry);
+    },
+  };
   gate = new Gate({
     clock,
     log,
@@ -67,7 +80,7 @@ function boot(second: AnyBlock = lampBlock(lamps), on?: string[]): Gate {
     calendar,
     config: { policyPath: at('policy.yaml'), settingsPath: at('settings.yaml') },
     undoPath: at('undo.json'),
-    blocks: [...BLOCKS, second],
+    blocks: [...(first ? [first] : []), ...BLOCKS, second],
     on,
     say: (line) => said.push(line),
   });
@@ -99,6 +112,7 @@ describe('the common rules hold for the made-up block (R24)', () => {
     await lamp();
     expect(before).toBe('allow');
     expect(lamps.switched).toEqual(['hall', 'hall']);
+    await gate.handle('lamp_state', {}, ctx);
     // Nothing of the calendar ran, and nothing of its connection was handed over.
     expect(calendar.requests).toEqual([]);
     expect(lamps.handed.filter((one) => one !== undefined)).toEqual([]);
@@ -159,7 +173,8 @@ describe('the common rules hold for the made-up block (R24)', () => {
 type Steps = {
   take(): Place;
   lower(limit: number): void;
-  log(action?: string): void;
+  failWrite(): void;
+  log(action?: string, decision?: LogEntry['decision']): void;
   send(action?: string): Promise<unknown>;
 };
 
@@ -172,6 +187,22 @@ test.each<[string, string, number, (steps: Steps) => unknown]>([
     'limits.changes_without_code_per_hour',
     0,
     (s) => (s.take(), s.lower(1), s.log(), s.send()),
+  ],
+  ['could not write its log', 'not_logged', 0, (s) => (s.take(), s.failWrite(), s.log(), s.send())],
+  [
+    'logs something else than "allow"',
+    'not_logged',
+    0,
+    (s) => (s.take(), s.log('switch_lamp', 'result'), s.send()),
+  ],
+  [
+    'changes its place',
+    'internal_error',
+    0,
+    (s) => {
+      const place = s.take();
+      if (place.ok) place.within = () => true;
+    },
   ],
   [
     'gave its place back',
@@ -210,7 +241,9 @@ test.each<[string, string, number, (steps: Steps) => unknown]>([
       const policy = readFileSync(path, 'utf8');
       writeFileSync(path, policy.replace(/(per_hour:) \d+/, `$1 ${limit}`));
     },
-    log: (action = 'switch_lamp') => void context.log({ action, decision: 'allow', rule: 'r' }),
+    failWrite: () => void (failWrite = true),
+    log: (action = 'switch_lamp', decision = 'allow') =>
+      void context.log({ action, decision, rule: 'r' }),
     send: (action = 'switch_lamp') => {
       const ruled = { action, subject: 'solo', within: () => true } as const;
       return context.send('Switch a lamp', ruled, async () => {
@@ -234,7 +267,91 @@ test.each<[string, string, number, (steps: Steps) => unknown]>([
   expect(rules().at(-1)).toBe(rule);
 });
 
+/** The lamps, running `run` for a request that takes a place, logs and sends. */
+function taking(
+  sent: () => Promise<GateResponse>,
+  after: (place: Place & { ok: true }, send: () => Promise<GateResponse>) => Promise<GateResponse>,
+): AnyBlock {
+  const made = lampBlock(lamps);
+  return {
+    ...made,
+    open: (parts) => ({
+      ...made.open(parts),
+      run: async (_, context) => {
+        const place = context.take();
+        if (!place.ok) return { status: 'needs_input', actionId: context.actionId, message: 'no' };
+        context.log({ action: 'switch_lamp', decision: 'allow', rule: 'r' });
+        const ruled = { action: 'switch_lamp', subject: 'solo', within: place.within } as const;
+        return after(place, () => context.send('Switch a lamp', ruled, sent));
+      },
+    }),
+  };
+}
+
+const answered = (more: object) => async () =>
+  ({ actionId: entries.at(-1)!.actionId, ...more }) as GateResponse;
+const done = answered({ status: 'ok', result: {} });
+const broken = async () => Promise.reject(new Error('broken'));
+const unreached = answered({ status: 'failed', reason: 'not_connected', message: 'no' });
+
+// R24.1: with a limit of 1, the next change is asked about exactly if the first still counts.
+test.each<[string, string, () => Promise<GateResponse>, 'before' | 'after']>([
+  ['counts after "ok"', 'pending_approval', done, 'after'],
+  ['counts if given back during a send that then answers "ok"', 'pending_approval', done, 'before'],
+  ['counts if the result is unknown', 'pending_approval', broken, 'after'],
+  ['is free if the answer says nothing changed', 'ok', unreached, 'after'],
+  ['is free if given back during a send that changed nothing', 'ok', unreached, 'before'],
+])('a place given back %s', async (_, next, send, when) => {
+  let giveBack = () => {};
+  const sent = async () => {
+    if (when === 'before') giveBack();
+    return send();
+  };
+  boot(
+    taking(sent, async (place, go) => {
+      giveBack = place.giveBack;
+      try {
+        return await go();
+      } finally {
+        if (when === 'after') giveBack();
+      }
+    }),
+  );
+  const path = join(folder, 'policy.yaml');
+  writeFileSync(path, readFileSync(path, 'utf8').replace(/(per_hour:) \d+/, '$1 1'));
+  await lamp();
+  expect(await create()).toMatchObject({ status: next });
+});
+
+test('a block that throws after its send went out is answered "unknown", and logged', async () => {
+  boot(taking(done, async (_, send) => (await send(), broken())));
+  expect(await lamp()).toMatchObject({
+    status: 'failed',
+    reason: 'unknown_result',
+    message: expect.stringContaining('Check your calendar or your lamps.'),
+  });
+  expect(entries.at(-1)).toMatchObject({ decision: 'result', result: 'unknown_result' });
+});
+
+test.each<[string, string[], string]>([
+  ['details that are empty', [], 'internal_error'],
+  ['details that are blank', [' '], 'internal_error'],
+])('a question with %s is not asked', async (_, lines, reason) => {
+  const made = lampBlock(lamps);
+  boot({ ...made, words: { ...made.words, details: () => lines } });
+  expect(await lamp(true)).toMatchObject({ status: 'refused', reason });
+  expect(chat.sent).toEqual([]);
+});
+
+test('"This cannot be undone." is within the length limit', async () => {
+  const made = lampBlock(lamps);
+  boot({ ...made, words: { ...made.words, details: (...[, , , room]) => ['x'.repeat(room)] } });
+  expect(await lamp(true)).toMatchObject({ status: 'pending_approval' });
+  expect(chat.sent.at(-1)).toHaveLength(MAX_MESSAGE_LENGTH);
+});
+
 const block = () => lampBlock(new FakeLamps());
+const connection = { reader: () => null, writer: () => null, id: () => 'lamps' };
 const spec = () => block().operations.get('switch_lamp')!;
 const operations = (name: string, more: object = {}): Partial<AnyBlock> => ({
   operations: new Map([...block().operations, [name, { ...spec(), ...more }]]),
@@ -264,6 +381,18 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
     ['a blank in its data', 'data', { data: { reads: '', keeps: 'Nothing.', wants: [] } }],
     ['no outside text', 'outsideText', { outsideText: undefined }],
     ['a second undo', 'undo', undoing],
+    ['nothing kept', 'data', { data: { reads: 'Lamps.', keeps: '', wants: [] } }],
+    ['a blank wish', 'data', { data: { reads: 'Lamps.', keeps: 'Nothing.', wants: [''] } }],
+    ['a second connection', 'connection', { connection }],
+    [
+      'an open that throws',
+      'open',
+      {
+        open: () => {
+          throw new Error('broken');
+        },
+      },
+    ],
   ])('%s: the block is refused for "%s" (K1)', async (_, part, change) => {
     boot({ ...lampBlock(lamps), ...change });
     expect(said).toEqual([expect.stringContaining(`lamps is incomplete (${part})`)]);
@@ -273,6 +402,29 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
     // The calendar keeps its names and works.
     expect(await create()).toMatchObject({ status: 'ok' });
     expect(lamps.switched).toEqual([]);
+  });
+
+  test.each(['noun', 'words', 'data', 'connection', 'refuses'])(
+    'a part that throws when it is read (%s) does not keep the gate from starting',
+    async (part) => {
+      const get = () => {
+        throw new Error('broken');
+      };
+      boot(Object.defineProperty(lampBlock(lamps), part, { get }));
+      expect(said).toEqual([expect.stringContaining(`incomplete (${part})`)]);
+      expect(await lamp()).toMatchObject({ reason: 'unknown_action' });
+      expect(await create()).toMatchObject({ status: 'ok' });
+    },
+  );
+
+  test.each<[string, Partial<AnyBlock>, string[] | undefined]>([
+    ['off', {}, ['calendar']],
+    ['incomplete', { actions: [] }, undefined],
+  ])('a block that is %s and listed first takes nothing away', async (_, change, on) => {
+    const first = { ...block(), ...operations('create_event'), connection, ...change };
+    boot(block(), on, first);
+    expect(await create()).toMatchObject({ status: 'ok' });
+    expect(calendar.requests).not.toEqual([]);
   });
 
   test('a block that is off is not listed, and the assistant cannot turn it on (K1, K2)', async () => {
@@ -293,12 +445,12 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
 const ATTACKS: Record<string, readonly string[]> = { calendar: ATTACK_IDS };
 
 test('every listed block has its fake and its attacks, and only the calendar is listed', () => {
-  for (const { name } of BLOCKS) {
-    expect(existsSync(new URL(`../../fakes/${name}.ts`, import.meta.url))).toBe(true);
-    expect(ATTACKS[name]?.length).toBeGreaterThan(0);
-  }
   expect(
     BLOCKS.map(({ name }) => name),
     'Before a second block is listed, build R23.3, R23.5 and R25.2 to R25.4, or write down why they do not apply.',
   ).toEqual(['calendar']);
+  for (const { name } of BLOCKS) {
+    expect(existsSync(new URL(`../../fakes/${name}.ts`, import.meta.url))).toBe(true);
+    expect(ATTACKS[name]?.length).toBeGreaterThan(0);
+  }
 });

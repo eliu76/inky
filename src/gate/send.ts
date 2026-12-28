@@ -32,6 +32,9 @@ export type Sending = {
   log(entry: LogEntry): boolean;
 };
 
+export const unknownResult = (noun: string) =>
+  `The action was sent but its result is unknown. Check ${noun}.`;
+
 export type Done = { outcome: 'ran' | 'not_sent'; response: GateResponse };
 
 /**
@@ -232,9 +235,7 @@ export async function sendNow(
     // Nothing changed only if the guard refused and has let nothing at all out meanwhile. A
     // request of other work counts too: in doubt, the result is unknown.
     const unsent = error instanceof StoppedError && gate.guard.requests === before;
-    const message = unsent
-      ? STOPPED_UNSENT
-      : `The action was sent but its result is unknown. Check ${gate.noun}.`;
+    const message = unsent ? STOPPED_UNSENT : unknownResult(gate.noun);
     return {
       outcome: unsent ? 'not_sent' : 'ran',
       response: {

@@ -80,8 +80,9 @@ export function lampBlock(lamps: FakeLamps): Block<never, never, never> {
         {
           fields: z.strictObject({}),
           description: 'Shows the lamps.',
-          read: async (_, { actionId }) => {
+          read: async (_, { actionId, source }) => {
             lamps.onRequest();
+            lamps.handed.push(source);
             return { response: done(actionId) };
           },
         },

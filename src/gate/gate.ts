@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { Clock, GateApi, GateResponse, OperationDef, Refusal, Subject } from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
 import type { Answer, BlockContext, OpenParts, OperationSpec, Opened, Source } from './block.ts';
-import { missingPart } from './block.ts';
+import { holdPlace, openBlocks } from './block.ts';
 import {
   BLOCKS,
   type AnyBlock,
@@ -19,10 +19,10 @@ import { CalendarGuard, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import { ChangeLimit, countPathBeside, type Limited, type Place } from './limit.ts';
 import { entryAbout, type ActionLog, type LogEntry } from './log.ts';
-import type { Context, Words } from './message.ts';
+import { MAX_MESSAGE_LENGTH, type Context, type Words } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
 import { operationsOf, parseRequest, whyInvalid, type Operations } from './requests.ts';
-import { runApproved, sendNow, STOPPED_UNSENT, type Sending } from './send.ts';
+import { runApproved, sendNow, STOPPED_UNSENT, unknownResult, type Sending } from './send.ts';
 import { loadSettings } from './settings.ts';
 
 /**
@@ -216,7 +216,7 @@ export class Gate implements GateApi {
   #opened: ReadonlyMap<AnyBlock, Opened<Reader, Writer>>;
   #operations: Operations;
   /** By operation of a block that is off or incomplete: the rule its refusal is logged with. */
-  #refused = new Map<string, string>();
+  #refused: ReadonlyMap<string, string>;
   /** The one block the connection is for. No other block is handed a reader or a writer. */
   #owner?: AnyBlock;
   #connection?: Connection;
@@ -264,47 +264,31 @@ export class Gate implements GateApi {
     this.#config = config;
     this.#log = parts.log;
     this.#approvals = new Approvals(clock);
-    const listed = parts.blocks ?? BLOCKS;
-    this.#owner = listed.find((block) => block.connection);
     this.#connection = parts.calendar;
-    const given: Omit<OpenParts, 'ask'> = {
+    const given: Omit<OpenParts, 'ask' | 'connected'> = {
       clock,
       guard,
       config,
       undoPath,
-      connected: this.#connectedTo(),
       limited: this.#limited,
       tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
     };
-    const opened = new Map<AnyBlock, Opened<Reader, Writer>>();
-    const say = parts.say ?? console.error;
-    // With what the gate has for itself.
-    const names = new Set(['get_policy', 'undo', REFUSED_MESSAGE]);
-    const taken = { operations: names, actions: new Set<string>() };
-    for (const block of listed) {
-      let part = missingPart(block, taken);
-      const off = parts.on?.includes(block.name) === false;
-      if (!part && !off) {
+    const { opened, refused, owner } = openBlocks(parts.blocks ?? BLOCKS, {
+      on: parts.on,
+      // With what the gate has for itself.
+      own: ['get_policy', 'undo', REFUSED_MESSAGE],
+      connection: this.#connection,
+      parts: (block, connected) => {
         const ask: OpenParts['ask'] = (asked, about) => this.#askInChat(block, asked, about);
-        const one = block.open({ ...given, ask });
-        // Until there is a shared index of what can be undone, only one block may undo.
-        if (one.undo && [...opened.values()].some(({ undo }) => undo)) part = 'undo';
-        else opened.set(block, one);
-      }
-      const rule = part ? `block_incomplete:${part}` : off ? 'block_off' : undefined;
-      if (rule) for (const name of block.operations?.keys() ?? []) this.#refused.set(name, rule);
-      if (part) {
-        say(`The block ${block.name} is incomplete (${part}), so all it offers is refused.`);
-        continue;
-      }
-      for (const name of block.operations.keys()) taken.operations.add(name);
-      for (const action of block.actions) taken.actions.add(action);
-    }
+        return { ...given, connected, ask };
+      },
+      say: parts.say ?? console.error,
+    });
+    this.#owner = owner;
+    this.#refused = refused;
     this.#opened = opened;
     this.#blocks = [...opened.keys()];
     this.#operations = operationsOf(this.#blocks);
-    // A name that a block which is on also has stays that block's.
-    for (const name of this.#operations.keys()) this.#refused.delete(name);
     if (undoPath !== undefined) this.#limit = new ChangeLimit(countPathBeside(undoPath), clock);
     this.#execute =
       parts.execute ??
@@ -490,7 +474,8 @@ export class Gate implements GateApi {
         // Begun before the first `await`, so that any later "stop" ends it (R5.4).
         const operation = this.#guard.operation();
         // What one send without a code needs of this request (R24.1). Each is good for one send.
-        let place: (Place & { ok: true }) | undefined;
+        let place: ReturnType<typeof holdPlace> | undefined;
+        const held: ReturnType<typeof holdPlace>[] = [];
         const allowed = new Set<string>();
         const context: BlockContext<Reader, Writer> = {
           clock: this.#clock,
@@ -511,15 +496,21 @@ export class Gate implements GateApi {
             if (!block.actions.includes(action)) return refuse('internal_error', 'not_its_action');
             if (!place) return refuse('internal_error', 'no_place');
             if (!allowed.delete(action)) return refuse('internal_error', 'not_logged');
-            const { within } = place;
+            const spent = place;
             place = undefined;
             const { conversation } = entry;
             const write = { actionId, what, tellsUnknown: true };
-            return this.sendDirect(
+            const { within } = spent;
+            const response = await this.sendDirect(
               operation,
               { ...write, ruled: { ...ruled, action, within, conversation } },
-              block === this.#owner ? send : () => send(NONE),
+              (writer) => {
+                spent.sending();
+                return send(block === this.#owner ? writer : NONE);
+              },
             );
+            spent.answered(response);
+            return response;
           },
           stopped: () => this.stopped,
           requests: () => this.#guard.requests,
@@ -531,19 +522,28 @@ export class Gate implements GateApi {
               limited: { why: 'count_unknown', limit },
             };
             if (!taken.ok) return taken;
-            // A place given back is none to send with.
-            const giveBack = () => {
-              place = undefined;
-              taken.giveBack();
-            };
-            return (place = { ...taken, giveBack });
+            const mine = holdPlace(
+              taken,
+              () => this.#guard.requests,
+              // A place given back is none to send with.
+              () => void (place = place === mine ? undefined : place),
+            );
+            held.push((place = mine));
+            return mine.handed;
           },
           limited: this.#limited,
         };
         const opened = this.#opened.get(block)!;
-        return undoes
-          ? await opened.undo!((request.args as { actionId?: string }).actionId, context)
-          : await opened.run(request, context);
+        try {
+          return undoes
+            ? await opened.undo!((request.args as { actionId?: string }).actionId, context)
+            : await opened.run(request, context);
+        } catch (error) {
+          if (!held.some((one) => one.mayHaveChanged)) throw error;
+          const reason = 'unknown_result';
+          this.#tryWrite({ ...entry, decision: 'result', rule: 'failed', result: reason });
+          return { status: 'failed', actionId, reason, message: unknownResult(this.noun) };
+        }
       }
 
       const decision = decide(policy.policy, entry.action, 'none');
@@ -606,6 +606,10 @@ export class Gate implements GateApi {
   /** A block asks about its own actions only: a "yes" runs in the block that has the action. */
   async #askInChat(block: AnyBlock, request: AskRequest, context: Context) {
     if (!block.actions.includes(request.proposal.action)) throw new Error('not its action');
+    // Whether there is anything to ask does not depend on the time zone or the room.
+    const { proposal } = request;
+    const lines = block.words.details(proposal, context, 'UTC', MAX_MESSAGE_LENGTH);
+    if (lines?.every((line) => !line.trim())) throw new Error('nothing to ask about');
     const noUndo = !this.#opened.get(block)!.undo;
     return this.#chat?.ask(request, noUndo ? { ...context, noUndo } : context);
   }
