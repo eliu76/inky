@@ -11,13 +11,7 @@ import { limitRule, type Limited, type Place } from '../../limit.ts';
 import type { Settings } from '../../settings.ts';
 import type { UndoCheck } from './approved.ts';
 import { ownTurn } from './bounds.ts';
-import {
-  askFor,
-  logAllowed,
-  runDirect,
-  type ActionContext,
-  type WriteContext,
-} from './carry-out.ts';
+import { askFor, logAllowed, questionContext, runDirect, type WriteContext } from './carry-out.ts';
 import { fingerprint, isSolo, newEventId } from './event.ts';
 import { notListed } from './guests.ts';
 import { schemas, type FrozenProposal, type Proposal, type Restoring } from './operations.ts';
@@ -31,9 +25,14 @@ import {
   refused,
   type Problem,
 } from './problems.ts';
-import { NOT_RESTORED, VISIBILITY_NOT_RESTORED, visibilityLost } from './question.ts';
+import {
+  NOT_RESTORED,
+  VISIBILITY_NOT_RESTORED,
+  visibilityLost,
+  type QuestionContext,
+} from './question.ts';
 import type { Source } from './read.ts';
-import { readTarget, storedEvent, type Target } from './target.ts';
+import { readTarget, type Target } from './target.ts';
 import type { UndoRecord, UndoStore } from './undo-store.ts';
 
 const changed = (what: string) =>
@@ -242,7 +241,7 @@ export async function runUndo(
   const { operation } = source;
   let found: Inspected;
   let proposal: Proposal;
-  let question: ActionContext;
+  let question: QuestionContext;
   let overlaps: Overlaps = { ids: [], listed: [] };
   let rule: string;
   let place: (Place & { ok: true }) | undefined;
@@ -280,7 +279,7 @@ export async function runUndo(
     }
     if (times) overlaps = await findOverlaps(source, times, settings.timezone, entry.eventId);
     operation.assertLive();
-    question = found.target ? { event: storedEvent(found.target, settings) } : {};
+    question = questionContext(found.target, overlaps, settings);
   } catch (error) {
     // Only reads can have failed here, so nothing was sent.
     place?.giveBack();

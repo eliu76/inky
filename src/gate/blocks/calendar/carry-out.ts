@@ -6,13 +6,15 @@ import { UNCHANGED, type BlockContext } from '../../block.ts';
 import type { Ruled } from '../../gate.ts';
 import type { Limited } from '../../limit.ts';
 import { limitReason } from '../../message.ts';
+import type { Settings } from '../../settings.ts';
 import { MAX_FIELD } from './bounds.ts';
 import type { Proposal } from './operations.ts';
-import { about, overlapNote, type Overlaps } from './overlaps.ts';
+import { overlapNote, type Overlaps } from './overlaps.ts';
 import { withNote, type OneWrite } from './perform.ts';
 import { refused, type Problem } from './problems.ts';
 import { summarise, type QuestionContext } from './question.ts';
 import type { ReadOnlyCalendar } from './read.ts';
+import { storedEvent, type Target } from './target.ts';
 import type { UndoStore } from './undo-store.ts';
 
 /** What `runWrite` needs, for one request. */
@@ -33,8 +35,16 @@ export function logAllowed(
   return { status: 'refused', actionId: context.actionId, reason: 'log_unavailable', message };
 }
 
-/** What a question says of the action itself; the overlaps are given beside it. */
-export type ActionContext = Omit<QuestionContext, 'overlaps' | 'overlapCount'>;
+/** What a question says beside the proposal: the event as it is stored, and what overlaps. */
+export const questionContext = (
+  target: Target | undefined,
+  { ids, listed }: Overlaps,
+  settings: Settings,
+): QuestionContext => ({
+  ...(target ? { event: storedEvent(target, settings) } : {}),
+  overlaps: listed,
+  overlapCount: ids.length,
+});
 
 /** The write of an action that needs no approval, and its result. */
 export async function runDirect(
@@ -46,7 +56,7 @@ export async function runDirect(
     within: Ruled['within'];
     eventId: string | undefined;
     proposal: Proposal;
-    question: ActionContext;
+    question: QuestionContext;
     found: Overlaps;
     send: (writer: OneWrite) => Promise<GateResponse>;
     /** Gives back the place under the limit. Called here if the gate does not call `send`. */
@@ -57,7 +67,7 @@ export async function runDirect(
 ): Promise<GateResponse> {
   const { settings } = context;
   const { action, eventId, proposal, question, found, send } = write;
-  const what = summarise(proposal, { ...question, ...about(found) }, settings.timezone);
+  const what = summarise(proposal, question, settings.timezone);
   // Made before the write: nothing that can throw may come between a write and its reply.
   const overlapping = overlapNote(found, settings.timezone, false);
   const overlaps = found.listed.map(({ id, title, start, end }) => ({
@@ -132,7 +142,7 @@ export async function askFor(
     eventId: string | undefined;
     rule: string;
     proposal: Proposal;
-    question: ActionContext;
+    question: QuestionContext;
     found: Overlaps;
     /** Set if the limit is why the user is asked. */
     limited?: Limited;
@@ -151,7 +161,7 @@ export async function askFor(
       proposal,
       shownOverlapIds: found.ids,
     },
-    { ...question, ...about(found), limited },
+    { ...question, limited },
   );
   const notDelivered = (reason: string) => {
     const problem = notAsked(reason, context.stopped());

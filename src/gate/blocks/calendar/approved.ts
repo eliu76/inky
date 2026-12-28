@@ -7,10 +7,10 @@ import { decide } from '../../decide.ts';
 import type { Executor, Prepared, Ruled } from '../../gate.ts';
 import { loadPolicy } from '../../policy.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
-import { notAsked } from './carry-out.ts';
+import { notAsked, questionContext } from './carry-out.ts';
 import { fingerprint } from './event.ts';
 import type { FrozenProposal, Proposal } from './operations.ts';
-import { about, findOverlaps, NO_OVERLAPS, overlapNote } from './overlaps.ts';
+import { findOverlaps, NO_OVERLAPS, overlapNote } from './overlaps.ts';
 import { performRecorded, withNote, type OneWrite } from './perform.ts';
 import {
   CALENDAR_FAILED,
@@ -23,7 +23,7 @@ import {
   type Problem,
 } from './problems.ts';
 import type { Source } from './read.ts';
-import { readTarget, storedEvent, subjectOf, type Target } from './target.ts';
+import { readTarget, subjectOf, type Target } from './target.ts';
 import type { UndoStore } from './undo-store.ts';
 
 export type ExecutorParts = OpenParts & {
@@ -196,10 +196,9 @@ export function writeExecutor(parts: ExecutorParts): Executor {
         shownOverlapIds: found.ids,
       },
       {
-        ...about(found),
+        ...questionContext(target, found, settings),
         again: why,
         limited: parts.limited?.get(actionId),
-        ...(target ? { event: storedEvent(target, settings) } : {}),
       },
     );
     const first = `The approval did nothing and nothing was changed, because ${WHY[why]}.`;

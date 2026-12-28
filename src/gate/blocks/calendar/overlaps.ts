@@ -16,12 +16,6 @@ export type Overlaps = { ids: string[]; listed: Found[] };
 
 export const NO_OVERLAPS: Overlaps = { ids: [], listed: [] };
 
-/** For a question. */
-export const about = ({ ids, listed }: Overlaps) => ({
-  overlaps: listed,
-  overlapCount: ids.length,
-});
-
 /** The busy events that share time with `times`, earliest first. */
 export async function findOverlaps(
   source: Source,

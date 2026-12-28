@@ -10,13 +10,7 @@ import type { Ruled } from '../../gate.ts';
 import { limitRule, type Limited, type Place } from '../../limit.ts';
 import type { LogEntry } from '../../log.ts';
 import type { Settings } from '../../settings.ts';
-import {
-  askFor,
-  logAllowed,
-  runDirect,
-  type ActionContext,
-  type WriteContext,
-} from './carry-out.ts';
+import { askFor, logAllowed, questionContext, runDirect, type WriteContext } from './carry-out.ts';
 import { fingerprint, newEventId } from './event.ts';
 import { lookUpGuests, type Lookup } from './guests.ts';
 import type { Proposal, Request } from './operations.ts';
@@ -31,7 +25,8 @@ import {
   refused,
   type Problem,
 } from './problems.ts';
-import { readTarget, storedEvent, subjectOf, type Target } from './target.ts';
+import type { QuestionContext } from './question.ts';
+import { readTarget, subjectOf, type Target } from './target.ts';
 
 export type WriteRequest = Request<'create_event' | 'move_event' | 'cancel_event'>;
 
@@ -149,7 +144,7 @@ export async function runWrite(
   }
   const { operation } = source;
   let proposal: Proposal;
-  let question: ActionContext;
+  let question: QuestionContext;
   let found = NO_OVERLAPS;
   let drafted: Drafted;
   let rule: string;
@@ -187,7 +182,7 @@ export async function runWrite(
     if (times) found = await findOverlaps(source, times, settings.timezone, eventId);
     operation.assertLive();
     proposal = propose(request, drafted, settings);
-    question = target ? { event: storedEvent(target, settings) } : {};
+    question = questionContext(target, found, settings);
   } catch (error) {
     // Only reads can have failed here, so nothing was sent.
     place?.giveBack();
