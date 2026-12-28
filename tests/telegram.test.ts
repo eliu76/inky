@@ -671,7 +671,7 @@ describe('hostile replies', () => {
 
   test.each([
     ['empty quotations change nothing', 'st😀op', empty(every(0, 1, 6)), 'st😀op'],
-    ['a long run inside leaves no text', `a${dots.slice(0, 65)}a`, undefined, ''],
+    ['a long run inside arrives unchanged', `a${dots.slice(0, 65)}a`, undefined, null],
     ['a short one stays', `a${dots.slice(0, 64)}a`, undefined, `a${dots.slice(0, 64)}a`],
     [
       'dots around "stop" stay',
@@ -680,7 +680,12 @@ describe('hostile replies', () => {
       null,
     ],
     ['an emoji and spaces before "stop" stay', `🛑${' '.repeat(4000)}stop`, undefined, null],
-    ['the same before another word leave no text', `🛑${' '.repeat(4000)}start`, undefined, ''],
+    [
+      'the same before another word arrives unchanged',
+      `🛑${' '.repeat(4000)}start`,
+      undefined,
+      null,
+    ],
   ])('%s', async (_, text, entities, expected) => {
     const found = await mapped(() => api.say(text, entities ? { entities } : {}));
     expect(found.text).toBe(expected ?? text);

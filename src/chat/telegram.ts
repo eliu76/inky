@@ -185,26 +185,8 @@ const isObject = (value: unknown): value is Fields =>
 const isCount = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 0;
 
-/** As the gate trims a text before it looks for "stop" (`gate/chat.ts`). */
-const STOP_EDGES = /^[\s\p{P}\p{S}\uFE0F]+|[\s\p{P}\p{S}\uFE0F]+$/gu;
-// A long run of characters that the gate trims, with others on both sides of it: trimming takes
-// quadratically long on one. The first is for the gate's "stop", the second for its other words.
-const LONG_INSIDE_STOP =
-  /(?<=[^\s\p{P}\p{S}\uFE0F])[\s\p{P}\p{S}\uFE0F]{65,}(?=[^\s\p{P}\p{S}\uFE0F])/u;
-const LONG_INSIDE_WORD = /(?<=[^\s\p{P}])[\s\p{P}]{65,}(?=[^\s\p{P}])/u;
-
-/** Whether the gate takes this text for "stop". */
-const isStop = (text: string): boolean =>
-  !LONG_INSIDE_STOP.test(text) && text.replace(STOP_EDGES, '').toLowerCase() === 'stop';
-
-/**
- * The text as the gate gets it. One that would be slow to trim is no "stop", "start" or answer
- * unless `isStop` says so, so nothing is lost by leaving it empty.
- */
-function quickToTrim(text: string): string {
-  if (LONG_INSIDE_STOP.test(text)) return '';
-  return !LONG_INSIDE_WORD.test(text) || isStop(text) ? text : '';
-}
+/** Whether the gate takes this text for "stop" (`gate/chat.ts`). Takes linear time. */
+const STOP = /^[\s\p{P}\p{S}\uFE0F]*[Ss][Tt][Oo][Pp][\s\p{P}\p{S}\uFE0F]*$/u;
 
 /**
  * The fields of a message that the user typed to the bot, as `@grammyjs/types` 5.2.0 lists them. A
@@ -277,7 +259,7 @@ function read(update: Fields): { message: ChatMessage; date?: number } | 'bad' |
   if (!isObject(from) || !isObject(chat)) return 'bad';
   if (!Number.isSafeInteger(from.id) || !Number.isSafeInteger(chat.id)) return 'bad';
 
-  // No longer text comes from Telegram, and the gate's trimming of one takes quadratically long.
+  // No longer text comes from Telegram.
   const words =
     typeof found.text === 'string' && found.text.length <= MAX_TEXT_LENGTH
       ? typed(found.text, found.entities)
@@ -285,7 +267,7 @@ function read(update: Fields): { message: ChatMessage; date?: number } | 'bad' |
   // Not for a "stop": a field that is not known must not make stopping harder.
   const unusual =
     typeof found.text === 'string' &&
-    !isStop(words.text) &&
+    !STOP.test(words.text) &&
     Object.keys(found).some((name) => !TYPED_FIELDS.has(name));
   const forwarded =
     unusual ||
@@ -302,7 +284,7 @@ function read(update: Fields): { message: ChatMessage; date?: number } | 'bad' |
       isPrivate: chat.type === 'private',
       forwarded,
       edited,
-      text: quickToTrim(words.text),
+      text: words.text,
       // Without a time a "stop" still counts, and nothing else does.
       sentAt: isCount(found.date) ? found.date * 1000 : Number.NaN,
     },
@@ -635,7 +617,7 @@ export class TelegramChat implements ChatPort {
       // Handled before. A "stop" is taken again all the same: twice does no harm, and a saved
       // offset that is wrong must not swallow one.
       const before = saved && date !== undefined && id < saved.offset && date <= saved.date;
-      if (before && !isStop(message.text)) continue;
+      if (before && !STOP.test(message.text)) continue;
       // Not saved if closed meanwhile, so that it comes again.
       if (!(await this.#hand(message))) break;
       this.#save({ offset: id + 1, date: Math.max(date ?? 0, saved?.date ?? 0) });
