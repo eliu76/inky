@@ -91,6 +91,9 @@ export function interval(event: CalEvent, timeZone: string): Interval {
   }
   return { from: Math.min(from, to), to: Math.max(from, to), unreadable: false };
 }
+/** A field that should hold text, or nothing. */
+export const text = (value: unknown) => (typeof value === 'string' ? value : '');
+
 /** RFC 3339 in the user's zone, or nothing if the year there cannot be written so. */
 export function writtenTime(ms: number, timeZone: string): string | undefined {
   const text = formatRfc3339(new Date(ms), timeZone);

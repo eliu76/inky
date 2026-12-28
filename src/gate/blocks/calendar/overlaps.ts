@@ -2,7 +2,7 @@
 
 import { shortened } from '../../message.ts';
 import { cut, inTurns } from './bounds.ts';
-import { earlierFirst, interval, isBusy, writtenTime } from './event.ts';
+import { earlierFirst, interval, isBusy, text, writtenTime } from './event.ts';
 import { MAX_OVERLAPS, span } from './question.ts';
 import { readAround, type Source } from './read.ts';
 
@@ -40,7 +40,7 @@ export async function findOverlaps(
       const end = at.unreadable ? undefined : writtenTime(at.to, timeZone);
       return {
         id: event.id,
-        title: typeof event.summary === 'string' ? cut(event.summary, MAX_OVERLAP_TITLE) : '',
+        title: cut(text(event.summary), MAX_OVERLAP_TITLE),
         ...(start && end ? { start, end } : {}),
       };
     }),

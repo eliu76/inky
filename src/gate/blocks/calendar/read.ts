@@ -38,6 +38,7 @@ import {
   isAllDay,
   isBusy,
   isSolo,
+  text,
   type Interval,
 } from './event.ts';
 import { schemas, type Request } from './operations.ts';
@@ -133,7 +134,6 @@ const isAddress = (value: unknown): value is string =>
   value.length <= MAX_FIELD &&
   value.includes('@') &&
   schemas.create_event.shape.guests.element.safeParse(value).success;
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 /** `shortened` is true if something of the event is not there in full. */
 function view(event: CalEvent, timeZone: string): { seen: EventView; shortened: boolean } {

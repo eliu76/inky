@@ -31,7 +31,7 @@ import type { Clock } from '../../../types.ts';
 import { UNCHANGED } from '../../block.ts';
 import { assertRuntimeLocation } from '../../log.ts';
 import { MAX_UNDO_BYTES, oversized } from './bounds.ts';
-import { fingerprint, instant, isSolo } from './event.ts';
+import { fingerprint, instant, isSolo, text } from './event.ts';
 import type { FrozenProposal } from './operations.ts';
 import { refused, type Problem } from './problems.ts';
 
@@ -120,8 +120,6 @@ function zoneOf(zone: string | undefined, fallback: string): string {
     return fallback;
   }
 }
-
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
 /** Throws if a time cannot be written. */
 function snapshotOf(event: CalEvent, userZone: string): z.infer<typeof snapshot> {

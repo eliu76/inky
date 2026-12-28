@@ -131,6 +131,46 @@ export function summarise(
   return `${actions[proposal.action]}, ${when(start, zone)}`;
 }
 
+/** The first `listed` of the overlapping events, and how many more there are. */
+function overlapLines(context: QuestionContext, listed: number, zone: string): string[] {
+  const count = context.overlapCount ?? context.overlaps.length;
+  if (count === 0) return ['Overlaps: none'];
+  const lines = context.overlaps.slice(0, listed).map((other) => {
+    const time = span(other.start, other.end, zone);
+    const title = other.title === '' ? 'none' : shortened(other.title);
+    return `Overlap: ${time}, ${title}`;
+  });
+  const more = count - lines.length;
+  if (more > 0) lines.push(`Overlaps: ${more} more, not listed`);
+  return lines;
+}
+
+/** What follows the overlaps. `organizer` is set only if it is not the user; empty if unknown. */
+function closingLines(proposal: FrozenProposal, organizer: string | undefined): string[] {
+  const after: string[] = [];
+  if (organizer !== undefined) {
+    after.push(`Organizer (not you): ${organizer === '' ? 'unknown' : address(organizer)}`);
+  }
+  if (proposal.action === 'create_event' || proposal.action === 'undo_cancel') {
+    after.push(`Shown as: ${proposal.transparency === 'opaque' ? 'busy' : 'free'}`);
+  }
+  after.push(
+    `Calendar: ${shown(proposal.calendarId)}`,
+    `Messages to guests: ${proposal.sendUpdates === 'all' ? 'sent' : 'not sent'}`,
+  );
+  if (proposal.action === 'undo_cancel') {
+    const { visibility, visibilityLost: lost } = proposal;
+    if (lost) after.push(visibilityLost(lost));
+    else if (visibility) after.push(`Visibility: ${visibility}`);
+    after.push(NOT_RESTORED);
+  }
+  // "none" only where the gate could tell that no one else attends.
+  if (proposal.action.startsWith('undo_') && proposal.sendUpdates !== 'none') {
+    after.push('Guests may be notified again.');
+  }
+  return after;
+}
+
 /** As `Words.details`. */
 function details(
   proposal: FrozenProposal,
@@ -173,40 +213,7 @@ function details(
     );
   }
 
-  const overlapLines = (listed: number) => {
-    const count = context.overlapCount ?? context.overlaps.length;
-    if (count === 0) return ['Overlaps: none'];
-    const lines = context.overlaps.slice(0, listed).map((other) => {
-      const time = span(other.start, other.end, zone);
-      const title = other.title === '' ? 'none' : shortened(other.title);
-      return `Overlap: ${time}, ${title}`;
-    });
-    const more = count - lines.length;
-    if (more > 0) lines.push(`Overlaps: ${more} more, not listed`);
-    return lines;
-  };
-
-  const after: string[] = [];
-  if (organizer !== undefined) {
-    after.push(`Organizer (not you): ${organizer === '' ? 'unknown' : address(organizer)}`);
-  }
-  if (creates) {
-    after.push(`Shown as: ${proposal.transparency === 'opaque' ? 'busy' : 'free'}`);
-  }
-  after.push(
-    `Calendar: ${shown(proposal.calendarId)}`,
-    `Messages to guests: ${proposal.sendUpdates === 'all' ? 'sent' : 'not sent'}`,
-  );
-  if (proposal.action === 'undo_cancel') {
-    const { visibility, visibilityLost: lost } = proposal;
-    if (lost) after.push(visibilityLost(lost));
-    else if (visibility) after.push(`Visibility: ${visibility}`);
-    after.push(NOT_RESTORED);
-  }
-  // "none" only where the gate could tell that no one else attends.
-  if (proposal.action.startsWith('undo_') && proposal.sendUpdates !== 'none') {
-    after.push('Guests may be notified again.');
-  }
+  const after = closingLines(proposal, organizer);
 
   // Written once, not once for each try below: it is outside text and can be long.
   const location = optional(event.location);
@@ -214,7 +221,7 @@ function details(
     ...before,
     `Description: ${description}`,
     `Location: ${location}`,
-    ...overlapLines(listed),
+    ...overlapLines(context, listed, zone),
     ...after,
   ];
   const fitting = (lines: string[]) => lines.join('\n').length <= room;
