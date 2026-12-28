@@ -119,7 +119,7 @@ describe('the common rules hold for the made-up block (R24)', () => {
       }),
     });
     expect(await lamp()).toMatchObject({ reason: 'internal_error' });
-    expect(gate.openApprovals()).toEqual([]);
+    expect(entries.map(({ decision }) => decision)).not.toContain('ask');
   });
 
   test('"stop" ends its approvals, holds back a send and lets nothing follow (K6)', async () => {
@@ -172,7 +172,11 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
     ['the name of a calendar operation (K3)', 'operations', operations('create_event')],
     ['the name of a gate operation', 'operations', operations('get_policy')],
     ['no actions', 'actions', { actions: [] }],
-    ['a calendar action (K3)', 'actions', { actions: ['switch_lamp', 'create_event'] }],
+    [
+      'a calendar action (K3)',
+      'actions',
+      { actions: ['switch_lamp', 'lamp_state', 'create_event'] },
+    ],
     [
       'a read on a calendar line (K3)',
       'actions',
