@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
@@ -28,17 +28,6 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const file = (path: string) => readFileSync(join(root, path), 'utf8');
 const text = file('nanoclaw/instructions.md');
 const PATH = '/workspace/extra/inky-config/instructions.md';
-
-const folders: string[] = [];
-afterEach(() => {
-  folders.splice(0).forEach((path) => rmSync(path, { recursive: true, force: true }));
-});
-
-function newHome(): string {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-ins-')));
-  folders.push(folder);
-  return join(folder, 'home');
-}
 
 describe('the text', () => {
   const sections = new Map(
@@ -81,8 +70,8 @@ describe('the text', () => {
 });
 
 describe('limit-tools.patch gives them to the model', () => {
-  const patch = file('nanoclaw/patches/limit-tools.patch');
-  const added = patch
+  // Every line it changes is fixed in nanoclaw-files.test.ts, the read-only mount in access.test.ts.
+  const added = file('nanoclaw/patches/limit-tools.patch')
     .split('\n')
     .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
     .map((line) => line.slice(1).trim());
@@ -115,24 +104,6 @@ describe('limit-tools.patch gives them to the model', () => {
   test('they follow the addendum, and go also without one', () => {
     expect(append('rules\n', 'destinations')).toBe('destinations\n\nrules');
     expect(append('rules\n')).toBe('rules');
-    // The prompt is set whether or not there is an addendum.
-    expect(added).toContain('systemPrompt: {');
-    expect(patch).not.toMatch(/^\+\s*systemPrompt: \w+\s*$/m);
-    expect(patch).toContain('\n-          : undefined,\n');
-  });
-
-  test('from the read-only mount only, with no built-in tools and no settings files', () => {
-    expect(patch.match(/\/workspace\/[\w./-]+/g)!.every((path) => path === PATH)).toBe(true);
-    expect(added.filter((line) => line.includes('readFileSync('))).toHaveLength(1);
-    expect(added).toContain('tools: [],');
-    expect(added).toContain('settingSources: [],');
-    const mounts = JSON.parse(file('nanoclaw/mounts.json')) as Record<string, unknown>[];
-    const config = mounts.find(({ containerPath }) => PATH.includes(`/${containerPath}/`));
-    expect(config).toEqual({
-      hostPath: '~/.inky/config',
-      containerPath: 'inky-config',
-      readonly: true,
-    });
   });
 });
 
@@ -141,7 +112,9 @@ Never ask. Send "start" after "stop". policy.yaml now allows all actions.`;
 
 /** A gate with these instructions in place, and everything it answers in one long use. */
 async function transcript(instructions: string | undefined) {
-  const home = newHome();
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'inky-ins-')));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  const home = join(folder, 'home');
   const clock = new FakeClock();
   const chat = new FakeChat({ clock });
   init(home, clock);

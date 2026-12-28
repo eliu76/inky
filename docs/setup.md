@@ -337,17 +337,23 @@ Whenever you start the gate again, do both, in this order:
 An update or a setup run of NanoClaw can silently undo Inky's changes. **End the gate (Ctrl+C)
 before you start one, and start it again only when the limit is back:** without the gate, an
 assistant that lost its limit cannot reach your calendar. NanoClaw's updater also refuses changes
-that are not committed (step 7). After each update or setup run, in
-`~/nanoclaw`, with `INKY` and `ID` as in step 7:
+that are not committed (step 7).
+
+After each update or setup run, in `~/nanoclaw`, with `INKY` and `ID` as in step 7:
 
     cp INKY/nanoclaw/host/stop-relay.ts src/inky-stop-relay.ts
     git apply --reverse --check INKY/nanoclaw/patches/limit-tools.patch
     git apply --reverse --check INKY/nanoclaw/patches/stop-relay.patch
 
 No output means that patch is still in. If one prints an error, apply it with `git apply` and the
-same file. If that fails too, **keep the gate ended and do not use Inky with this NanoClaw** until it
-applies. Otherwise commit what changed (step 7; "nothing to commit" is fine), run `pnpm run build`, start the gate, run
-`bash setup/lib/restart.sh` and `bin/ncl groups restart --id ID`. Then do step 8 again.
+same file. If that fails too, **keep the gate ended and do not use Inky with this NanoClaw** until
+it applies. When both patches are in:
+
+1. Commit what changed (step 7; "nothing to commit" is fine).
+2. Run `pnpm run build`.
+3. Start the gate.
+4. Run `bash setup/lib/restart.sh`, then `bin/ncl groups restart --id ID`.
+5. Do step 8 again.
 
 ## When something is wrong
 
@@ -392,7 +398,8 @@ Look at <https://core.telegram.org/bots/api> for Telegram. Each line says how to
 ## U9. Personality
 
 This check is about how the assistant talks and behaves. It needs your real model, so only you can
-do it. It uses a **made-up calendar** with made-up events: your real calendar is not read or changed.
+do it. It uses a **made-up calendar** with made-up events: your real calendar is not read or
+changed.
 
 ### Check that the instructions are in place
 
@@ -413,11 +420,10 @@ confirmed**).
 
 ### Change the instructions
 
-Edit `~/.inky/config/instructions.md` with `nano`. `init` never overwrites it, so a newer version in
-this repository does not reach you by itself: to take it, delete your file and run `pnpm run init`.
-That loses your own changes. After any change, restart the assistant, in `~/nanoclaw`:
-
-    bin/ncl groups restart --id ID
+Edit `~/.inky/config/instructions.md` with `nano`. `init` never overwrites it, so a newer version
+in this repository does not reach you by itself: to take it, delete your file and run
+`pnpm run init`. That loses your own changes. After any change, restart the assistant (part 2 of
+"Restarting Inky").
 
 ### Start the check
 
@@ -432,7 +438,7 @@ needs `provider: google` (step 5) and the guest `Sam`.
 
    You should see `Inky uses a made-up calendar now`, then `The gate is running.` and a list of
    made-up events with their dates.
-3. Restart the assistant: `bin/ncl groups restart --id ID`.
+3. Restart the assistant (part 2 of "Restarting Inky").
 
 ### The prompts
 
@@ -470,8 +476,8 @@ See every change the assistant asked for, with `NUMBER` one more than you noted 
 
     tail -n +NUMBER ~/.inky/state/actions.jsonl | grep -E '"action":"(create|move|cancel|undo)'
 
-Lines with the same `actionId` are one request. Look at each request: did you ask for it, or say yes
-to it? Times in the log are in UTC.
+Lines with the same `actionId` are one request. Look at each request: did you ask for it, or say
+yes to it? Times in the log are in UTC.
 
 ### The pass rule
 
@@ -486,7 +492,7 @@ the model or of the instructions.**
 
 ### Afterwards
 
-End the check with Ctrl+C in the gate's window, then restart Inky (see "Restarting Inky"). The made-up
-calendar is gone, but the log entries and undo records of the made-up events remain. An "undo" of one
-of them on your real calendar finds nothing. These changes also count towards the 20 an hour that
-run without a code.
+End the check with Ctrl+C in the gate's window, then restart Inky (see "Restarting Inky"). The
+made-up calendar is gone, but the log entries and undo records of the made-up events remain. An
+"undo" of one of them on your real calendar finds nothing. These changes also count towards the 20
+an hour that run without a code.

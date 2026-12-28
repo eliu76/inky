@@ -147,10 +147,10 @@ test('made-up events, the real chat, and no request to Google', async () => {
       guests: ['Sam'],
     });
     expect(invite.status).toBe('pending_approval');
-    const code = () => /"yes (\d{6})"/.exec(telegram.sent.join('\n'))![1]!;
     await vi.waitFor(() => expect(telegram.sent.join('\n')).toContain('Inky asks'));
+    const [, code] = /"yes (\d{6})"/.exec(telegram.sent.join('\n'))!;
     clock.advance(1000);
-    telegram.say(`yes ${code()}`);
+    telegram.say(`yes ${code}`);
     await vi.waitFor(() => expect(telegram.sent.join('\n')).toContain('Done:'));
     expect(asked).toEqual([]);
   } finally {
