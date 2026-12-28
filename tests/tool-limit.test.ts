@@ -155,6 +155,41 @@ test('what cannot be read in full is never in place', async () => {
   expect(await look()).toStrictEqual(unreadable);
 });
 
+test('a lost limit wins over a folder that cannot be read in full', async () => {
+  await confirm();
+  const claude = join(code, 'providers/claude.ts');
+  symlinkSync(join(code, 'index.ts'), join(code, 'extra'));
+  expect(await look()).toEqual(unknown('code_unreadable'));
+
+  put('providers/claude.ts', 'query();\n');
+  expect(await look()).toEqual(LOST);
+  rmSync(claude);
+  expect(await look()).toEqual(LOST);
+  mkdirSync(claude);
+  expect(await look()).toEqual(LOST);
+  rmSync(join(code, 'providers'), { recursive: true });
+  expect(await look()).toEqual(LOST);
+  put('providers', '');
+  expect(await look()).toEqual(LOST);
+  rmSync(join(code, 'providers'));
+
+  // What cannot be read says nothing about the limit.
+  put('claude.ts', 'query();\n', join(root, 'other'));
+  symlinkSync(join(root, 'other'), join(code, 'providers'));
+  expect(await look()).toEqual(unknown('code_unreadable'));
+  rmSync(join(code, 'providers'));
+  mkdirSync(join(code, 'providers'));
+  symlinkSync(join(root, 'other/claude.ts'), claude);
+  expect(await look()).toEqual(unknown('code_unreadable'));
+  rmSync(claude);
+  put('providers/claude.ts', 'query();\n');
+  truncateSync(claude, 2 * 1024 * 1024 + 1);
+  expect(await look()).toEqual(unknown('code_unreadable'));
+
+  renameSync(code, join(root, 'moved'));
+  expect(await look()).toEqual(unknown('code_unreadable'));
+});
+
 test('every entry, its name and its bytes are in the fingerprint', async () => {
   const seen = [await hashOf(code)];
   const changed = async () => {

@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto';
 import { promises } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { READ } from '../files.ts';
 
 const MAX_ENTRIES = 2000;
@@ -55,6 +55,28 @@ const holdsLimit = (source: Buffer): boolean => {
   );
   return LIMIT_LINES.every((line) => lines.has(line));
 };
+
+/**
+ * For a folder that cannot be read in full: true only if it can be opened and its limited file is
+ * certainly not there, or is there and can be read and lacks the limit.
+ */
+export async function limitGone(folder: string): Promise<boolean> {
+  try {
+    if (!(await promises.lstat(folder)).isDirectory()) return false;
+    await (await promises.opendir(folder)).close();
+  } catch {
+    return false;
+  }
+  try {
+    // A link there is not followed, so what is behind it cannot be told.
+    if ((await promises.lstat(join(folder, dirname(LIMITED_FILE)))).isSymbolicLink()) return false;
+    const path = join(folder, LIMITED_FILE);
+    if ((await promises.lstat(path)).isDirectory()) return true;
+    return !holdsLimit(await contents(path));
+  } catch (error) {
+    return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+  }
+}
 
 /** Nothing if the folder cannot be read in full. */
 export async function codeFingerprint(

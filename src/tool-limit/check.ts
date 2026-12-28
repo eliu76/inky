@@ -1,7 +1,7 @@
 // One look: is the tool limit still in the code that was confirmed? Whatever cannot be told is
 // "unknown", never "in place".
 
-import { codeFingerprint } from './fingerprint.ts';
+import { codeFingerprint, limitGone } from './fingerprint.ts';
 import { readRecord } from './record.ts';
 import type { Look, Unknown, Verdict } from './types.ts';
 
@@ -13,9 +13,11 @@ export function check({ recordPath }: { recordPath: string }): Look {
     if (record === 'missing') return unknown('not_confirmed');
     if (record === 'damaged') return unknown('record_damaged');
     const found = await codeFingerprint(record.codeFolder);
+    // Before anything else: without the limit it is lost, whatever else changed or cannot be read.
+    if (found ? !found.hasLimit : await limitGone(record.codeFolder)) {
+      return { result: 'lost', reason: 'code_no_limit' };
+    }
     if (!found) return unknown('code_unreadable');
-    // Before the comparison: without the limit it is lost, whatever else changed.
-    if (!found.hasLimit) return { result: 'lost', reason: 'code_no_limit' };
     return found.code === record.code ? { result: 'in_place' } : unknown('code_changed');
   };
 }
