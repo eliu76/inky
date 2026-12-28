@@ -56,13 +56,18 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | I2 | doing | lead | 0 | Safety check for the tool limit, small version (plan 13.10), approved by the user with the stricter expectation in tests/access.test.ts |
 | T28a | done | lead | 0 | The check itself, not wired (`src/tool-limit/`, 157 lines). Read and applied by the lead: 2883 pass, 1 skipped, 35 of 35 blocked. One gap goes into T31: "lost" must win when the folder cannot be read in full |
 | T29 | doing | backend-dev | 0 | The gate refuses unless the limit is confirmed (tasks/t29.md). One review with T30, T31 |
-| T31 | doing | backend-dev | 0 | `pnpm run confirm`, and the gap of T28a (tasks/t31.md) |
+| T31 | review | lead | 0 | `pnpm run confirm`, and "lost" wins over "cannot read". Read and applied by the lead: 2889 pass, 1 skipped, 35 of 35 blocked. Waits for the one review with T29, T30 |
 | T30 | todo | backend-dev | 0 | Warnings in the chat and the window. Needs T29 |
 | T32 | todo | backend-dev | 0 | Attacks. Needs T29 |
 | T33 | todo | backend-dev | 0 | Setup guide and U11. Needs T30, T31 |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
-| W1 (web UI) | doing | architect | 0 | First page, only to view. Approved: design B with tabs (`.team/web-design/`), requirements R36 to R44, lines for `BRIEF.md`. The plan is being written. Open with the user: Q19, what "public visibility" means. Built after I2 |
+| W1 (web UI) | doing | lead | 0 | First page, only to view: design B with tabs, requirements R36 to R44, plan section 14. T37 waits for the user's yes to one exception in tests/boundary.test.ts (plan 14.4). Open: Q19 |
+| T35 | doing | backend-dev | 0 | Page: types, rows from the log, lines in `BRIEF.md` (tasks/t35.md) |
+| T38 | doing | frontend-dev | 0 | Page: HTML, CSS and scripts on made-up data (tasks/t38.md) |
+| T34, T36 | todo | backend-dev | 0 | Page: what the gate gives out, the day. After T30 |
+| T37 | blocked | user | 0 | Page: server, link, sign-in. Needs the yes to plan 14.4 |
+| T39, T40, T41 | todo | | 0 | Page: together; attacks; guide |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
 
@@ -322,3 +327,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: "Public visibility hosted somewhere" is not decided by the lead: it can mean a public page about Inky with made-up data, or the user's own page reachable from anywhere. The second would put the calendar and the log behind a sign-in on the internet, against R40.2, so it needs a clear yes and a plan of its own. Until the answer the page opens only on Inky's computer, and nothing is hosted or published.
 - 2026-12-28: The setup on Windows waits, as the user said. Do not ask about it again unless something needs it.
 - 2026-12-28: W1, the redrawn B, for T38: the texts of the later tabs are those of R44, not those drawn; oldest entries first, with "now" below them, fits R36.7. Still to draw: empty, loading, unreadable, not connected, setup problems, no connection to Inky, sign-in. The source is in the scratchpad (web-draw2/b.html) and goes into `design/` with T38.
+- 2026-12-28: W1: `architect`'s plan accepted. The exception it needs: `src/web/server.ts` alone may import `createServer` from `node:http`, with stricter rules for that folder in the same change. A loosening of a safety test, so it waits for the user's written yes. T35 and T38 need nothing of it and start now, beside I2.

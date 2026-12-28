@@ -1166,3 +1166,231 @@ The user approved it on 2026-12-28, with the stricter expectation in `tests/acce
 - The guide must say what is not noticed: an assistant that still runs older code, a second agent group with other settings, a changed image. So restart the assistant after a repair, and before confirming.
 - Tasks: T28a, then T29 and T31, then T30 and T32, then T33. One review, over the gate part (T29, T30, T31).
 - The words of the messages and the all-clear are those of the spec (R34, R35.1), which was cut after 13.3 to 13.8 were written.
+
+## 14. Web page, first version (W1)
+
+2026-12-28. R36-R44, A39-A47, T34-T41, U12; built after I2 (13.10). Marks: **read**, **ran**, **assumed**. No new dependency.
+
+**Start state (ran, eedcc8d, clean tree):** `pnpm typecheck`, `pnpm lint` clean; `pnpm test` 45 files, 2883 passed, 1 skipped, 67 s; `pnpm attacks` 35 of 35. I2 makes it 38, W1 makes it 47. Same four commands to finish.
+
+### 14.1 How it works today (read)
+
+| Fact | Where |
+|---|---|
+| One process; `startGate` wires log, guard, gate, chat, daily, two Unix sockets; tick each second | `src/main.ts` 252-383 |
+| `run/` and `config/` reach the container; `control/` and `state/` never | `main.ts` 4-9, `nanoclaw/mounts.json` |
+| `openQuestions()` returns approvals **with codes** and calls `tick()`, which can write | `gate/gate.ts` `openQuestions`, `tick` |
+| The words of a question's list line exist only at ask time, in the chat route, by code | `gate/chat.ts` `#summaries`, 129 |
+| The day's rules (which events, order, time words, cut and marked text) | `gate/blocks/calendar/summary.ts` |
+| Log: one JSON line per entry; `result` entries have `rule` = status, `result` = reason | `gate/log.ts`, `gate.ts` `#handle`, `answer` |
+| `src/` may import `node:http` only in the two network files; any `.js` under `src/` is a breach | `tests/boundary.test.ts` |
+| Common code may not name calendar actions or fields | `tests/blocks.test.ts` 20-48 |
+| The drawing: tabs left, one timeline, "Now" line, question below it, earlier rows collapsed | `.team/web-design/b-wide-light.png`, `b.html` |
+
+Data: browser -> `web/server.ts` (checks) -> `PageApi.view()` -> `gate/page.ts` -> gate state, open questions, log tail, day cache (-> gate: stop, policy, log -> calendar) -> JSON -> `textContent`. Stored: log entries of readings, and `control/page-link` (a hash, 5 minutes).
+
+### 14.2 Approach and decisions
+
+| # | Decision | Why; rejected |
+|---|---|---|
+| 1 | Node's `http`, plain HTML, CSS, ES modules in `web/` at the root. No build, no framework | 6 files are enough. Vite (a dev dependency) would add a build step and a generated file to trust. `web/` is outside `src/` because `src/` is TypeScript only |
+| 2 | Polling: `GET /view` every 2 s while `document.visibilityState` is visible; one answer holds all parts | R38.1 with no open streams, and a hidden page reads nothing. SSE: connection state and resume to get right |
+| 3 | Same process as the gate | A second process needs a new channel into the gate, and the calendar read stays in the gate anyway |
+| 4 | The server gets one function, `view(opened)`, and `claim(token)`. It never imports the gate or `fs`; `main.ts` hands it the file bytes | R39.4 by shape and by scan |
+| 5 | `127.0.0.1` only, address `http://127.0.0.1:8737`. Not `localhost` | An IP literal cannot be rebound, and no other program can take it as `::1:8737` under the same name |
+| 6 | **No cookie.** The browser keeps the key in `localStorage` and sends it as a header | Cookies are sent to every port of a host, which breaks R40.9. `localStorage` belongs to one port, is never sent by itself, and so there is no cross-site request to forge |
+| 7 | The link command writes a hash into `control/`; no socket, the running gate is not asked | No new listener, no list entry, nothing on the path of "stop". `stop.sock` stays as it is |
+| 8 | No rate limiter; caps on connections and times | Ran, below |
+
+**Evidence for 3 and 8 (ran; stand-in server with a 20 KB answer and an fsync "stop" on a Unix socket in one process, 10 half-open connections, loopback):** stop p50 / max: idle 1 / 4 ms; 1,000 requests a second signed in 1 / 5 ms, unsigned 1 / 16 ms; as fast as it could serve (about 3,700 a second) 29 / 168 ms. The limit is 250 ms. Reading the last 1 MB of a 100 MB log and parsing it: 4 ms. A46 proves it on the real gate with 50 connections.
+
+**Server (`web/server.ts`)**
+- Options: `maxHeaderSize` 8192, `headersTimeout` and `requestTimeout` 5000, `keepAliveTimeout` 5000, `connectionsCheckingInterval` 1000 (the default 30 s would let hanging ones stay); `maxConnections` 64, `maxHeadersCount` 40.
+- In this order, each failure with an empty body and nothing logged: `Host` exactly `127.0.0.1:PORT` (403); `Origin`, if present, exactly `http://127.0.0.1:PORT` (403); `Sec-Fetch-Site`, if present, `same-origin` or `none` (403); a body announced (`content-length` above 0 or `transfer-encoding`): 400 and close, no body is ever read; method and path in the fixed table (404). No URL is ever turned into a file path. No CORS header, so `OPTIONS` is refused.
+- Every answer: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Cache-Control: no-store`.
+- The whole handler is in `try`; `error` is handled. A failure to listen is said once and the gate goes on (R43.1). `close()` also calls `closeAllConnections()` (R43.5).
+
+Ran in the installed headless Chromium on `127.0.0.1` with this CSP and referrer policy: modules load, the POST carries the real `Origin`, `Sec-Fetch-Site` is `none` then `same-origin`, the fragment is not sent, no cookie exists.
+
+**Sign-in**
+- `pnpm run page-link` (`node src/main.ts page-link`; not `link`, which pnpm has): 32 random bytes; writes `control/page-link` = `{"sha256","expires"}` (5 min) with `replaceFile`; prints `http://127.0.0.1:8737/#k=<43 base64url>`. A new one replaces the file (R40.3). It reads the port from the settings, and says so if the page is off.
+- The page reads the fragment, removes it with `history.replaceState`, posts it. `claim` compares the hash and expiry and **unlinks before** saying yes (once only). The gate removes the file at start.
+- The answer is a new 32-byte key. The server keeps only its SHA-256, in memory, for 7 days by wall and monotonic clock, at most 8. A restart ends all (R40.4). On 401 the page drops the key and says how to get a link.
+- The static files hold no data and are the same for everyone (R40.5).
+
+**Settings:** `webPage: { port: 8737 }` (optional; 1024-65535). Present = on, read once at start. The example gets it as a comment. The window says "The web page is on at http://127.0.0.1:8737. For a link: pnpm run page-link" or "The web page is off."
+
+### 14.3 Interface
+
+`src/web/types.ts` (the gate imports types from it; it imports nothing):
+
+```ts
+export type Part<T> = { ok: true; value: T } | { ok: false; say: string };   // `say`: a fixed sentence
+export type Question = { what: string; asked: string; expires: string; expiresMs: number };
+export type DayEvent = { group: 'all_day' | 'timed' | 'unclear'; fromMs: number; toMs: number;
+  when: string; title: string; place: string };        // title and place as summary.ts writes them, « » and "(shortened)"
+export type Day = { kind: 'loading' } | { kind: 'none'; say: string }
+  | { kind: 'read'; readAt: string; events: DayEvent[]; more: number; empty: string };
+export type Outcome = 'done' | 'waiting' | 'approved' | 'refused' | 'failed' | 'unknown' | 'no_result'
+  | 'declined' | 'expired' | 'closed' | 'not_understood' | 'stop' | 'start';
+export type Row = { ms: number; time: string; date?: string; outcome: Outcome; label: string;
+  what: string; note: string; count: number };
+export type View = {
+  now: number; timeZone: string; date: string; utcNote: boolean;
+  state: { on: boolean; warnings: string[] };
+  questions: Part<{ list: Question[]; none: string }>;
+  day: Day;
+  actions: Part<{ rows: Row[]; older: boolean; damaged: number }>;
+  tabs: { title: string; lines: string[] | null }[];   // from blocks only; null: "could not be read"
+};
+export type PageApi = Readonly<{ view(opened: boolean): View }>;   // synchronous, never waits, never throws
+export function serveWeb(parts: { port: number; page: PageApi; claim(token: string): boolean;
+  files: ReadonlyMap<string, { type: string; body: Buffer }>; clock: Clock; failed(): void
+}): Promise<{ close(): Promise<void> }>;              // in server.ts
+```
+
+| Request | Answer |
+|---|---|
+| `GET /`, `/app.js`, `/view.js`, `/draw.js`, `/style.css`, `/icon.svg` | 200, the file |
+| `POST /signin`, `Authorization: Link <token>` | 200 `{"key":"..."}`, else 401 |
+| `GET /view` or `/view?opened=1`, `Authorization: Bearer <key>` | 200 `View`, else 401 |
+| Anything else | 404 (403 or 400 as above) |
+
+All sentences of the R36 table are made by the gate part; the browser adds only "Loading", "No connection to Inky since 14:03. What is below may be out of date." and how to get a link. The browser formats only the "now" time: `now` plus the time since the answer, in `timeZone`.
+
+**Gate side: no way back to approvals, "stop" or the writer**
+
+| New | Does | Must not |
+|---|---|---|
+| `Approvals.peek()` | Open approvals still within both clocks' limits | sweep, write |
+| `Gate.waiting()` | `peek()` without undelivered ones; empty when stopped | call `tick` |
+| `ChatRoute.pageQuestions()` | For each: `{ actionId, what: #summaries, askedAt, expiresAt }`. The code is used and dropped here | return the code |
+| `Gate.readDay()` | See below. Only takes a reader | take a writer, touch count, notices, approvals |
+| `Gate.pageWords()`, `Gate.tabs()` | Names, reasons and tabs of the blocks that are on | |
+| `gate/page.ts` `pageApi(parts): PageApi` | Builds the view; drops every `actionId`; returns a frozen object with `view` only | hand out the gate |
+
+`view()` keeps its last answer for 1 s, so a flood costs a lookup. Warnings: policy, settings (`loadPolicy`, `loadSettings`), log failing (`reportingLog` in `main.ts` gets `failing()`), no calendar, no chat, tool limit (the last verdict of I2's watch; the page never starts a look; T29 must expose it).
+
+`readDay()`: stopped -> say so, no entry. Policy, settings, `decide(policy, reads, 'none')`, `block.refuses`, connection: as for a read. A refusal is logged with rule `page:<rule>`. Then the entry `allow`, rule `page`; if it cannot be written, nothing is read (R39.3). A guard operation begins, the block reads, `assertLive`, then the `result` entry as for any read. The promise joins `#handling`, so close waits for it. It returns the day with `live()`.
+
+Day cache (`page.ts`): one, shared, one read at a time. A read starts in `view()` if the last attempt is at least 60 s old and (`opened`, or 5 min old). `view()` shows "loading" meanwhile, and "cannot be read" after 20 s. The cache is dropped if `live()` is false (so also after "stop" then "start"), or its date is not today. After "start" the events may take up to a minute to return: R38.2 allows one reading a minute.
+
+**The block's part** (`block.ts`, optional; a block without it, or one that throws, leaves the rest working):
+
+```ts
+page?: Readonly<{
+  names: ReadonlyMap<string, { words: string; read?: true }>;   // by action or operation
+  reasons: ReadonlyMap<string, string>;                          // by log rule
+  today?: { reads: string; list(source: Source<R>, day: { date: string; timeZone: string }):
+    Promise<{ events: DayEvent[]; more: number }> };            // throws rather than give part of a day
+  tab?: { title: string; lines(): string[] };                    // text only, from memory; no connection, no file
+}>;
+```
+The calendar's is `blocks/calendar/page.ts`. It uses the entry, order and time words of `summary.ts` (export them; the summary's text and tests do not change), at most 100.
+
+**Rows from the log** (`gate/page-log.ts`, pure apart from one read): last 1 MB (`located`, `READ`), cached by size and mtime; drop the first partial line; a line that is not a valid entry counts as damaged. Group by `actionId`, the last meaningful entry decides, newest 20; equal refusals or failures in a row are one row with `count` (also repeated failed page readings).
+
+| Last meaningful entry | Outcome |
+|---|---|
+| `result`, rule `ok` | `done` (a read: not listed) |
+| `result` `failed`, result `unknown_result` | `unknown`: "Result unknown. Check your calendar." |
+| `result` `failed` / `refused` / `needs_input` | `failed` / `refused` |
+| `approved`, or `allow` of a change, nothing after | `no_result` |
+| `ask` (also after `result` `pending_approval`) | `waiting` if the id is in `waiting()`, else `closed`: "Not answered, no longer open" |
+| `declined`, `expired` | the same |
+| `refuse` | `refused`. Skip rules `not_open`, `not_delivered`: they follow a finished row |
+| `stop`, `start` entries | the same; a refused `start` is `refused` |
+| the block's `daily.action` | by `result`: `sent` done, `not_sent` refused ("Not sent"), `unknown` unknown |
+| actions `chat_ignored`, `chat_message`, `answer`, `tool_limit`, and allowed reads | not listed |
+| rule `unknown_action` | "An operation Inky does not have" |
+| any other unknown action name or shape | `not_understood`: "Entry not understood" |
+
+The name in the log is never copied into the view. Reasons: the gate's fixed map by rule or its prefix (`policy_invalid:`, `block_incomplete:`, `tool_limit:`), then the block's, then "Inky refused it." `older` is true if the file is larger than what was read and fewer than 20 rows came out.
+
+**Browser files** (`web/`): `index.html` (skeleton, the seven tab texts as hidden panels), `style.css` (colours and fonts of `design/style.md`; system fallbacks; no `style=` attributes, the CSP refuses them), `app.js` (sign-in, polling, lost connection, tabs), `view.js` (pure: `View` -> plain `{tag, class, text, children}`), `draw.js` (builds it with `createElement` and `textContent` only), `icon.svg`.
+
+**Timeline, "now", tabs**
+- Oldest first. Above the line: actions and ended events, merged by `ms`; the last 3 shown, the rest in one `<details>` (narrow window: all in it). At the line: the number of open questions, the questions by `expiresMs`, then events under way. Below: all-day and unclear events together, then timed ones.
+- Containers are fixed in `index.html` (`details` too); only a container whose content changed is redrawn, every 10 s for "now". They hold nothing focusable, so focus and position stay. One `aria-live="polite"` line gets only: state changed, new question, connection lost or back.
+- Tabs: buttons; the page always starts on Today; state stays above. A block tab with one of the seven titles replaces that panel's text and mark, another title adds a tab. No tab is stored or fetched on its own. Narrow window: the buttons wrap.
+
+### 14.4 Changes to safety tests (need the user's written yes)
+
+`tests/boundary.test.ts`. One loosening: one file may import `createServer` from `node:http`.
+
+1. After `LISTENS`, add:
+   ```ts
+   /** The one file that serves the web page. Of `node:http` it has `createServer` and types only. */
+   const PAGE_SERVER = ['web/server.ts'];
+   /** All that a file of the page may import from outside its folder. */
+   const PAGE_MAY = ['node:crypto', 'node:http'];
+   ```
+2. In `LISTS`, add `'the page server': PAGE_SERVER,` and `'modules of the page': PAGE_MAY,`.
+3. New `onlyServes(node)`, like `onlyListens`: named imports only, each `createServer`, or a type of `IncomingMessage`, `Server`, `ServerResponse`.
+4. `imports(specifier, taken, listening = false, serving = false)`; the line
+   `if (!network && !(listening && text === 'node:net')) report(`imports ${text}`);`
+   becomes
+   `if (!network && !(listening && text === 'node:net') && !(serving && text === 'node:http')) report(`imports ${text}`);`
+   and the import-declaration branch passes `serving = onlyServes(node) && allows(PAGE_SERVER, file)`.
+
+Stricter, same change (without it the page could import the gate, or `fs`, and write `stop.json`):
+
+5. In `imports()`: `if (file.startsWith('web/') && !(to === undefined ? allows(PAGE_MAY, text) : to.startsWith(`web${sep}`))) report('the page sees more than its own files');` (types too).
+6. In `visit`: in a `web/` file, the identifier `process` is a breach.
+7. New planted cases, no old one changes: `createServer` from `node:http` in `gate/page.ts` and in `web/other.ts`; in `web/server.ts`: `{ request }`, the default of `node:http`, `node:https`, `node:fs`, `node:net`, a type of `../gate/gate.ts`, `process.env`.
+
+Why not avoid it: `node:net` in the server needs only one more `LISTENS` entry, but means parsing HTTP by hand, which is the riskier code.
+
+**Other expectations that change (not gate rules; tell the user):** `attacks-report.test.ts` and `scripts/attacks.ts` 38 -> 47; `nanoclaw-files.test.ts`, the list of `pnpm run` commands in the guide gains `page-link`. The golden transcript, `policy.yaml` and `tests/blocks.test.ts` rules do not change.
+
+### 14.5 Testing the page
+
+- **In `pnpm test`, no new dependency.** `view.js` and `draw.js` are loaded with `await import('../web/view.js' as string)` and a written type (ran: passes `tsc`). `draw.js` runs against a 30-line fake document that has `createElement` and `textContent` only, so `innerHTML` fails. A scan of `web/`: only the listed files; no `http:`, `https:`, `//` address, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`; `fetch` only of `/view` and `/signin`. The server is tested over real loopback HTTP.
+- **Optional `scripts/page-check.ts`**, run by hand: loads Playwright from a path in `PAGE_CHECK_PLAYWRIGHT` (here `/opt/node22/lib/node_modules/playwright/index.mjs`, 1.63.0, ran); not in `package.json`. Made-up data on a fake gate; proxies removed, all hosts but `127.0.0.1` mapped to nothing. Checks what only a browser can: every request recorded (R42.1), R36.8 at 1280x720 and 320x640 with 100 events and 20 rows, no sideways scroll at 320 and 200 % (R42.2), tabbing and focus kept over a refresh (R42.3), light and dark screenshots. The developer of T38/T39 and the reviewer run it.
+- **So R42.1's "a test records every request", R36.8 and R42.2 are not proven by `pnpm test`.** There the CSP and the scan hold R42.1. Making them automatic needs Playwright as a dev dependency (not recommended now).
+
+### 14.6 Tasks
+
+No file is in two tasks of one round. Sizes are estimated lines without tests.
+
+| ID | Who | Files | Own tests | Size |
+|---|---|---|---|---|
+| T34+T36 gate part | A | new `gate/page.ts`, `gate/blocks/calendar/page.ts`; `gate/{gate,approvals,chat,block}.ts`, `blocks/calendar/{index,summary}.ts` | `tests/page-gate.test.ts` | 390 |
+| T35 rows | B | new `gate/page-log.ts` | `tests/page-log.test.ts` | 170 |
+| T37 server and sign-in | B | new `web/{types,server}.ts`, `src/page-link.ts`; `main.ts`, `gate/settings.ts`, `config.example/settings.example.yaml`, `package.json`, `tests/boundary.test.ts` | `tests/page-server.test.ts` | 300 |
+| T38 page | C | new `web/{index.html,style.css,view.js,draw.js,app.js,icon.svg}` on made-up `View`s | `tests/page-view.test.ts` | 750 |
+| T39 together | A | `main.ts` wiring (after T37), fixes in `gate/page.ts`; C: `app.js`; `scripts/page-check.ts` | tab of the test block, in `page-view` | 120 |
+| T40 attacks | B | new `tests/attacks/a39-a47.test.ts`; `harness.ts`, `scripts/attacks.ts`, `attacks-report.test.ts` | itself | 0 |
+| T41 guide | C | `docs/setup.md`, `nanoclaw-files.test.ts` | none | 0 |
+
+Total about **1,700 lines**: 850 in `src/`, 750 in `web/`, 100 in scripts.
+
+Order: `web/types.ts` first (B, 20 minutes of work), then A, B, C at once. T35 before T37 for B. A's `gate.ts` and `chat.ts` start after T29 and T30 are committed. With two developers, one takes C's tasks after T37. **One review**, over T34-T37 and the sign-in and drawing code of T38 (the boundary diff, codes, `claim`, request checks, the day's gate path).
+
+**Tests, each rule once (about 25 plus attacks).** page-log: the table as one parametrised test; merging and the 20; unknown names never copied; damaged and long file. page-gate: state warnings; question view (the start in the chat's words, no tick, gone at expiry); the day's cases, cache drop at midnight and after stop/start; R39.2 compare of `state/` and `config/`; a failing tab. page-server: link used once, expired, replaced; static files without sign-in; failed start and close with open connections; off without the setting. page-view: every case of the R36 table drawn; timeline order and "now"; outside text stays `text`; the eight tabs and their texts; lost connection; the file scan. Attacks A39-A47 prove R39, R40 and R43.2/3, and A46/A47 the stop, policy, log and once-a-minute rules: not repeated elsewhere. A45 and A42 cover R40.7 by the key, not by the network.
+
+T41: switching on; `page-link`; what it does not protect against; not to use `netsh portproxy` or publish the port; U12.
+
+### 14.7 Risks and what U12 must show
+
+| Risk | Handling |
+|---|---|
+| **WSL2 forwarding.** Microsoft says a Windows browser reaches a Linux server by `localhost` in NAT mode, and by `127.0.0.1` in mirrored mode (seen only as search excerpts of [networking](https://learn.microsoft.com/windows/wsl/networking); the host is blocked here). That `127.0.0.1` works in NAT mode is **assumed** | U12 step 1. If it fails, also accept `localhost:PORT` as Host and Origin and print that; a new, small decision, weaker than 5 |
+| **Other devices.** NAT mode: they need a port forward that someone makes (same source). Mirrored mode lets the network reach WSL; that a `127.0.0.1` bind stays closed there is **assumed** | U12 step 6 from the phone, in the mode the user has. Even reached, a stranger needs a link or key |
+| **The container.** NanoClaw at 622e16e maps `host.docker.internal` to the host gateway on Linux and no `--network host` was seen (read). A `127.0.0.1` bind is not reachable that way (**assumed**, Docker not run). Docker Desktop may reach host loopback | The key is the defence (R40.7); the guide already says no Docker Desktop. Optional U12 step: `curl` the address from the container |
+| A Windows program that takes port 8737 on Windows would get the link | Runs as the user: outside R40's promise |
+| The key is on disk in the browser profile | Ends with the gate, at most 7 days |
+| 64 held connections lock the user's page out | The gate and "stop" are unaffected |
+| A flood on a much slower computer | 168 ms here at saturation; if A46 is near 250 ms, add a request cap |
+| `gate.ts` changes under I2 | Start A's edits after T30 |
+| A log of mostly reads shows fewer than 20 rows | R37.4 sentence |
+
+**Spec points (not changed):** R42.1's test (14.5); U12 step 4 "they come back" can take a minute after "start" (R38.2); the drawing's "Add an event, starting today at 12:30" is not the chat's words, R36.4 holds ("Create an event, Monday 2026-12-28 12:30 (UTC-05:00)"); R39.2 is met for Inky's state, while signing in removes `control/page-link`.
+
+**For the user:** (1) written yes to 14.4 (recommended). (2) Port 8737 and the browser check as an optional script: recommended, both can change later.
+
+### 14.8 If the page should later work from anywhere (information only, Q19 b)
+
+- Falls: `127.0.0.1` only, the one-time link from a terminal, the key in `localStorage` for 7 days, no TLS.
+- Needed instead: TLS, a real sign-in per device with revocation, rate limits, and most likely a separate process or a private network in front.
+- Stays: `PageApi` and its view-only shape, the gate part, the log rows, the browser files.
