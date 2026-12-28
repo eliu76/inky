@@ -169,6 +169,17 @@ const answerWith = (body: unknown, times = 1) => {
   for (let i = 0; i < times; i++) api.next('getUpdates', (r) => reply(r, 200, body));
 };
 
+/** The same in two parts, or cut off after the first. */
+const answerInParts = (times: number, start: string, rest?: string) => {
+  for (let i = 0; i < times; i++) {
+    api.next('getUpdates', (response) => {
+      response.writeHead(200);
+      const end = () => (rest === undefined ? response.destroy() : response.end(rest));
+      response.write(start, () => setTimeout(end, 100));
+    });
+  }
+};
+
 /** Sends one more message and waits for it, so that all before it have been handled. */
 async function marker(text = 'marker') {
   api.say(text);
@@ -964,12 +975,7 @@ describe('many messages of others', () => {
 
   test('one cut off after it was already too long is passed over all the same', async () => {
     const start = `{"ok":true,"result":[{"update_id":500,"x":"${'a'.repeat(MAX_REPLY_BYTES)}`;
-    for (let i = 0; i < 2; i++) {
-      api.next('getUpdates', (response) => {
-        response.writeHead(200);
-        response.write(start, () => setTimeout(() => response.destroy(), 100));
-      });
-    }
+    answerInParts(2, start);
     api.say('a');
     api.say('stop');
     listening();
@@ -978,12 +984,7 @@ describe('many messages of others', () => {
 
   test('a number split between two parts of a long reply is found', async () => {
     const start = `{"ok":true,"result":[{"x":"${'a'.repeat(MAX_REPLY_BYTES)}","update_id":5`;
-    for (let i = 0; i < 2; i++) {
-      api.next('getUpdates', (response) => {
-        response.writeHead(200);
-        response.write(start, () => setTimeout(() => response.end('00}]}'), 100));
-      });
-    }
+    answerInParts(2, start, '00}]}');
     api.say('a');
     api.say('stop');
     listening();
@@ -1103,13 +1104,7 @@ describe('what may have been the "stop" of the user', () => {
 
   test('a long reply cut off before its number was found passes over nothing', async () => {
     answerWith({ ok: true, result: [{ update_id: 500 }] });
-    for (let i = 0; i < 4; i++) {
-      api.next('getUpdates', (response) => {
-        response.writeHead(200);
-        const start = `{"ok":true,"result":[{"x":"${'a'.repeat(MAX_REPLY_BYTES)}`;
-        response.write(start, () => setTimeout(() => response.destroy(), 100));
-      });
-    }
+    answerInParts(4, `{"ok":true,"result":[{"x":"${'a'.repeat(MAX_REPLY_BYTES)}`);
     api.nextId = 501;
     api.say('stop');
     listening();

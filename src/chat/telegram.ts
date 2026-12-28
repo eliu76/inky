@@ -455,8 +455,9 @@ export class TelegramChat implements ChatPort {
     let pause = 0;
     let limit = BATCH;
     let fitted = BATCH; // What the last cut asked for.
-    // `cut`: fewer were asked for. `unnumbered`: the first one waiting is too big, with no number.
-    let last: 'read' | 'cut' | 'passed' | 'unnumbered' = 'read';
+    // `cut`: fewer are asked for. `fits`: those were read, and now one is asked for alone.
+    // `unnumbered`: the first one waiting is too big, with no number.
+    let last: 'read' | 'cut' | 'fits' | 'passed' | 'unnumbered' = 'read';
     const longer = () => (pause = Math.min(Math.max(pause * 2, firstPauseMs), maxPauseMs));
     while (!this.#closed) {
       const offset =
@@ -493,7 +494,7 @@ export class TelegramChat implements ChatPort {
           limit = BATCH;
         } else {
           // Found behind others, it is likely alone. If not, the next may be too big as well.
-          limit = last === 'read' ? BATCH : 1;
+          limit = last === 'fits' ? BATCH : 1;
           last = 'passed';
           if (this.#passOver(first, sender, offset)) pause = 0;
           else await this.#sleep(longer());
@@ -510,9 +511,14 @@ export class TelegramChat implements ChatPort {
       this.#confirm = undefined;
       this.#lastFault = undefined;
       this.#newest = undefined;
-      // After a cut the next one alone, as it may be too big even so. If not, as many as before.
-      limit = last === 'cut' ? 1 : last === 'read' && limit === 1 && fitted > 1 ? fitted : BATCH;
-      last = 'read';
+      if (last === 'cut') {
+        // The next one alone, as it may be too big even so. If not, as many as before.
+        limit = 1;
+        last = 'fits';
+      } else {
+        limit = last === 'fits' && fitted > 1 ? fitted : BATCH;
+        last = 'read';
+      }
       const highest = await this.#deliver(updates);
       if (this.#closed) return;
       if (highest !== undefined) this.#goOn(highest + 1);
@@ -587,9 +593,14 @@ export class TelegramChat implements ChatPort {
       const id = isCount(update.update_id) ? update.update_id : undefined;
       if (id !== undefined) highest = Math.max(highest ?? id, id);
       const found = read(update);
-      if (found === 'bad' || (found && id === undefined)) this.#lost(senderOf(update));
-      else if (id === undefined) this.#fault('bad_update');
-      if (found === null || found === 'bad' || id === undefined) continue;
+      if (found === null) {
+        if (id === undefined) this.#fault('bad_update');
+        continue;
+      }
+      if (found === 'bad' || id === undefined) {
+        this.#lost(senderOf(update));
+        continue;
+      }
       const { message, date } = found;
       const saved = this.#saved;
       // Handled before. A "stop" is taken again all the same: twice does no harm, and a saved
