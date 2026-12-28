@@ -97,6 +97,13 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 
 **Done when** I have used it for seven days, what it showed was right each time, and all attacks on it fail.
 
+### Phase 1d: Public page about Inky
+
+- [ ] A fixed page with made-up data only, separate from my own page
+- [ ] Published only after my yes, for each version
+
+**Done when** it is online, I have read every word of it, and the check for private data passes.
+
 ### Phase 2: Calling businesses for me
 
 - [ ] I ask for a call, and it shows me who it will call, why, and what it may agree to. I approve
