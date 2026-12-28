@@ -305,8 +305,32 @@ whether Google emails it, and check the spam folder).
 **U7.** Note today's date. After 8 days or more, ask `what is on my calendar tomorrow?` It should
 still answer.
 
-**U8.** For about ten requests, note the seconds from your message to the answer. Note the cost on
-your model provider's usage page before and after (**check this** where it is).
+**U8.** How fast Inky answers, and what it costs. **The targets are not measured yet:** they are
+proposals, to be corrected after this. Use made-up events. Time each request with a stopwatch, from
+pressing send. Note the cost on your model provider's usage page before and after (**check this**
+where it is). A target is met if 9 of 10 tries are within it (of 3 tries: all 3), and no try is
+over the limit in "Never over".
+
+| Send, and stop the watch at | Tries | Target | Never over | Your seconds |
+|---|---|---|---|---|
+| Any of the next three rows: "typing" or another sign shows | those 30 | 3 s | 5 s | |
+| `what is on my calendar tomorrow?`: the answer | 10 | 8 s | 20 s | |
+| `find 30 minutes for me next week`: the times | 10 | 10 s | 20 s | |
+| New event `add a walk on <day> from 15:00 to 15:30` (5), or `move the walk on <day> to 16:00` (5): the answer | 10 | 10 s | 20 s | |
+| `add a call with Sam on <day> from 10:00 to 10:30`: the question in Inky's bot | 3 | 12 s | 25 s | |
+| `yes` and the code, to Inky's bot: `Done: ...` | 3 | 4 s | 10 s | |
+| `stop` to Inky's bot: `Stopped. ...` | 3 | 2 s | 5 s | |
+| `stop` to the assistant: `Inky is stopped. ...` | 3 | 4 s | 10 s | |
+
+- Use a free time for each new event and call, so that Inky does not stop to ask about an overlap.
+- After each `stop`, send `start` to Inky's bot before going on (twice if it asks, see U3).
+- If a change of an event only you attend asks for a code, more than 20 changes ran in an hour.
+  Wait an hour, and do not count that try.
+- Apart from the table, time the first message after an hour without any. It has no target yet.
+- If no sign ever shows, write that down and leave the first row out.
+
+**If a target is missed,** report the row, the seconds of every try, the date and time, the cost,
+and whether Inky answered something else than expected.
 
 ## Stopping Inky
 
