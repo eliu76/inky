@@ -60,6 +60,8 @@ const settings = z.strictObject({
     .string()
     .regex(/^(0[7-9]|1\d|20):[0-5]\d$/)
     .optional(),
+  // The web page is on only with this.
+  webPage: z.strictObject({ port: z.number().int().min(1024).max(65535) }).optional(),
 });
 
 export type Settings = z.infer<typeof settings>;

@@ -7,7 +7,7 @@
 //                        summary.json, lock.N          the gate only
 //                        nanoclaw.json                 written by `confirm`, read by the gate
 //   $INKY_HOME/run/      inky.sock, relay.js           all the assistant gets, with config/
-//   $INKY_HOME/control/  stop.sock                     never mounted in a container
+//   $INKY_HOME/control/  stop.sock, page-link          never mounted in a container
 
 import { randomUUID } from 'node:crypto';
 import {
@@ -42,6 +42,7 @@ import { loadPolicy } from './gate/policy.ts';
 import { loadSettings, userOf } from './gate/settings.ts';
 import { createState, StopState } from './gate/stop.ts';
 import { lockHome } from './home-lock.ts';
+import { claim, newLink } from './page-link.ts';
 import { serveAssistant } from './server/mcp.ts';
 import { serveStop, type StopServer } from './server/stop-socket.ts';
 import { check } from './tool-limit/check.ts';
@@ -50,6 +51,8 @@ import { Notices } from './tool-limit/notices.ts';
 import type { Look, Verdict } from './tool-limit/types.ts';
 import { Watch } from './tool-limit/watch.ts';
 import type { ChatPort, Clock } from './types.ts';
+import { pageAddress, serveWeb } from './web/server.ts';
+import type { PageApi } from './web/types.ts';
 
 const TICK_MS = 1000;
 /** How long a close waits for what is under way. With what follows it, under 5 seconds. */
@@ -91,6 +94,7 @@ export function layout(home: string) {
     chatOffset: join(state, 'telegram.json'),
     summaryDates: join(state, 'summary.json'),
     nanoclaw: join(state, 'nanoclaw.json'),
+    pageLink: join(control, 'page-link'),
   };
 }
 
@@ -253,7 +257,59 @@ export type GateOptions = {
   telegramTestPort?: number;
   /** The console. */
   say?: (line: string) => void;
+  /** What the web page shows. Without it there is no page. */
+  page?: PageApi;
+  /** Tests only: the folder of the page's files, in place of web/. */
+  pageFolder?: string;
 };
+
+/** What a browser may get without signing in: by path, the file of web/ and its type. */
+const PAGE_FILES = [
+  ['/', 'index.html', 'text/html'],
+  ['/app.js', 'app.js', 'text/javascript'],
+  ['/view.js', 'view.js', 'text/javascript'],
+  ['/draw.js', 'draw.js', 'text/javascript'],
+  ['/style.css', 'style.css', 'text/css'],
+  ['/icon.svg', 'icon.svg', 'image/svg+xml'],
+] as const;
+
+/** The web page, if its owner switched it on. Whatever goes wrong with it, the gate goes on. */
+async function startPage(
+  paths: Layout,
+  { page, pageFolder = shippedFile('web') }: GateOptions,
+  clock: Clock,
+  say: (line: string) => void,
+) {
+  try {
+    // A link from before this start signs nobody in.
+    rmSync(paths.pageLink, { force: true });
+  } catch {
+    // What cannot be removed cannot be used either: a link is removed before it counts.
+  }
+  const settings = loadSettings(paths.settings);
+  const port = settings.ok ? settings.settings.webPage?.port : undefined;
+  if (port === undefined || !page) return undefined;
+  try {
+    const files = PAGE_FILES.map(([path, name, type]) => {
+      const body = readFileSync(join(pageFolder, name));
+      return [path, { type: `${type}; charset=utf-8`, body }] as const;
+    });
+    const web = await serveWeb({
+      port,
+      page,
+      claim: (token) => claim(paths.pageLink, token, clock),
+      files: new Map(files),
+      clock,
+      failed: () => say('The web page failed. The gate goes on.'),
+    });
+    say(`The web page is on at ${pageAddress(port)}. For a link: pnpm run page-link`);
+    return web;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    say(`The web page could not start (${code}). The gate goes on without it.`);
+    return undefined;
+  }
+}
 
 /** The gate's Telegram chat, as its chat port. */
 function telegramChat(
@@ -396,6 +452,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       }
     }
     if (gate.stopped) say('Inky is stopped.');
+    const web = await startPage(paths, options, clock, say);
     say(`The gate is running. The assistant's socket: ${paths.socket}`);
 
     const tick = () => {
@@ -412,6 +469,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       telegram?.stopTaking();
       route?.close();
       const served = server.close();
+      const paged = web?.close();
       daily?.close();
       // Requests that wait for a look are refused.
       watch.close();
@@ -419,6 +477,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       gate.close();
       const ended = async () => {
         await served;
+        await paged;
         await gate.idle();
         await route?.idle();
         await daily?.idle();
@@ -521,8 +580,13 @@ async function main([command, ...args]: string[]): Promise<void> {
       say: (line) => console.log(line),
     });
     if (!recorded) process.exitCode = 1;
+  } else if (command === 'page-link') {
+    const paths = layout(home);
+    assertSetUp(paths);
+    console.log(newLink(paths, realClock));
+    console.log('It signs in one browser, once, within 5 minutes.');
   } else {
-    throw new Error('use "init", "gate" or "confirm"');
+    throw new Error('use "init", "gate", "confirm" or "page-link"');
   }
 }
 

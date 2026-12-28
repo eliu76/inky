@@ -15,6 +15,7 @@
     "gate": "node src/main.ts gate",
     "init": "node src/main.ts init",
     "confirm": "node src/main.ts confirm",
+    "page-link": "node src/main.ts page-link",
     "u9": "node scripts/u9-gate.ts"
   },
   "dependencies": {
