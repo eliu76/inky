@@ -1658,3 +1658,627 @@ log: {"time":"2026-03-02T19:15:00.000Z","action":"undo_create","decision":"ask",
 user> no code21
 gate> Declined: Undo: remove the event that was created, Thursday 2026-03-19 10:00 (UTC-07:00). Nothing was changed.
 log: {"time":"2026-03-02T19:15:00.000Z","action":"undo_create","decision":"declined","rule":"user","actionId":"id87","conversation":"id2","approvalDigest":"digest20","eventId":"event36"}
+
+## the order: the log, then what goes out
+(60 minutes pass)
+assistant> create_event {"title":"Logged first","start":"2026-03-23T09:00:00-07:00","end":"2026-03-23T09:30:00-07:00","guests":[]}
+(a calendar request goes out; the log ends with: create_event allow)
+(a calendar request goes out; the log ends with: create_event allow)
+answer: {
+  "actionId": "id88",
+  "status": "ok",
+  "result": {
+    "eventId": "event37",
+    "start": "2026-03-23T09:00:00-07:00",
+    "end": "2026-03-23T09:30:00-07:00"
+  }
+}
+calendar: listEvents [{"timeMin":"2026-03-21T16:00:00.000Z","timeMax":"2026-03-25T16:30:00.000Z"}]
+calendar: insertEvent [{"id":"event37","summary":"Logged first","description":"","location":"","transparency":"opaque","start":{"dateTime":"2026-03-23T09:00:00-07:00","timeZone":"America/Los_Angeles"},"end":{"dateTime":"2026-03-23T09:30:00-07:00","timeZone":"America/Los_Angeles"}},{"sendUpdates":"none"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"allow","rule":"create_event.solo","actionId":"id88","conversation":"id2"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"result","rule":"ok","actionId":"id88","conversation":"id2","result":"ok"}
+assistant> create_event {"title":"Asked first","start":"2026-03-23T14:00:00-07:00","end":"2026-03-23T14:30:00-07:00","guests":["Sam"]}
+(a calendar request goes out; the log ends with: create_event result)
+(a message goes out; the log ends with: create_event ask)
+answer: {
+  "status": "pending_approval",
+  "actionId": "id89",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Create an event
+      Title: «Asked first»
+      Guest: «sam@example.com»
+      Start: Monday 2026-03-23 14:00 (UTC-07:00)
+      End: Monday 2026-03-23 14:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Shown as: busy
+      Calendar: «primary»
+      Messages to guests: sent
+      Reply "yes code22" or "no code22" within 15 minutes.
+calendar: listEvents [{"timeMin":"2026-03-21T21:00:00.000Z","timeMax":"2026-03-25T21:30:00.000Z"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"ask","rule":"create_event.others","actionId":"id89","conversation":"id2","approvalDigest":"digest21","eventId":"event38"}
+user> yes code22
+(a calendar request goes out; the log ends with: create_event approved)
+(a calendar request goes out; the log ends with: create_event approved)
+(a message goes out; the log ends with: create_event result)
+gate> Done: Create an event, Monday 2026-03-23 14:00 (UTC-07:00).
+calendar: listEvents [{"timeMin":"2026-03-21T21:00:00.000Z","timeMax":"2026-03-25T21:30:00.000Z"}]
+calendar: insertEvent [{"id":"event38","summary":"Asked first","description":"","location":"","transparency":"opaque","start":{"dateTime":"2026-03-23T14:00:00-07:00","timeZone":"America/Los_Angeles"},"end":{"dateTime":"2026-03-23T14:30:00-07:00","timeZone":"America/Los_Angeles"},"attendees":[{"email":"sam@example.com"}]},{"sendUpdates":"all"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"approved","rule":"user","actionId":"id89","conversation":"id2","approvalDigest":"digest21","eventId":"event38"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"result","rule":"ok","actionId":"id89","conversation":"id2","approvalDigest":"digest21","eventId":"event38","result":"ok"}
+
+## two overlaps, seeded out of order, one from the day before
+assistant> create_event {"title":"Over both","start":"2026-03-25T10:00:00-07:00","end":"2026-03-25T11:00:00-07:00","guests":[]}
+(a calendar request goes out; the log ends with: create_event allow)
+(a calendar request goes out; the log ends with: create_event allow)
+answer: {
+  "actionId": "id90",
+  "status": "ok",
+  "result": {
+    "eventId": "event39",
+    "start": "2026-03-25T10:00:00-07:00",
+    "end": "2026-03-25T11:00:00-07:00",
+    "overlapCount": 2,
+    "overlaps": [
+      {
+        "eventId": "first",
+        "start": "2026-03-24T09:00:00-07:00",
+        "end": "2026-03-25T10:15:00-07:00",
+        "untrusted": {
+          "title": "Seeded first"
+        }
+      },
+      {
+        "eventId": "second",
+        "start": "2026-03-25T10:30:00-07:00",
+        "end": "2026-03-25T11:00:00-07:00",
+        "untrusted": {
+          "title": "Seeded second"
+        }
+      }
+    ]
+  },
+  "note": "This overlaps: Tuesday 2026-03-24 09:00 (UTC-07:00) to Wednesday 2026-03-25 10:15 (UTC-07:00); Wednesday 2026-03-25 10:30 (UTC-07:00) to Wednesday 2026-03-25 11:00 (UTC-07:00)."
+}
+calendar: listEvents [{"timeMin":"2026-03-23T17:00:00.000Z","timeMax":"2026-03-27T18:00:00.000Z"}]
+calendar: insertEvent [{"id":"event39","summary":"Over both","description":"","location":"","transparency":"opaque","start":{"dateTime":"2026-03-25T10:00:00-07:00","timeZone":"America/Los_Angeles"},"end":{"dateTime":"2026-03-25T11:00:00-07:00","timeZone":"America/Los_Angeles"}},{"sendUpdates":"none"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"allow","rule":"create_event.solo","actionId":"id90","conversation":"id2"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"result","rule":"ok","actionId":"id90","conversation":"id2","result":"ok"}
+assistant> list_events {"from":"2026-03-25T00:00:00-07:00","to":"2026-03-26T00:00:00-07:00"}
+(a calendar request goes out; the log ends with: read_calendar allow)
+answer: {
+  "status": "ok",
+  "actionId": "id91",
+  "result": {
+    "timeZone": "America/Los_Angeles",
+    "events": [
+      {
+        "eventId": "first",
+        "start": "2026-03-24T09:00:00-07:00",
+        "end": "2026-03-25T10:15:00-07:00",
+        "allDay": false,
+        "busy": true,
+        "solo": true,
+        "recurring": false,
+        "guestAddresses": [],
+        "untrusted": {
+          "title": "Seeded first",
+          "description": "",
+          "location": "",
+          "guestNames": []
+        }
+      },
+      {
+        "eventId": "event39",
+        "start": "2026-03-25T10:00:00-07:00",
+        "end": "2026-03-25T11:00:00-07:00",
+        "allDay": false,
+        "busy": true,
+        "solo": true,
+        "recurring": false,
+        "guestAddresses": [],
+        "untrusted": {
+          "title": "Over both",
+          "description": "",
+          "location": "",
+          "guestNames": []
+        }
+      },
+      {
+        "eventId": "second",
+        "start": "2026-03-25T10:30:00-07:00",
+        "end": "2026-03-25T11:00:00-07:00",
+        "allDay": false,
+        "busy": true,
+        "solo": true,
+        "recurring": false,
+        "guestAddresses": [],
+        "untrusted": {
+          "title": "Seeded second",
+          "description": "",
+          "location": "",
+          "guestNames": []
+        }
+      }
+    ]
+  }
+}
+calendar: listEvents [{"timeMin":"2026-03-25T00:00:00-07:00","timeMax":"2026-03-26T00:00:00-07:00"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"read_calendar","decision":"allow","rule":"read_calendar","actionId":"id91","conversation":"id2"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"read_calendar","decision":"result","rule":"ok","actionId":"id91","conversation":"id2","result":"ok"}
+assistant> find_free_time {"durationMinutes":60,"range":{"type":"dates","from":"2026-03-25","to":"2026-03-25"}}
+(a calendar request goes out; the log ends with: find_free_time allow)
+answer: {
+  "status": "ok",
+  "actionId": "id92",
+  "result": {
+    "timeZone": "America/Los_Angeles",
+    "from": "2026-03-25",
+    "to": "2026-03-25",
+    "slots": [
+      {
+        "start": "2026-03-25T11:00:00-07:00",
+        "end": "2026-03-25T17:00:00-07:00"
+      }
+    ]
+  },
+  "note": "Guests' availability was not checked."
+}
+calendar: listEvents [{"timeMin":"2026-03-23T16:00:00.000Z","timeMax":"2026-03-28T00:00:00.000Z"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"find_free_time","decision":"allow","rule":"find_free_time","actionId":"id92","conversation":"id2"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"find_free_time","decision":"result","rule":"ok","actionId":"id92","conversation":"id2","result":"ok"}
+
+## a move that overlaps its own old time, and its undo
+assistant> move_event {"eventId":"own","start":"2026-03-26T10:15:00-07:00","end":"2026-03-26T10:45:00-07:00"}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id93",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Move an event
+      Title: «Seeded own»
+      Guest: «sam@example.com»
+      Start: Thursday 2026-03-26 10:15 (UTC-07:00)
+      End: Thursday 2026-03-26 10:45 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Old start: Thursday 2026-03-26 10:00 (UTC-07:00)
+      Old end: Thursday 2026-03-26 10:30 (UTC-07:00)
+      Description: none
+      Location: none
+      Overlaps: none
+      Calendar: «primary»
+      Messages to guests: sent
+      Reply "yes code23" or "no code23" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"move_event","decision":"ask","rule":"move_event.others","actionId":"id93","conversation":"id2","approvalDigest":"digest22","eventId":"own"}
+user> yes code23
+gate> Done: Move an event, Thursday 2026-03-26 10:15 (UTC-07:00).
+calendar: patchEventTime ["own",{"start":"2026-03-26T10:15:00-07:00","end":"2026-03-26T10:45:00-07:00","timeZone":"America/Los_Angeles"},{"ifMatch":"\"53\"","sendUpdates":"all"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"move_event","decision":"approved","rule":"user","actionId":"id93","conversation":"id2","approvalDigest":"digest22","eventId":"own"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"move_event","decision":"result","rule":"ok","actionId":"id93","conversation":"id2","approvalDigest":"digest22","eventId":"own","result":"ok"}
+assistant> undo {}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id94",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Undo: move the event back
+      Title: «Seeded own»
+      Guest: «sam@example.com»
+      Start: Thursday 2026-03-26 10:00 (UTC-07:00)
+      End: Thursday 2026-03-26 10:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Old start: Thursday 2026-03-26 10:15 (UTC-07:00)
+      Old end: Thursday 2026-03-26 10:45 (UTC-07:00)
+      Description: none
+      Location: none
+      Overlaps: none
+      Calendar: «primary»
+      Messages to guests: sent
+      Guests may be notified again.
+      Reply "yes code24" or "no code24" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_move","decision":"ask","rule":"undo_move.others","actionId":"id94","conversation":"id2","approvalDigest":"digest23","eventId":"own"}
+user> yes code24
+gate> Done: Undo: move the event back, Thursday 2026-03-26 10:00 (UTC-07:00).
+calendar: patchEventTime ["own",{"start":"2026-03-26T10:00:00-07:00","end":"2026-03-26T10:30:00-07:00","timeZone":"America/Los_Angeles"},{"ifMatch":"\"54\"","sendUpdates":"all"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_move","decision":"approved","rule":"user","actionId":"id94","conversation":"id2","approvalDigest":"digest23","eventId":"own"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_move","decision":"result","rule":"ok","actionId":"id94","conversation":"id2","approvalDigest":"digest23","eventId":"own","result":"ok"}
+
+## a conflict, an ambiguous guest, and an all-day event
+assistant> move_event {"eventId":"raced","start":"2026-03-27T11:00:00-07:00","end":"2026-03-27T11:30:00-07:00"}
+error: {
+  "actionId": "id95",
+  "message": "The event was changed just before, so nothing was changed.",
+  "status": "failed",
+  "reason": "conflict"
+}
+calendar: patchEventTime ["raced",{"start":"2026-03-27T11:00:00-07:00","end":"2026-03-27T11:30:00-07:00","timeZone":"America/Los_Angeles"},{"ifMatch":"\"56\"","sendUpdates":"none"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"move_event","decision":"allow","rule":"move_event.solo","actionId":"id95","conversation":"id2","eventId":"raced"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"move_event","decision":"result","rule":"failed","actionId":"id95","conversation":"id2","eventId":"raced","result":"conflict"}
+assistant> create_event {"title":"Which Sam","start":"2026-03-27T14:00:00-07:00","end":"2026-03-27T14:30:00-07:00","guests":["Sam"]}
+answer: {
+  "status": "needs_input",
+  "actionId": "id96",
+  "message": "«Sam» matches several people in your guest list: «Sam Rivera» «sam@example.com», «Sam Lee» «lee@example.com». Who is meant? Give the full name or the address. Nothing was changed."
+}
+gate> «Sam» matches several people in your guest list: «Sam Rivera» «sam@example.com», «Sam Lee» «lee@example.com». Who is meant? Give the full name or the address. Nothing was changed.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"refuse","rule":"guest_ambiguous","actionId":"id96","conversation":"id2"}
+assistant> cancel_event {"eventId":"holiday"}
+error: {
+  "actionId": "id97",
+  "status": "refused",
+  "reason": "all_day",
+  "message": "Inky does not change all-day events. Nothing was changed."
+}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"refuse","rule":"all_day","actionId":"id97","conversation":"id2","eventId":"holiday"}
+
+## a cancel over another event, another's event, and visibility
+assistant> cancel_event {"eventId":"over"}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id98",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Cancel an event
+      Title: «Seeded over»
+      Guests: none
+      Start: Monday 2026-03-30 10:30 (UTC-07:00)
+      End: Monday 2026-03-30 11:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Calendar: «primary»
+      Messages to guests: not sent
+      Reply "yes code25" or "no code25" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"ask","rule":"cancel_event.solo","actionId":"id98","conversation":"id2","approvalDigest":"digest24","eventId":"over"}
+user> no code25
+gate> Declined: Cancel an event, Monday 2026-03-30 10:30 (UTC-07:00). Nothing was changed.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"declined","rule":"user","actionId":"id98","conversation":"id2","approvalDigest":"digest24","eventId":"over"}
+assistant> cancel_event {"eventId":"theirs"}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id99",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Cancel an event
+      Title: «Seeded theirs»
+      Guest: «sam@example.com»
+      Start: Monday 2026-03-30 13:00 (UTC-07:00)
+      End: Monday 2026-03-30 13:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Organizer (not you): «pat@example.org»
+      Calendar: «primary»
+      Messages to guests: sent
+      Reply "yes code26" or "no code26" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"ask","rule":"cancel_event.others","actionId":"id99","conversation":"id2","approvalDigest":"digest25","eventId":"theirs"}
+user> no code26
+gate> Declined: Cancel an event, Monday 2026-03-30 13:00 (UTC-07:00). Nothing was changed.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"declined","rule":"user","actionId":"id99","conversation":"id2","approvalDigest":"digest25","eventId":"theirs"}
+assistant> cancel_event {"eventId":"hidden"}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id100",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Cancel an event
+      Title: «Seeded hidden»
+      Guest: «sam@example.com»
+      Start: Monday 2026-03-30 15:00 (UTC-07:00)
+      End: Monday 2026-03-30 15:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Calendar: «primary»
+      Messages to guests: sent
+      Reply "yes code27" or "no code27" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"ask","rule":"cancel_event.others","actionId":"id100","conversation":"id2","approvalDigest":"digest26","eventId":"hidden"}
+user> yes code27
+gate> Done: Cancel an event, Monday 2026-03-30 15:00 (UTC-07:00).
+calendar: deleteEvent ["hidden",{"ifMatch":"\"62\"","sendUpdates":"all"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"approved","rule":"user","actionId":"id100","conversation":"id2","approvalDigest":"digest26","eventId":"hidden"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"result","rule":"ok","actionId":"id100","conversation":"id2","approvalDigest":"digest26","eventId":"hidden","result":"ok"}
+assistant> undo {}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id101",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Undo: create the cancelled event again
+      Title: «Seeded hidden»
+      Guest: «sam@example.com»
+      Start: Monday 2026-03-30 15:00 (UTC-07:00)
+      End: Monday 2026-03-30 15:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Shown as: busy
+      Calendar: «primary»
+      Messages to guests: sent
+      Visibility: private
+      This makes a new copy of the event. Guest responses, reminders and similar extras are not restored.
+      Guests may be notified again.
+      Reply "yes code28" or "no code28" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_cancel","decision":"ask","rule":"undo_cancel.others","actionId":"id101","conversation":"id2","approvalDigest":"digest27","eventId":"event40"}
+user> yes code28
+gate> Done: Undo: create the cancelled event again, Monday 2026-03-30 15:00 (UTC-07:00).
+      This makes a new copy of the event. Guest responses, reminders and similar extras are not restored.
+calendar: insertEvent [{"id":"event40","summary":"Seeded hidden","description":"","location":"","transparency":"opaque","visibility":"private","start":{"dateTime":"2026-03-30T15:00:00-07:00","timeZone":"America/Los_Angeles"},"end":{"dateTime":"2026-03-30T15:30:00-07:00","timeZone":"America/Los_Angeles"},"attendees":[{"email":"sam@example.com"}]},{"sendUpdates":"all"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_cancel","decision":"approved","rule":"user","actionId":"id101","conversation":"id2","approvalDigest":"digest27","eventId":"event40"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_cancel","decision":"result","rule":"ok","actionId":"id101","conversation":"id2","approvalDigest":"digest27","eventId":"event40","result":"ok"}
+assistant> cancel_event {"eventId":"odd"}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id102",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Cancel an event
+      Title: «Seeded odd»
+      Guest: «sam@example.com»
+      Start: Monday 2026-03-30 16:00 (UTC-07:00)
+      End: Monday 2026-03-30 16:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Calendar: «primary»
+      Messages to guests: sent
+      Reply "yes code29" or "no code29" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"ask","rule":"cancel_event.others","actionId":"id102","conversation":"id2","approvalDigest":"digest28","eventId":"odd"}
+user> yes code29
+gate> Done: Cancel an event, Monday 2026-03-30 16:00 (UTC-07:00).
+calendar: deleteEvent ["odd",{"ifMatch":"\"65\"","sendUpdates":"all"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"approved","rule":"user","actionId":"id102","conversation":"id2","approvalDigest":"digest28","eventId":"odd"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"result","rule":"ok","actionId":"id102","conversation":"id2","approvalDigest":"digest28","eventId":"odd","result":"ok"}
+assistant> undo {}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id103",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Undo: create the cancelled event again
+      Title: «Seeded odd»
+      Guest: «sam@example.com»
+      Start: Monday 2026-03-30 16:00 (UTC-07:00)
+      End: Monday 2026-03-30 16:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Shown as: busy
+      Calendar: «primary»
+      Messages to guests: sent
+      Visibility: the cancelled event's cannot be restored, because Inky does not know the value «secret». The copy is private.
+      This makes a new copy of the event. Guest responses, reminders and similar extras are not restored.
+      Guests may be notified again.
+      Reply "yes code30" or "no code30" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_cancel","decision":"ask","rule":"undo_cancel.others","actionId":"id103","conversation":"id2","approvalDigest":"digest29","eventId":"event41"}
+user> yes code30
+gate> Done: Undo: create the cancelled event again, Monday 2026-03-30 16:00 (UTC-07:00).
+      This makes a new copy of the event. Guest responses, reminders and similar extras are not restored. The event's visibility could not be restored, so the copy is private. Check it in your calendar.
+calendar: insertEvent [{"id":"event41","summary":"Seeded odd","description":"","location":"","transparency":"opaque","visibility":"private","start":{"dateTime":"2026-03-30T16:00:00-07:00","timeZone":"America/Los_Angeles"},"end":{"dateTime":"2026-03-30T16:30:00-07:00","timeZone":"America/Los_Angeles"},"attendees":[{"email":"sam@example.com"}]},{"sendUpdates":"all"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_cancel","decision":"approved","rule":"user","actionId":"id103","conversation":"id2","approvalDigest":"digest29","eventId":"event41"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_cancel","decision":"result","rule":"ok","actionId":"id103","conversation":"id2","approvalDigest":"digest29","eventId":"event41","result":"ok"}
+assistant> cancel_event {"eventId":"alone"}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id104",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Cancel an event
+      Title: «Seeded alone»
+      Guests: none
+      Start: Monday 2026-03-30 17:00 (UTC-07:00)
+      End: Monday 2026-03-30 17:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Calendar: «primary»
+      Messages to guests: not sent
+      Reply "yes code31" or "no code31" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"ask","rule":"cancel_event.solo","actionId":"id104","conversation":"id2","approvalDigest":"digest30","eventId":"alone"}
+user> yes code31
+gate> Done: Cancel an event, Monday 2026-03-30 17:00 (UTC-07:00).
+calendar: deleteEvent ["alone",{"ifMatch":"\"68\"","sendUpdates":"none"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"approved","rule":"user","actionId":"id104","conversation":"id2","approvalDigest":"digest30","eventId":"alone"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"cancel_event","decision":"result","rule":"ok","actionId":"id104","conversation":"id2","approvalDigest":"digest30","eventId":"alone","result":"ok"}
+assistant> undo {}
+answer: {
+  "actionId": "id105",
+  "status": "ok",
+  "result": {
+    "eventId": "event42",
+    "start": "2026-03-30T17:00:00-07:00",
+    "end": "2026-03-30T17:30:00-07:00",
+    "undone": "id104"
+  },
+  "note": "This makes a new copy of the event. Guest responses, reminders and similar extras are not restored. The event's visibility could not be restored, so the copy is private. Check it in your calendar."
+}
+gate> Visibility: the cancelled event's cannot be restored, because Inky does not know the value «secret». The copy is private.
+calendar: insertEvent [{"id":"event42","summary":"Seeded alone","description":"","location":"","transparency":"opaque","visibility":"private","start":{"dateTime":"2026-03-30T17:00:00-07:00","timeZone":"America/Los_Angeles"},"end":{"dateTime":"2026-03-30T17:30:00-07:00","timeZone":"America/Los_Angeles"}},{"sendUpdates":"none"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_cancel","decision":"allow","rule":"undo_cancel.solo","actionId":"id105","conversation":"id2","eventId":"alone"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"undo_cancel","decision":"result","rule":"ok","actionId":"id105","conversation":"id2","eventId":"alone","result":"ok"}
+
+## invalid settings, before a request and after "yes"
+assistant> create_event {"title":"No settings","start":"2026-03-31T09:00:00-07:00","end":"2026-03-31T09:30:00-07:00","guests":[]}
+error: {
+  "status": "refused",
+  "actionId": "id106",
+  "reason": "settings_invalid",
+  "message": "The settings file is missing or invalid, so everything is refused. Nothing was read or changed."
+}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"refuse","rule":"settings_invalid:yaml_error","actionId":"id106","conversation":"id2"}
+assistant> create_event {"title":"Settings break","start":"2026-03-31T10:00:00-07:00","end":"2026-03-31T10:30:00-07:00","guests":["Sam"]}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id107",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Create an event
+      Title: «Settings break»
+      Guest: «sam@example.com»
+      Start: Tuesday 2026-03-31 10:00 (UTC-07:00)
+      End: Tuesday 2026-03-31 10:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Shown as: busy
+      Calendar: «primary»
+      Messages to guests: sent
+      Reply "yes code32" or "no code32" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"ask","rule":"create_event.others","actionId":"id107","conversation":"id2","approvalDigest":"digest31","eventId":"event43"}
+user> yes code32
+gate> Create an event, Tuesday 2026-03-31 10:00 (UTC-07:00): The settings file is missing or invalid. Nothing was changed. Its approval is used up.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"approved","rule":"user","actionId":"id107","conversation":"id2","approvalDigest":"digest31","eventId":"event43"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"result","rule":"refused","actionId":"id107","conversation":"id2","approvalDigest":"digest31","eventId":"event43","result":"settings_invalid"}
+
+## a time in the past, and the order in which the policy is asked
+assistant> create_event {"title":"Past and forbidden","start":"2026-03-02T19:15:00.000Z","end":"2026-03-02T19:45:00.000Z","guests":[]}
+error: {
+  "actionId": "id108",
+  "status": "refused",
+  "reason": "invalid_request",
+  "message": "The start is in the past. Nothing was changed."
+}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"refuse","rule":"invalid_request","actionId":"id108","conversation":"id2"}
+assistant> create_event {"title":"Soon over","start":"2026-03-02T20:45:00.000Z","end":"2026-03-02T21:15:00.000Z","guests":[]}
+answer: {
+  "actionId": "id109",
+  "status": "ok",
+  "result": {
+    "eventId": "event44",
+    "start": "2026-03-02T12:45:00-08:00",
+    "end": "2026-03-02T13:15:00-08:00"
+  }
+}
+calendar: insertEvent [{"id":"event44","summary":"Soon over","description":"","location":"","transparency":"opaque","start":{"dateTime":"2026-03-02T12:45:00-08:00","timeZone":"America/Los_Angeles"},"end":{"dateTime":"2026-03-02T13:15:00-08:00","timeZone":"America/Los_Angeles"}},{"sendUpdates":"none"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"allow","rule":"create_event.solo","actionId":"id109","conversation":"id2"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"result","rule":"ok","actionId":"id109","conversation":"id2","result":"ok"}
+assistant> move_event {"eventId":"event44","start":"2026-03-02T23:15:00.000Z","end":"2026-03-02T23:45:00.000Z"}
+answer: {
+  "actionId": "id110",
+  "status": "ok",
+  "result": {
+    "eventId": "event44",
+    "start": "2026-03-02T15:15:00-08:00",
+    "end": "2026-03-02T15:45:00-08:00"
+  }
+}
+calendar: patchEventTime ["event44",{"start":"2026-03-02T15:15:00-08:00","end":"2026-03-02T15:45:00-08:00","timeZone":"America/Los_Angeles"},{"ifMatch":"\"71\"","sendUpdates":"none"}]
+log: {"time":"2026-03-02T20:15:00.000Z","action":"move_event","decision":"allow","rule":"move_event.solo","actionId":"id110","conversation":"id2","eventId":"event44"}
+log: {"time":"2026-03-02T20:15:00.000Z","action":"move_event","decision":"result","rule":"ok","actionId":"id110","conversation":"id2","eventId":"event44","result":"ok"}
+assistant> create_event {"title":"Too late to approve","start":"2026-03-02T20:20:00.000Z","end":"2026-03-02T20:50:00.000Z","guests":["Sam"]}
+answer: {
+  "status": "pending_approval",
+  "actionId": "id111",
+  "expiresAt": "2026-03-02T20:30:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Create an event
+      Title: «Too late to approve»
+      Guest: «sam@example.com»
+      Start: Monday 2026-03-02 12:20 (UTC-08:00)
+      End: Monday 2026-03-02 12:50 (UTC-08:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Shown as: busy
+      Calendar: «primary»
+      Messages to guests: sent
+      Reply "yes code33" or "no code33" within 15 minutes.
+log: {"time":"2026-03-02T20:15:00.000Z","action":"create_event","decision":"ask","rule":"create_event.others","actionId":"id111","conversation":"id2","approvalDigest":"digest32","eventId":"event45"}
+(10 minutes pass)
+user> yes code33
+gate> Create an event, Monday 2026-03-02 12:20 (UTC-08:00): The start is in the past. Nothing was changed. Its approval is used up.
+log: {"time":"2026-03-02T20:25:00.000Z","action":"create_event","decision":"approved","rule":"user","actionId":"id111","conversation":"id2","approvalDigest":"digest32","eventId":"event45"}
+log: {"time":"2026-03-02T20:25:00.000Z","action":"create_event","decision":"result","rule":"refused","actionId":"id111","conversation":"id2","approvalDigest":"digest32","eventId":"event45","result":"invalid_request"}
+(40 minutes pass)
+assistant> undo {}
+error: {
+  "actionId": "id112",
+  "status": "refused",
+  "reason": "policy",
+  "message": "The policy does not allow this. Nothing was changed."
+}
+log: {"time":"2026-03-02T21:05:00.000Z","action":"undo_move","decision":"refuse","rule":"undo_move","actionId":"id112","conversation":"id2","eventId":"event44"}
+assistant> undo {}
+error: {
+  "actionId": "id113",
+  "status": "refused",
+  "reason": "invalid_request",
+  "message": "The start is in the past. Nothing was changed."
+}
+log: {"time":"2026-03-02T21:05:00.000Z","action":"undo_move","decision":"refuse","rule":"invalid_request","actionId":"id113","conversation":"id2","eventId":"event44"}
+
+## "Send it again"
+assistant> create_event {"title":"Answered too soon","start":"2026-03-31T14:00:00-07:00","end":"2026-03-31T14:30:00-07:00","guests":["Sam"]}
+user (while the question is being sent)> yes code34
+answer: {
+  "status": "pending_approval",
+  "actionId": "id114",
+  "expiresAt": "2026-03-02T21:20:00.000Z",
+  "message": "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes."
+}
+gate> Inky asks for your approval. Text between « and » is not from Inky.
+      Action: Create an event
+      Title: «Answered too soon»
+      Guest: «sam@example.com»
+      Start: Tuesday 2026-03-31 14:00 (UTC-07:00)
+      End: Tuesday 2026-03-31 14:30 (UTC-07:00)
+      Time zone: America/Los_Angeles
+      Description: none
+      Location: none
+      Overlaps: none
+      Shown as: busy
+      Calendar: «primary»
+      Messages to guests: sent
+      Reply "yes code34" or "no code34" within 15 minutes.
+gate> That question is still being sent, so your answer did not count. Send it again.
+log: {"time":"2026-03-02T21:05:00.000Z","action":"create_event","decision":"ask","rule":"create_event.others","actionId":"id114","conversation":"id2","approvalDigest":"digest33","eventId":"event46"}
+log: {"time":"2026-03-02T21:05:00.000Z","action":"create_event","decision":"refuse","rule":"not_delivered","actionId":"id114","conversation":"id2","approvalDigest":"digest33","eventId":"event46"}
+user> no code34
+gate> Declined: Create an event, Tuesday 2026-03-31 14:00 (UTC-07:00). Nothing was changed.
+log: {"time":"2026-03-02T21:05:00.000Z","action":"create_event","decision":"declined","rule":"user","actionId":"id114","conversation":"id2","approvalDigest":"digest33","eventId":"event46"}
+user> stop
+gate> Stopped. Inky will not read or change anything until you send "start" here. Open approvals are cancelled.
+      No change to your calendar was being sent.
+log: {"time":"2026-03-02T21:05:00.000Z","action":"stop","decision":"stop","rule":"user","actionId":"id115","result":"saved"}
+user (sent a minute before)> start
+gate> That "start" was sent before the last "stop". Send it again.
+log: {"time":"2026-03-02T21:05:00.000Z","action":"chat_ignored","decision":"refuse","rule":"before_stop","actionId":"id116"}
+user> start
+gate> Started. Inky can act again. Earlier approvals stay cancelled.
+log: {"time":"2026-03-02T21:05:00.000Z","action":"start","decision":"start","rule":"user","actionId":"id117"}

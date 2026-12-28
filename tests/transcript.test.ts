@@ -32,6 +32,8 @@ guests:
   - { name: Sam Rivera, email: sam@example.com }
 `;
 const MINUTE = 60_000;
+/** For each test: the whole run takes much longer on a busy computer. */
+const TIME_LIMIT = 30_000;
 /** The last line of a question, also as it stands inside `raw`. */
 const CODE = /Reply "yes (\d{6})" or "no \1" within/;
 
@@ -50,6 +52,23 @@ async function run(): Promise<string> {
   const chat = new FakeChat({ clock });
   const out: string[] = [];
   let calendar!: FakeCalendar;
+  /** True where the order is on record too: what was logged when something went out, and reads. */
+  let ordered = false;
+  const mark = (what: string) => {
+    if (!ordered) return;
+    const entry = JSON.parse(readFileSync(paths.log, 'utf8').trimEnd().split('\n').at(-1)!);
+    out.push(`(${what} goes out; the log ends with: ${entry.action} ${entry.decision})`);
+  };
+  /** Run once, while the next message is delivered. */
+  let whileSending: ((text: string) => Promise<void>) | undefined;
+  const deliver = chat.send.bind(chat);
+  chat.send = async (text) => {
+    mark('a message');
+    await deliver(text);
+    const during = whileSending;
+    whileSending = undefined;
+    await during?.(text);
+  };
   init(home, clock);
   writeFileSync(paths.settings, SETTINGS);
   const policy = readFileSync(paths.policy, 'utf8');
@@ -58,7 +77,13 @@ async function run(): Promise<string> {
     clock,
     chat,
     say: (line) => out.push(`console: ${line}`),
-    connector: (_, beforeRequest) => (calendar = new FakeCalendar({ beforeRequest })),
+    connector: (_, beforeRequest) =>
+      (calendar = new FakeCalendar({
+        beforeRequest: () => {
+          beforeRequest();
+          mark('a calendar request');
+        },
+      })),
   });
   const socket = connect(gate.socketPath);
   const client = new Client({ name: 'assistant', version: '1' });
@@ -72,7 +97,7 @@ async function run(): Promise<string> {
     }
     seen.sent = chat.sent.length;
     for (const { method, args } of calendar.requests.slice(seen.requests)) {
-      if (method === 'listEvents' || method === 'getEvent') continue;
+      if (method === 'getEvent' || (method === 'listEvents' && !ordered)) continue;
       out.push(`calendar: ${method} ${JSON.stringify(args)}`);
     }
     seen.requests = calendar.requests.length;
@@ -275,6 +300,120 @@ async function run(): Promise<string> {
     await user(`no ${code()}`);
     await undo();
     await user(`no ${code()}`);
+
+    step('the order: the log, then what goes out');
+    await pass(60);
+    ordered = true;
+    await create('Logged first', slot('23', '09:00', '09:30'));
+    await create('Asked first', slot('23', '14:00', '14:30'), ['Sam']);
+    await yes();
+
+    step('two overlaps, seeded out of order, one from the day before');
+    seed('second', '25', '10:30', '11:00');
+    seed('first', '25', '09:00', '10:15', { start: { dateTime: at('24', '09:00') } });
+    await create('Over both', slot('25', '10:00', '11:00'));
+    await tool('list_events', { from: at('25', '00:00'), to: at('26', '00:00') });
+    await tool('find_free_time', {
+      durationMinutes: 60,
+      range: { type: 'dates', from: '2026-03-25', to: '2026-03-25' },
+    });
+    ordered = false;
+
+    step('a move that overlaps its own old time, and its undo');
+    seed('own', '26', '10:00', '10:30', { attendees: [{ email: 'sam@example.com' }] });
+    await move('own', slot('26', '10:15', '10:45'));
+    await yes();
+    await undo();
+    await yes();
+
+    step('a conflict, an ambiguous guest, and an all-day event');
+    seed('raced', '27', '10:00', '10:30');
+    const held = calendar.holdReply('listEvents');
+    const moving = move('raced', slot('27', '11:00', '11:30'));
+    await held.received;
+    calendar.externalEdit('raced', { summary: 'Edited meanwhile' });
+    held.release();
+    await moving;
+    writeFileSync(paths.settings, `${SETTINGS}  - { name: Sam Lee, email: lee@example.com }\n`);
+    await create('Which Sam', slot('27', '14:00', '14:30'), ['Sam']);
+    writeFileSync(paths.settings, SETTINGS);
+    calendar.seed({ id: 'holiday', start: { date: '2026-03-27' }, end: { date: '2026-03-28' } });
+    await cancel('holiday');
+
+    step("a cancel over another event, another's event, and visibility");
+    seed('under', '30', '10:00', '11:00');
+    seed('over', '30', '10:30', '11:30');
+    await cancel('over');
+    await user(`no ${code()}`);
+    const sam = { attendees: [{ email: 'sam@example.com' }] };
+    seed('theirs', '30', '13:00', '13:30', { ...sam, organizer: { email: 'pat@example.org' } });
+    await cancel('theirs');
+    await user(`no ${code()}`);
+    for (const [id, hour, visibility] of [
+      ['hidden', '15', 'private'],
+      ['odd', '16', 'secret'],
+    ] as const) {
+      seed(id, '30', `${hour}:00`, `${hour}:30`, { ...sam, visibility });
+      await cancel(id);
+      await yes();
+      await undo();
+      await yes();
+    }
+
+    // Without a guest the undo is not asked about, so the loss is told by itself.
+    seed('alone', '30', '17:00', '17:30', { visibility: 'secret' });
+    await cancel('alone');
+    await yes();
+    await undo();
+
+    step('invalid settings, before a request and after "yes"');
+    writeFileSync(paths.settings, 'timezone: [');
+    await create('No settings', slot('31', '09:00', '09:30'));
+    writeFileSync(paths.settings, SETTINGS);
+    await create('Settings break', slot('31', '10:00', '10:30'), ['Sam']);
+    // The file breaks after the chat has read it: at the second look at the clock, the first
+    // being the one that dates the message.
+    const now = clock.now.bind(clock);
+    let looks = 0;
+    clock.now = () => {
+      if (++looks === 2) writeFileSync(paths.settings, 'timezone: [');
+      return now();
+    };
+    await yes();
+    clock.now = now;
+    writeFileSync(paths.settings, SETTINGS);
+
+    step('a time in the past, and the order in which the policy is asked');
+    const fromNow = (minutes: number) =>
+      new Date(clock.now().getTime() + minutes * MINUTE).toISOString();
+    const times = (minutes: number) => ({ start: fromNow(minutes), end: fromNow(minutes + 30) });
+    writeFileSync(paths.policy, policy.replace(/create_event: .*/, 'create_event: refuse'));
+    await create('Past and forbidden', times(-60));
+    writeFileSync(paths.policy, policy);
+    const early = await create('Soon over', times(30));
+    await move(early.result.eventId, times(180));
+    await create('Too late to approve', times(5), ['Sam']);
+    await pass(10);
+    await yes();
+    await pass(40);
+    writeFileSync(paths.policy, policy.replace(/undo_move: .*/, 'undo_move: refuse'));
+    await undo();
+    writeFileSync(paths.policy, policy);
+    await undo();
+
+    step('"Send it again"');
+    whileSending = async (question) => {
+      const early = `yes ${CODE.exec(question)![1]}`;
+      out.push(`user (while the question is being sent)> ${early}`);
+      await chat.asUser(early);
+    };
+    await create('Answered too soon', slot('31', '14:00', '14:30'), ['Sam']);
+    await user(`no ${code()}`);
+    await user('stop');
+    out.push('user (sent a minute before)> start');
+    await chat.receive({ text: 'start', sentAt: clock.now().getTime() - MINUTE });
+    await flush();
+    await user('start');
   } finally {
     socket.destroy();
     await gate.close();
@@ -307,29 +446,37 @@ function mask(raw: string): string {
 
 const recording = run();
 
-test('the gate offers, answers, asks, says and logs what is on record', async () => {
-  const transcript = mask(await recording);
-  if (process.env['INKY_RECORD_TRANSCRIPT'] === '1') writeFileSync(GOLDEN, transcript);
-  // Never written otherwise, so a missing file fails too.
-  const recorded = existsSync(GOLDEN) ? readFileSync(GOLDEN, 'utf8') : '';
-  expect(transcript, HOW).toBe(recorded);
-});
+test(
+  'the gate offers, answers, asks, says and logs what is on record',
+  async () => {
+    const transcript = mask(await recording);
+    if (process.env['INKY_RECORD_TRANSCRIPT'] === '1') writeFileSync(GOLDEN, transcript);
+    // Never written otherwise, so a missing file fails too.
+    const recorded = existsSync(GOLDEN) ? readFileSync(GOLDEN, 'utf8') : '';
+    expect(transcript, HOW).toBe(recorded);
+  },
+  TIME_LIMIT,
+);
 
-test('the masks hide no changed word, field, reason, order or reference', async () => {
-  const raw = await recording;
-  const lines = raw.split('\n');
-  const first = lines.findIndex((line) => line.startsWith('log: '));
-  const swapped = lines.with(first, lines[first + 1]!).with(first + 1, lines[first]!);
-  const ids = [...new Set(raw.match(/(?<="actionId":")[^"]+/g))];
-  const changes = {
-    word: raw.replace('Nothing was changed.', 'Nothing has changed.'),
-    field: raw.replace(/,"conversation":"[^"]+"/, ''),
-    reason: raw.replace('"reason": "policy"', '"reason": "policy_invalid"'),
-    order: swapped.join('\n'),
-    reference: raw.replace(`"actionId":"${ids[1]}"`, `"actionId":"${ids[0]}"`),
-  };
-  for (const [what, changed] of Object.entries(changes)) {
-    expect(changed, what).not.toBe(raw);
-    expect(mask(changed), what).not.toBe(mask(raw));
-  }
-});
+test(
+  'the masks hide no changed word, field, reason, order or reference',
+  async () => {
+    const raw = await recording;
+    const lines = raw.split('\n');
+    const first = lines.findIndex((line) => line.startsWith('log: '));
+    const swapped = lines.with(first, lines[first + 1]!).with(first + 1, lines[first]!);
+    const ids = [...new Set(raw.match(/(?<="actionId":")[^"]+/g))];
+    const changes = {
+      word: raw.replace('Nothing was changed.', 'Nothing has changed.'),
+      field: raw.replace(/,"conversation":"[^"]+"/, ''),
+      reason: raw.replace('"reason": "policy"', '"reason": "policy_invalid"'),
+      order: swapped.join('\n'),
+      reference: raw.replace(`"actionId":"${ids[1]}"`, `"actionId":"${ids[0]}"`),
+    };
+    for (const [what, changed] of Object.entries(changes)) {
+      expect(changed, what).not.toBe(raw);
+      expect(mask(changed), what).not.toBe(mask(raw));
+    }
+  },
+  TIME_LIMIT,
+);
