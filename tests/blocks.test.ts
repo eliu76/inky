@@ -1,13 +1,20 @@
 // The common part of the gate does not know a block (R21.4), and no block reaches another or the
-// network. The check reads the source; tests/boundary.test.ts holds who may use the network at all.
+// network. These checks read the source; tests/boundary.test.ts holds who may use the network at
+// all. The last one runs a gate with a made-up second block, to see that each gets its own.
 
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { afterAll, describe, expect, test } from 'vitest';
-import { BLOCKS } from '../src/gate/blocks/index.ts';
+import { afterAll, describe, expect, test, vi } from 'vitest';
+import { z } from 'zod';
+import { FakeClock } from '../fakes/clock.ts';
+import type { Opened } from '../src/gate/block.ts';
+import { BLOCKS, type AnyBlock } from '../src/gate/blocks/index.ts';
+import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { Gate } from '../src/gate/gate.ts';
+import { createState, StopState } from '../src/gate/stop.ts';
 
 const source = fileURLToPath(new URL('../src', import.meta.url));
 
@@ -201,5 +208,78 @@ describe('the common part and the blocks are apart (R21.4)', () => {
     ['gate/blocks/films/index.ts', "import type { Film } from '../../../films/types.ts';"],
   ])('what is allowed in %s passes: %s', (file, text) => {
     expect(planted(file, text)).toEqual([]);
+  });
+});
+
+describe('each request reaches the block it belongs to', () => {
+  const words = { ...BLOCKS[0]!.words };
+  const run = vi.fn<Opened<unknown, unknown>['run']>(async () => ({
+    status: 'ok',
+    actionId: 'ring',
+    result: { rang: true },
+  }));
+  const approved = vi.fn<Opened<unknown, unknown>['approved']>(async ({ actionId }) => ({
+    kind: 'stop',
+    response: { status: 'needs_input', actionId, message: 'rung' },
+  }));
+  /** Listed first, so that taking the first block for every request is noticed. */
+  const bell: AnyBlock = {
+    name: 'bell',
+    noun: 'your bell',
+    operations: new Map([['ring_bell', { fields: z.strictObject({}), description: 'Rings.' }]]),
+    actions: ['ring'],
+    outsideText: [],
+    data: { reads: 'Nothing.', keeps: 'Nothing.', wants: [] },
+    words,
+    open: () => ({ run, approved }),
+  };
+
+  function gate(): Gate {
+    const folder = mkdtempSync(join(tmpdir(), 'inky-blocks-'));
+    folders.push(folder);
+    const clock = new FakeClock();
+    const stopPath = join(folder, 'stop.json');
+    createState(stopPath, clock);
+    const file = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
+    const made = new Gate({
+      clock,
+      log: { write: () => {} },
+      guard: new CalendarGuard(new StopState(stopPath, clock)),
+      config: {
+        policyPath: file('policy.yaml'),
+        settingsPath: file('config.example/settings.example.yaml'),
+      },
+      undoPath: join(folder, 'undo.json'),
+      blocks: [bell, ...BLOCKS],
+    });
+    made.start();
+    return made;
+  }
+
+  const ctx = { conversation: 'c' };
+
+  test('an operation, also "undo"', async () => {
+    const made = gate();
+    expect(await made.handle('ring_bell', {}, ctx)).toMatchObject({ result: { rang: true } });
+    // The calendar's own answers: it has no connection here, and it is the one that can undo.
+    expect(await made.handle('cancel_event', { eventId: 'abc' }, ctx)).toMatchObject({
+      reason: 'not_connected',
+    });
+    expect(await made.handle('undo', {}, ctx)).toMatchObject({ reason: 'not_connected' });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  test('its words, its noun and an approved action', async () => {
+    const made = gate();
+    expect(made.words('ring')).toBe(words);
+    expect(made.words('create_event')).toBe(BLOCKS[0]!.words);
+    expect(made.noun).toBe('your bell or your calendar');
+    let code = '';
+    await made.askUser(
+      { actionId: 'a', proposal: { action: 'ring' }, rule: 'ring' },
+      async (approval) => void (code = approval.code),
+    );
+    expect(await made.answer(code, 'yes')).toMatchObject({ response: { message: 'rung' } });
+    expect(approved).toHaveBeenCalledTimes(1);
   });
 });
