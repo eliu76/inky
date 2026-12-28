@@ -454,6 +454,13 @@ describe('when the gate looks (R33)', () => {
   test.each([
     ['does not end in 5 seconds', () => new Promise<Verdict>(() => {}), TIMED_OUT],
     ['fails', () => Promise.reject(new Error('made up')), UNREADABLE],
+    [
+      'throws at once',
+      (): Promise<Verdict> => {
+        throw new Error('made up');
+      },
+      UNREADABLE,
+    ],
     ['cannot read the code', () => Promise.resolve(UNREADABLE), UNREADABLE],
   ])('a look that %s is repeated once', async (_, bad, verdict) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

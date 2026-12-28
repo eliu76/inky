@@ -74,7 +74,8 @@ export class Watch {
       };
       const timer = setTimeout(settle, LOOK_MS, unknown('timed_out'));
       this.#giveUp = () => settle(unknown('timed_out'));
-      this.#parts.look().then(settle, () => settle(unknown('code_unreadable')));
+      // `async`, so that a look that throws at once has failed like any other.
+      (async () => this.#parts.look())().then(settle, () => settle(unknown('code_unreadable')));
     });
   }
 }
