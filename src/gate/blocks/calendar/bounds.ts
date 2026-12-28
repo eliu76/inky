@@ -1,8 +1,8 @@
 // What keeps outside text from delaying "stop": each text and each read is bounded before it is
 // worked through, and long work gives turns of the event loop away.
 
-import type { CalEvent } from '../calendar/types.ts';
-import type { Operation } from './calendar-guard.ts';
+import type { CalEvent } from '../../../calendar/types.ts';
+import type { Operation } from '../../calendar-guard.ts';
 
 /** Of a title, a description or a location. An event with a longer one is never changed. */
 export const MAX_TEXT = 100_000;

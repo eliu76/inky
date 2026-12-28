@@ -16,7 +16,7 @@ import {
   MAX_READ_CHARS,
   MAX_READ_ITEMS,
   MAX_TEXT,
-} from '../src/gate/bounds.ts';
+} from '../src/gate/blocks/calendar/bounds.ts';
 import { CalendarGuard, type Operation } from '../src/gate/calendar-guard.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';

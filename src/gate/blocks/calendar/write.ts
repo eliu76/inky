@@ -18,7 +18,7 @@ import {
   ownTurn,
   TooManyEvents,
   TooMuchToRead,
-} from '../../bounds.ts';
+} from './bounds.ts';
 import type { CalendarGuard, Operation } from '../../calendar-guard.ts';
 import { StoppedError } from '../../calendar-guard.ts';
 import { decide } from '../../decide.ts';

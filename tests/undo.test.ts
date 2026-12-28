@@ -20,7 +20,7 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
-import { MAX_UNDO_BYTES } from '../src/gate/bounds.ts';
+import { MAX_UNDO_BYTES } from '../src/gate/blocks/calendar/bounds.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { createCount } from '../src/gate/limit.ts';
 import type { FrozenProposal } from '../src/gate/approvals.ts';

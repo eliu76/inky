@@ -6,7 +6,12 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
-import { MAX_FIELD, MAX_GUESTS, MAX_READ_ITEMS, MAX_TEXT } from '../src/gate/bounds.ts';
+import {
+  MAX_FIELD,
+  MAX_GUESTS,
+  MAX_READ_ITEMS,
+  MAX_TEXT,
+} from '../src/gate/blocks/calendar/bounds.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { createCount } from '../src/gate/limit.ts';
 import { ChatRoute } from '../src/gate/chat.ts';

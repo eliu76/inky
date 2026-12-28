@@ -29,7 +29,7 @@ import type { CalEvent } from '../../../calendar/types.ts';
 import { formatRfc3339, parseRfc3339 } from '../../../time.ts';
 import type { Clock, GateResponse } from '../../../types.ts';
 import type { FrozenProposal, Proposal } from '../../approvals.ts';
-import { MAX_UNDO_BYTES, oversized, ownTurn } from '../../bounds.ts';
+import { MAX_UNDO_BYTES, oversized, ownTurn } from './bounds.ts';
 import { decide } from '../../decide.ts';
 import type { Ruled } from '../../gate.ts';
 import { limitRule, type Limited, type Place } from '../../limit.ts';

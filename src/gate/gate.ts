@@ -15,7 +15,7 @@ import type {
   Subject,
 } from '../types.ts';
 import { Approvals, type Approval, type FrozenProposal, type NewApproval } from './approvals.ts';
-import { TooManyEvents, TooMuchToRead } from './bounds.ts';
+import { TooManyEvents, TooMuchToRead } from './blocks/calendar/bounds.ts';
 import { CalendarGuard, StoppedError, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import { ChangeLimit, countPathBeside, LIMIT_RULE, type Limited } from './limit.ts';

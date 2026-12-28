@@ -25,7 +25,7 @@ import {
   readBound,
   TooManyEvents,
   TooMuchToRead,
-} from '../../bounds.ts';
+} from './bounds.ts';
 import type { Operation } from '../../calendar-guard.ts';
 import { schemas, type OperationRequest } from '../../requests.ts';
 import type { Settings } from '../../settings.ts';
