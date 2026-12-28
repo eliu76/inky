@@ -24,6 +24,7 @@ import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { schemas } from '../src/gate/requests.ts';
 import { init, layout, startGate } from '../src/main.ts';
+import { turnOnCalendar } from './support/running-gate.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const file = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -151,11 +152,8 @@ async function transcript(instructions: string | undefined) {
   const installed = join(layout(home).folders.config, 'instructions.md');
   if (instructions === undefined) unlinkSync(installed);
   else writeFileSync(installed, instructions);
-  const { settings, policy } = layout(home);
-  writeFileSync(
-    settings,
-    readFileSync(settings, 'utf8').replace('provider: none', 'provider: google'),
-  );
+  const { policy } = layout(home);
+  turnOnCalendar(home);
   const gate = await startGate({
     home,
     clock,

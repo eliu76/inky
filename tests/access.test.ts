@@ -18,13 +18,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
@@ -42,6 +40,7 @@ import {
   type GateOptions,
   type RunningGate,
 } from '../src/main.ts';
+import { askOnce, turnOnCalendar } from './support/running-gate.ts';
 
 // Passes everything on. One test lets a rival get in just before a link is made.
 vi.mock('node:fs', async (original) => {
@@ -83,11 +82,7 @@ async function start(options: Partial<GateOptions> = {}): Promise<RunningGate> {
 
 /** With the example settings turned on and a fake calendar. */
 async function startWithCalendar(chat?: FakeChat) {
-  const { settings } = layout(home);
-  writeFileSync(
-    settings,
-    readFileSync(settings, 'utf8').replace('provider: none', 'provider: google'),
-  );
+  turnOnCalendar(home);
   const fake: { calendar?: FakeCalendar } = {};
   const running = await start({
     ...(chat ? { chat } : {}),
@@ -97,12 +92,7 @@ async function startWithCalendar(chat?: FakeChat) {
 }
 
 async function ask(socketPath: string, name: string, args: Record<string, unknown> = {}) {
-  const socket = connect(socketPath);
-  const client = new Client({ name: 'assistant', version: '1' });
-  await client.connect(new StdioServerTransport(socket, socket));
-  const result = await client.callTool({ name, arguments: args });
-  socket.destroy();
-  return JSON.parse((result.content as { text: string }[])[0]!.text);
+  return JSON.parse(await askOnce(socketPath, name, args));
 }
 
 const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);

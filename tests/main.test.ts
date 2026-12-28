@@ -18,8 +18,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect, promisify } from 'node:util';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeClock } from '../fakes/clock.ts';
@@ -27,6 +25,7 @@ import { FAKE_TOKEN, FAKE_USER, FakeTelegramApi, refuse } from '../fakes/telegra
 import { CHAT_FAULTS } from '../src/chat/faults.ts';
 import { init, layout, startGate, type GateOptions, type RunningGate } from '../src/main.ts';
 import { STOPPED } from '../src/server/stop-socket.ts';
+import { askOnce, turnOnCalendar } from './support/running-gate.ts';
 
 let home: string;
 let clock: FakeClock;
@@ -43,9 +42,7 @@ beforeEach(async () => {
   telegram.now = () => Math.floor(clock.now().getTime() / 1000);
   said = [];
   init(home, clock);
-  const { settings } = layout(home);
-  const text = readFileSync(settings, 'utf8');
-  writeFileSync(settings, text.replace('provider: none', 'provider: google'));
+  turnOnCalendar(home);
 });
 
 afterEach(async () => {
@@ -85,20 +82,13 @@ function userSays(text: string, fields: Record<string, unknown> = {}) {
 }
 
 async function create(title = 'Planning', guests = ['Sam']) {
-  const socket = connect(gate!.socketPath);
-  const client = new Client({ name: 'assistant', version: '1' });
-  await client.connect(new StdioServerTransport(socket, socket));
-  const result = await client.callTool({
-    name: 'create_event',
-    arguments: {
-      title,
-      start: '2026-03-09T14:00:00-07:00',
-      end: '2026-03-09T14:30:00-07:00',
-      guests,
-    },
+  const answer = await askOnce(gate!.socketPath, 'create_event', {
+    title,
+    start: '2026-03-09T14:00:00-07:00',
+    end: '2026-03-09T14:30:00-07:00',
+    guests,
   });
-  socket.destroy();
-  return JSON.parse((result.content as { text: string }[])[0]!.text);
+  return JSON.parse(answer);
 }
 
 const code = () => /"yes (\d{6})"/.exec(telegram.sent.findLast((t) => t.includes('"yes '))!)![1]!;

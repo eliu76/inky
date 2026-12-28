@@ -1,17 +1,17 @@
 // Speed (R26.1 to R26.3), with the gate started as `main.ts` starts it, a fake calendar that answers
 // at once and a fake chat. The model's time is not in here: only the user can measure that (U8).
 
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
+import { connectAssistant, turnOnCalendar } from './support/running-gate.ts';
 
 const at = (time: string, day = 9) => `2026-03-${String(day).padStart(2, '0')}T${time}:00-07:00`;
 const slot = (start: string, end: string, day?: number) => ({
@@ -31,11 +31,7 @@ beforeEach(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-speed-')));
   const clock = new FakeClock();
   init(home, clock);
-  const { settings } = layout(home);
-  writeFileSync(
-    settings,
-    readFileSync(settings, 'utf8').replace('provider: none', 'provider: google'),
-  );
+  turnOnCalendar(home);
   calendar = new FakeCalendar();
   chat = new FakeChat({ clock });
   const connector = (_: unknown, beforeRequest: () => void) => {
@@ -43,9 +39,7 @@ beforeEach(async () => {
     return calendar;
   };
   gate = await startGate({ home, clock, chat, say: () => {}, connector });
-  socket = connect(gate.socketPath);
-  client = new Client({ name: 'assistant', version: '1' });
-  await client.connect(new StdioServerTransport(socket, socket));
+  ({ socket, client } = await connectAssistant(gate.socketPath));
   // 200 events, 40 on each day of next week, from 09:00 to 15:40. Later in the day is free.
   for (let n = 0; n < 200; n++) {
     const day = 9 + Math.floor(n / 40);

@@ -11,8 +11,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
@@ -21,6 +19,7 @@ import { asReply, FAKE_CREDENTIALS, FakeGoogleApi, reply } from '../fakes/google
 import { MAX_REPLY_MARKS } from '../src/calendar/google.ts';
 import { init, layout, startGate, type GateOptions, type RunningGate } from '../src/main.ts';
 import type { GateResponse } from '../src/types.ts';
+import { askOnce, turnOnCalendar } from './support/running-gate.ts';
 
 const VARIABLES = {
   GOOGLE_CLIENT_ID: FAKE_CREDENTIALS.clientId,
@@ -52,11 +51,7 @@ beforeEach(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-goog-')));
   clock = new FakeClock();
   init(home, clock);
-  const { settings } = layout(home);
-  writeFileSync(
-    settings,
-    readFileSync(settings, 'utf8').replace('provider: none', 'provider: google'),
-  );
+  turnOnCalendar(home);
   calendar = new FakeCalendar();
   api = await FakeGoogleApi.start(calendar);
   chat = new FakeChat({ clock });
@@ -98,12 +93,7 @@ async function ask(
   args: Record<string, unknown> = {},
   socketPath = running!.socketPath,
 ): Promise<any> {
-  const socket = connect(socketPath);
-  const client = new Client({ name: 'assistant', version: '1' });
-  await client.connect(new StdioServerTransport(socket, socket));
-  const result = await client.callTool({ name, arguments: args });
-  socket.destroy();
-  const { text } = (result.content as { text: string }[])[0]!;
+  const text = await askOnce(socketPath, name, args);
   responses.push(text);
   return JSON.parse(text) as GateResponse;
 }

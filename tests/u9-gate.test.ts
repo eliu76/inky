@@ -8,14 +8,13 @@ import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { FAKE_TOKEN, FakeTelegramApi } from '../fakes/telegram-api.ts';
 import { startU9Gate } from '../scripts/u9-gate.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
+import { askOnce } from './support/running-gate.ts';
 
 const GOOGLE = {
   GOOGLE_CLIENT_ID: 'made-up-client',
@@ -64,12 +63,7 @@ const options = () => ({
 });
 
 async function ask(name: string, args: Record<string, unknown>) {
-  const socket = connect(gate!.socketPath);
-  const client = new Client({ name: 'assistant', version: '1' });
-  await client.connect(new StdioServerTransport(socket, socket));
-  const result = await client.callTool({ name, arguments: args });
-  socket.destroy();
-  return JSON.parse((result.content as { text: string }[])[0]!.text);
+  return JSON.parse(await askOnce(gate!.socketPath, name, args));
 }
 
 const at = (day: string, from: string, to: string) => ({

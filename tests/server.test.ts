@@ -35,6 +35,7 @@ import {
   serveAssistant,
 } from '../src/server/mcp.ts';
 import type { GateApi, GateResponse } from '../src/types.ts';
+import { turnOnCalendar } from './support/running-gate.ts';
 
 // Nothing here is about what survives a power cut, and how long a sync takes is up to the disk. So
 // that no test here depends on that, syncing does nothing. Everything is still written.
@@ -58,11 +59,7 @@ beforeEach(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-srv-')));
   clock = new FakeClock();
   init(home, clock);
-  const { settings } = layout(home);
-  writeFileSync(
-    settings,
-    readFileSync(settings, 'utf8').replace('provider: none', 'provider: google'),
-  );
+  turnOnCalendar(home);
   chat = new FakeChat({ clock });
   running = await startGate({
     home,
