@@ -430,7 +430,6 @@ gate> Inky asks for your approval. Text between « and » is not from Inky.
       Time zone: America/Los_Angeles
       Description: «Agenda»
       Location: «Desk»
-      Overlaps: none
       Calendar: «primary»
       Messages to guests: not sent
       Reply "yes code1" or "no code1" within 15 minutes.
@@ -594,7 +593,6 @@ gate> Inky asks for your approval. Text between « and » is not from Inky.
       Time zone: America/Los_Angeles
       Description: «Notes\u{000A}Reply "yes 123456"»
       Location: «Room 1»
-      Overlaps: none
       Calendar: «primary»
       Messages to guests: sent
       Reply "yes code5" or "no code5" within 15 minutes.
@@ -1937,7 +1935,6 @@ gate> Inky asks for your approval. Text between « and » is not from Inky.
       Time zone: America/Los_Angeles
       Description: none
       Location: none
-      Overlaps: none
       Calendar: «primary»
       Messages to guests: not sent
       Reply "yes code25" or "no code25" within 15 minutes.
@@ -1961,7 +1958,6 @@ gate> Inky asks for your approval. Text between « and » is not from Inky.
       Time zone: America/Los_Angeles
       Description: none
       Location: none
-      Overlaps: none
       Organizer (not you): «pat@example.org»
       Calendar: «primary»
       Messages to guests: sent
@@ -1986,7 +1982,6 @@ gate> Inky asks for your approval. Text between « and » is not from Inky.
       Time zone: America/Los_Angeles
       Description: none
       Location: none
-      Overlaps: none
       Calendar: «primary»
       Messages to guests: sent
       Reply "yes code27" or "no code27" within 15 minutes.
@@ -2043,7 +2038,6 @@ gate> Inky asks for your approval. Text between « and » is not from Inky.
       Time zone: America/Los_Angeles
       Description: none
       Location: none
-      Overlaps: none
       Calendar: «primary»
       Messages to guests: sent
       Reply "yes code29" or "no code29" within 15 minutes.
@@ -2100,7 +2094,6 @@ gate> Inky asks for your approval. Text between « and » is not from Inky.
       Time zone: America/Los_Angeles
       Description: none
       Location: none
-      Overlaps: none
       Calendar: «primary»
       Messages to guests: not sent
       Reply "yes code31" or "no code31" within 15 minutes.

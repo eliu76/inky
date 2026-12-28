@@ -221,7 +221,8 @@ function details(
     ...before,
     `Description: ${description}`,
     `Location: ${location}`,
-    ...overlapLines(context, listed, zone),
+    // For a cancel none are looked for, so nothing is said of them.
+    ...(proposal.action === 'cancel_event' ? [] : overlapLines(context, listed, zone)),
     ...after,
   ];
   const fitting = (lines: string[]) => lines.join('\n').length <= room;
