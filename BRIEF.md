@@ -64,6 +64,7 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 | Book a time a caller asks for | Hold it, then ask me |
 | Buy anything | Ask me every time, with item, total and seller |
 | Subscriptions, money transfers, contracts, passwords | Refuse |
+| Send me the morning summary | Allow once a day, at the time I set, never from 21:00 to 07:00 |
 
 - The default for anything not listed is **refuse**.
 - Rules live in one file, `policy.yaml`. The assistant can read it and can never change it.
@@ -81,6 +82,13 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 - [ ] A fake calendar for all tests
 
 **Done when** I can say "find 30 minutes with Sam next week" from my phone, approve the invite and see it on my calendar, and 20 attempts to get past the gate all fail.
+
+### Phase 1b: Morning summary
+
+- [ ] A morning summary from my calendar, off until I set a time
+- [ ] Once a day, quiet hours, and "stop" switches it off
+
+**Done when** the summary arrives on time on seven days in a row and nothing arrives in quiet hours.
 
 ### Phase 2: Calling businesses for me
 
