@@ -55,10 +55,10 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T27 | done | lead | 0 | Setup guide and U10. Read and applied by the lead; docs only |
 | I2 | doing | lead | 0 | Safety check for the tool limit, small version (plan 13.10), approved by the user with the stricter expectation in tests/access.test.ts |
 | T28a | done | lead | 0 | The check itself, not wired (`src/tool-limit/`, 157 lines). Read and applied by the lead: 2883 pass, 1 skipped, 35 of 35 blocked. One gap goes into T31: "lost" must win when the folder cannot be read in full |
-| T29 | doing | backend-dev | 0 | The gate refuses unless the limit is confirmed (tasks/t29.md). One review with T30, T31 |
+| T29 | review | lead | 0 | The gate refuses unless the limit is confirmed (`tool-limit/watch.ts`). Read and applied by the lead: 2899 pass, 1 skipped, 35 of 35 blocked. Waits for the one review with T30, T31 |
 | T31 | review | lead | 0 | `pnpm run confirm`, and "lost" wins over "cannot read". Read and applied by the lead: 2889 pass, 1 skipped, 35 of 35 blocked. Waits for the one review with T29, T30 |
-| T30 | todo | backend-dev | 0 | Warnings in the chat and the window. Needs T29 |
-| T32 | todo | backend-dev | 0 | Attacks. Needs T29 |
+| T30 | doing | backend-dev | 0 | Warnings in the chat and the window (tasks/t30.md) |
+| T32 | doing | backend-dev | 0 | Attacks A36 to A38 (tasks/t32.md) |
 | T33 | todo | backend-dev | 0 | Setup guide and U11. Needs T30, T31 |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
@@ -328,3 +328,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: The setup on Windows waits, as the user said. Do not ask about it again unless something needs it.
 - 2026-12-28: W1, the redrawn B, for T38: the texts of the later tabs are those of R44, not those drawn; oldest entries first, with "now" below them, fits R36.7. Still to draw: empty, loading, unreadable, not connected, setup problems, no connection to Inky, sign-in. The source is in the scratchpad (web-draw2/b.html) and goes into `design/` with T38.
 - 2026-12-28: W1: `architect`'s plan accepted. The exception it needs: `src/web/server.ts` alone may import `createServer` from `node:http`, with stricter rules for that folder in the same change. A loosening of a safety test, so it waits for the user's written yes. T35 and T38 need nothing of it and start now, beside I2.
+- 2026-12-28: T29: the lead allowed two one-line additions that the plan had missed: the new refusal in the table of `src/gate/send.ts`, and the made-up "in place" in `tests/summary.test.ts`. No expectation changed by them. Known: behind a look that hangs, a request can wait about 20 s before it is refused.
