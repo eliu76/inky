@@ -53,10 +53,16 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T25 | done | lead | 0 | Policy line, daily time, sending once, "stop", log, window (`src/gate/daily.ts`). Review: PASS, no fault in normal use; 5 rare items in the log below |
 | T26 | done | lead | 0 | Attacks A30 to A35 and the permitted day. Read and applied by the lead: 2877 pass, 1 skipped, 35 of 35 blocked |
 | T27 | done | lead | 0 | Setup guide and U10. Read and applied by the lead; docs only |
-| I2 | blocked | user | 0 | Safety check for the tool limit: requirements R32 to R35 and plan section 13 are written. Waits for the user: small version (files only, recommended by architect and lead) or full (also asks Docker), and a yes to the changed expectation in tests/access.test.ts. Built after M1 |
+| I2 | doing | lead | 0 | Safety check for the tool limit, small version (plan 13.10), approved by the user with the stricter expectation in tests/access.test.ts |
+| T28a | doing | backend-dev | 0 | The check itself, not wired (tasks/t28a.md) |
+| T29 | todo | backend-dev | 0 | The gate refuses unless the limit is confirmed. Needs T28a. One review with T30, T31 |
+| T31 | todo | backend-dev | 0 | `pnpm run confirm`. Needs T28a |
+| T30 | todo | backend-dev | 0 | Warnings in the chat and the window. Needs T29 |
+| T32 | todo | backend-dev | 0 | Attacks. Needs T29 |
+| T33 | todo | backend-dev | 0 | Setup guide and U11. Needs T30, T31 |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
-| Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
+| Web UI | doing | pm, architect | 0 | Requirements for a first page that only shows things, and research of the two looks the user named. Then a design to look at. No product code before a yes |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
 
@@ -97,6 +103,8 @@ Touch-ups from the review, before the web UI: `inky-app-icon-mono.svg` must work
 **The user, 2026-12-28:** "I also want inky to be in its own UI eventually. It should have functionality to communicate with the user thru telegram, but there should also be a clean and functional UI web page."
 
 What this changes: the approved step was a page to view only. Now the page is to be Inky's own place beside Telegram, not instead of it, "clean and functional". Whether the user also chats, approves, stops and starts there is asked before `pm` starts. A first version that only shows things stays the recommendation; approving there needs a sign-in of its own (R4.1, R5.7). "Eventually": nothing is built now.
+
+**Design answers, 2026-12-28:** "It should take inspiration from grok bot and pickle UI. But make it unique. Your suggestion seems okay" (the suggestion: a first page that only shows the day, open questions and recent actions). Not answered: only on Inky's computer or on the phone too. The lead assumes only on that computer, the safest, and says so to the user.
 
 The user wants "a nice web UI" and asked to be asked for more details when we reach it. `BRIEF.md` line 142 lists a custom app as out of scope, so `pm` updates `spec.md` and the user approves before building. For the architect: a page that can approve, "stop" or "start" is a new route to the gate, and must meet R4.1 and R5.7.
 
@@ -306,3 +314,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: T25: the transcript has one line more than plan 12.5 foresaw, "console: The morning summary is off." The approved R27.3 asks for it, so the lead accepted it. T25 added 313 lines to src/ (estimate 270, ceiling 330); no simplifier.
 - 2026-12-28: Review of T25 at 7d09bfb: PASS. On the list, not fixed, as none happens in normal use: (1) only 31 dates are kept, so a clock set back past them can repeat a date; (2) a damaged date file plus a clock set back can repeat a date; (3) a calendar ID or summary time changed during the few seconds of a read still sends the summary of the old one; (4) a refusal after the read does not log whether the calendar could be read (plan's choice, R31.1); (5) a read that never ends would block later days, but Google requests end after 20 s and sends after 30 s. Not checked: real services, real sleep and wake, a killed process.
 - 2026-12-28: M1 is complete with fakes. Its one review covered T25 (the sending); T23, T24, T26 and T27 were read and run by the lead, as the user's lighter process allows. Known: after a "stop" during a read, the log's `stopped` line comes two minutes later; nothing is sent. Next is I2, which waits for the user's choice of version.
+- 2026-12-28: The user, to the three questions (1. the small safety check with one stricter safety test, 2. the web page, 3. which computer): "1. Ok 2. It should take inspiration from grok bot and pickle UI. But make it unique. Your suggestion seems okay 3.windows". So I2 is built in its small version, and the setup guide's WSL2 way is the user's.

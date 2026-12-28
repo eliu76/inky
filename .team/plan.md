@@ -1153,3 +1153,15 @@ Fake `Created` values are set from the real file times, not `FakeClock`.
 Spec note (not changed): R33.1 "at least every 60 seconds" and R32.3's repeat mean a warning can take up to about 70 s; U11 says "about a minute".
 
 **For the user:** (1) small version first, or full; my recommendation: small, then add Docker if a second agent group or a long-running assistant matters. But the approved spec asks for the full one. (2) If full: a written yes to 13.4 and to the `access.test.ts` expectation. (3) Small version: the `access.test.ts` line only.
+
+### 13.10 Decided: the small version (files only)
+
+The user approved it on 2026-12-28, with the stricter expectation in `tests/access.test.ts`. This overrides 13.3 to 13.9 where they differ. Everything marked **[D]** is out: no Docker, no container or image rule, no change to `tests/boundary.test.ts`, no T28b, no A38, A39 (their numbers stay unused only if `pm` says so; the count of attacks is 38).
+
+- `Lost`: `code_no_limit`. `Unknown`: `not_confirmed`, `record_damaged`, `code_changed`, `code_unreadable`, `timed_out`. No other reason.
+- `fingerprint(folder): Promise<{ code: string; hasLimit: boolean } | undefined>`. No times.
+- `state/nanoclaw.json`: `{"version":1,"codeFolder","code","confirmedAt"}`. `codeFolder` is the real absolute path of `container/agent-runner/src` in the NanoClaw folder.
+- `check({ recordPath }): Look`. The limit gone is `lost`, even if the fingerprint differs too. A different fingerprint with the limit still in it is `code_changed`.
+- `pnpm run confirm -- FOLDER`, by default `~/nanoclaw`. It needs no running assistant. It shows the folder, asks for a typed `yes` from `/dev/tty`, looks again, and records only if nothing changed and the limit is in it.
+- The guide must say what is not noticed: an assistant that still runs older code, a second agent group with other settings, a changed image. So restart the assistant after a repair, and before confirming.
+- Tasks: T28a, then T29 and T31, then T30 and T32, then T33. One review, over the gate part (T29, T30, T31).
