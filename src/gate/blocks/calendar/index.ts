@@ -21,7 +21,7 @@ export type Writer = OneWrite;
 
 const wrongCalendar = { reason: 'wrong_calendar', message: WRONG_CALENDAR } as const;
 
-const operation = (
+const entry = (
   name: keyof typeof schemas,
   more: Partial<OperationSpec<Reader>> = {},
 ): [string, OperationSpec<Reader>] => [
@@ -33,14 +33,14 @@ export const calendar: Block<Connection, Reader, Writer> = {
   name: 'calendar',
   noun: 'your calendar',
   operations: new Map([
-    operation('list_guests', {
+    entry('list_guests', {
       local: ({ guests }) => ({ guests: guests.map(({ name, email }) => ({ name, email })) }),
     }),
-    operation('list_events', { action: 'read_calendar', read: answerRead }),
-    operation('find_free_time', { read: answerRead }),
-    operation('create_event', { explain: explain.create_event }),
-    operation('move_event', { explain: explain.move_event }),
-    operation('cancel_event'),
+    entry('list_events', { action: 'read_calendar', read: answerRead }),
+    entry('find_free_time', { read: answerRead }),
+    entry('create_event', { explain: explain.create_event }),
+    entry('move_event', { explain: explain.move_event }),
+    entry('cancel_event'),
   ]),
   actions: [
     'read_calendar',
