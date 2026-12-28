@@ -62,7 +62,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T33 | todo | backend-dev | 0 | Setup guide and U11. Needs T30, T31 |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
-| W1 (web UI) | doing | pm, frontend-dev | 0 | First page, only to view. Approved by the user: design B with tabs at the side, Q17 with the lines for `BRIEF.md`. Being redrawn with tabs; `pm` adds them to the requirements; then `architect` plans. Open with the user: what "public visibility hosted somewhere" means. Built after I2 |
+| W1 (web UI) | doing | architect | 0 | First page, only to view. Approved: design B with tabs (`.team/web-design/`), requirements R36 to R44, lines for `BRIEF.md`. The plan is being written. Open with the user: Q19, what "public visibility" means. Built after I2 |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
 
@@ -321,3 +321,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: The user, to (1) design A or B, (2) may the first page be built, only for viewing and only on Inky's computer, with the lines in the brief, (3) Windows setup: "1. I like B more. Have tabs and such on the side as well for certain tasks that I mentioned last night that we'll implement in the future 2. Go ahead. We also want public visibility hosted somewhere 3. We can wait on this". The tasks: shopping, films, reminders (laundry), restaurants, trips, nutrition and meal prep, fitness (see progress.md, "Room for more").
 - 2026-12-28: "Public visibility hosted somewhere" is not decided by the lead: it can mean a public page about Inky with made-up data, or the user's own page reachable from anywhere. The second would put the calendar and the log behind a sign-in on the internet, against R40.2, so it needs a clear yes and a plan of its own. Until the answer the page opens only on Inky's computer, and nothing is hosted or published.
 - 2026-12-28: The setup on Windows waits, as the user said. Do not ask about it again unless something needs it.
+- 2026-12-28: W1, the redrawn B, for T38: the texts of the later tabs are those of R44, not those drawn; oldest entries first, with "now" below them, fits R36.7. Still to draw: empty, loading, unreadable, not connected, setup problems, no connection to Inky, sign-in. The source is in the scratchpad (web-draw2/b.html) and goes into `design/` with T38.
