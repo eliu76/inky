@@ -32,14 +32,15 @@ type Entry = {
   rule: string;
   result?: string;
 };
-type Told = { outcome: Outcome; what: string; label?: string; why?: string };
+/** `label` and `note` where they are not the outcome's and the reason's. */
+type Told = { outcome: Outcome; what: string; label?: string; note?: string; why?: string };
 
 const LABELS = new Map<Outcome, string>([
   ['done', 'Done'],
   ['waiting', 'Waiting for your answer'],
-  ['approved', 'Approved'],
   ['refused', 'Refused'],
   ['failed', 'Failed'],
+  ['unknown', 'Result unknown'],
   ['no_result', 'No result recorded'],
   ['declined', 'Declined'],
   ['expired', 'Expired'],
@@ -133,16 +134,17 @@ function told(entry: Entry, words: LogWords, waiting: ReadonlySet<string>): Told
   const what = name.words;
   const is = (outcome: Outcome, why?: string): Told => ({ outcome, what, why });
   const daily = action === words.daily;
+  const unknown = () => ({ ...is('unknown'), note: `Check ${daily ? 'your chat' : words.noun}.` });
   switch (decision) {
     case 'result':
       if (daily) {
         if (result === 'sent') return is('done');
         if (result === 'not_sent') return { ...is('refused'), label: 'Not sent' };
         if (result !== 'unknown') return notUnderstood;
-        return { ...is('unknown'), label: 'Result unknown. Check your chat.' };
+        return unknown();
       }
       if (rule === 'ok') return name.read ? undefined : is('done');
-      if (rule === 'failed' && result === 'unknown_result') return is('unknown');
+      if (rule === 'failed' && result === 'unknown_result') return unknown();
       if (rule === 'failed') return is('failed', result);
       return rule === 'refused' || rule === 'needs_input' ? is('refused', result) : notUnderstood;
     case 'allow':
@@ -228,10 +230,8 @@ function rows(
     const said = told(entry, words, waiting);
     if (!said) continue;
     const { outcome, what, why } = said;
-    const label =
-      said.label ??
-      (outcome === 'unknown' ? `Result unknown. Check ${words.noun}.` : LABELS.get(outcome)!);
-    let note = why === undefined ? '' : reason(entry, why, words.reasons);
+    const label = said.label ?? LABELS.get(outcome)!;
+    let note = said.note ?? (why === undefined ? '' : reason(entry, why, words.reasons));
     if (note === '' && outcome === 'refused' && why !== 'unknown_action') note = 'Inky refused it.';
     const next = newest.at(-1);
     const same = next?.what === what && next.label === label && next.note === note;

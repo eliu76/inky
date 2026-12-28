@@ -73,7 +73,7 @@ test.each<[string, Line[], Shown | undefined]>([
   [
     'unknown result',
     [['paint', 'result', 'failed', 'unknown_result']],
-    paint('unknown', 'Result unknown. Check your wall.'),
+    paint('unknown', 'Result unknown', 'Check your wall.'),
   ],
   [
     'failure',
@@ -166,7 +166,7 @@ test.each<[string, Line[], Shown | undefined]>([
   [
     'daily unknown',
     [['post', 'result', 'read', 'unknown']],
-    post('unknown', 'Result unknown. Check your chat.'),
+    post('unknown', 'Result unknown', 'Check your chat.'),
   ],
   ['daily begun', [['post', 'allow', 'post']], post('no_result', 'No result recorded')],
   // An operation named like a row of the gate's own is still only the assistant's word.

@@ -17,7 +17,6 @@ export type Day =
 export type Outcome =
   | 'done'
   | 'waiting'
-  | 'approved'
   | 'refused'
   | 'failed'
   | 'unknown'
