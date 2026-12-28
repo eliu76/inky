@@ -73,6 +73,7 @@ describe('the text', () => {
 
   test('says in which time zone the times are, and names no one but Inky', () => {
     expect(text).toContain('Times the user gives are in that zone too.');
+    expect(text).toContain('read the calendar before a change with a time.');
     // A capitalised word in the middle of a sentence.
     for (const [word] of text.matchAll(/(?<=[a-z,] )[A-Z][a-z]+/g)) expect(word).toBe('Inky');
   });

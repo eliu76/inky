@@ -204,17 +204,21 @@ for one assistant and its settings) and make a new one now: see "Making a new ag
 
 Find your agent's ID with `bin/ncl groups list`, and use it for `ID`. The two `add-mount`
 commands let the assistant's container (the closed-off space it runs in) read the two folders.
-`add-mcp-server` gives it Inky's tools:
+`add-mcp-server` gives it Inky's tools. For `ZONE`, use the `timezone` of your `settings.yaml`:
 
     bin/ncl groups config update --id ID --cli-scope disabled
     bin/ncl groups config add-mount --id ID --host "$HOME/.inky/run" --container inky-run --ro
     bin/ncl groups config add-mount --id ID --host "$HOME/.inky/config" --container inky-config --ro
     bin/ncl groups config add-mcp-server --id ID --name inky --command bun --args '["/workspace/extra/inky-run/relay.js"]'
+    bin/ncl groups config update --id ID --timezone ZONE
     bin/ncl groups config get --id ID
 
 The last command should show `cli_scope` as `disabled`, exactly those two mounts, and `inky` as
 the only MCP server. `provider` must be `claude` or `null` (which means Claude): Inky's limit
 covers no other. Add no other server, package or channel to this agent.
+
+The two time zones must be the same, or an event can land at the wrong hour. `config get` shows
+NanoClaw's as `timezone`; it wins over `TZ` in NanoClaw's `.env` and over the computer's zone.
 
 The patched assistant reads its instructions from the `inky-config` folder at each start of the
 model. Without that file it does not answer.
