@@ -107,6 +107,10 @@ const CHAT_MEMBERS: Record<string, string[]> = {
 };
 /** These listen, for the assistant and for "stop": of `node:net` they have only what that takes. */
 const LISTENS = ['server/mcp.ts', 'server/stop-socket.ts'];
+/** The one file that serves the web page. Of `node:http` it has `createServer` and types only. */
+const PAGE_SERVER = ['web/server.ts'];
+/** All that a file of the page may import from outside its folder. */
+const PAGE_MAY = ['node:crypto', 'node:http'];
 /** Every list above that lets something through, under the name that a failure shows. */
 const LISTS: Record<string, string[]> = {
   'network files': NETWORK,
@@ -119,6 +123,8 @@ const LISTS: Record<string, string[]> = {
   'exports of the chat': CHAT_EXPORTS,
   ...CHAT_MEMBERS,
   'files that listen': LISTENS,
+  'the page server': PAGE_SERVER,
+  'modules of the page': PAGE_MAY,
 };
 
 /** True for an import of `createServer`, and of the type `Socket`, and of nothing else. */
@@ -129,6 +135,19 @@ function onlyListens(node: ts.ImportDeclaration): boolean {
   return bindings.elements.every((one) => {
     const name = (one.propertyName ?? one.name).text;
     return name === 'createServer' || (name === 'Socket' && (one.isTypeOnly || clause.isTypeOnly));
+  });
+}
+
+/** True for an import of `createServer`, and of types of `node:http`, and of nothing else. */
+function onlyServes(node: ts.ImportDeclaration): boolean {
+  const clause = node.importClause;
+  const bindings = clause?.namedBindings;
+  if (!clause || clause.name || !bindings || !ts.isNamedImports(bindings)) return false;
+  const types = ['IncomingMessage', 'Server', 'ServerResponse'];
+  return bindings.elements.every((one) => {
+    const name = (one.propertyName ?? one.name).text;
+    const typeOnly = one.isTypeOnly || clause.isTypeOnly;
+    return name === 'createServer' || (types.includes(name) && typeOnly);
   });
 }
 
@@ -287,6 +306,7 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
       specifier: ts.Node | undefined,
       taken: string[],
       listening = false,
+      serving = false,
     ): boolean => {
       if (!specifier) return false;
       if (file === TYPES && taken.length > 0) {
@@ -299,6 +319,12 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
       const text = specifier.text;
       // A path, which must stay under src/. All else names a module from outside.
       const to = target(text);
+      if (
+        file.startsWith('web/') &&
+        !(to === undefined ? allows(PAGE_MAY, text) : to.startsWith(`web${sep}`))
+      ) {
+        report('the page sees more than its own files');
+      }
       // The chat may send requests, so only the start of the program may get hold of it.
       if (isChat(to)) {
         if (file !== 'main.ts') report('imports the chat connection');
@@ -313,7 +339,9 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
         }
       } else if (!allows(NODE, text)) {
         const network = allows(NETWORK_NODE, text) && allows(NETWORK, file);
-        if (!network && !(listening && text === 'node:net')) report(`imports ${text}`);
+        const listens = listening && text === 'node:net';
+        const serves = serving && text === 'node:http';
+        if (!network && !listens && !serves) report(`imports ${text}`);
       }
       const calendar = to !== undefined && isCalendar(to);
       if (calendar && !allowed) report('imports the calendar');
@@ -345,12 +373,14 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
         if (!property || !allows(PROCESS, parent.name.text)) {
           report('uses process for more than the listed properties');
         }
+        if (file.startsWith('web/')) report('the page uses process');
       }
 
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause;
         const listening = onlyListens(node) && allows(LISTENS, file);
-        const calendar = imports(node.moduleSpecifier, valuesTaken(node), listening);
+        const serving = onlyServes(node) && allows(PAGE_SERVER, file);
+        const calendar = imports(node.moduleSpecifier, valuesTaken(node), listening, serving);
         if (calendar && gate && clause && !clause.isTypeOnly) {
           if (clause.name) values.add(clause.name.text);
           const bindings = clause.namedBindings;
@@ -736,6 +766,15 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
       "import { TelegramChat } from './chat/telegram.ts'; export class Mine extends TelegramChat {}",
     ],
     ['main.ts', "export const load = () => import('./chat/telegram.ts');"],
+    ['gate/page.ts', "import { createServer } from 'node:http';"],
+    ['web/other.ts', "import { createServer } from 'node:http';"],
+    ['web/server.ts', "import { request } from 'node:http';"],
+    ['web/server.ts', "import http from 'node:http';"],
+    ['web/server.ts', "import https from 'node:https';"],
+    ['web/server.ts', "import { readFileSync } from 'node:fs';"],
+    ['web/server.ts', "import { createServer } from 'node:net';"],
+    ['web/server.ts', "import type { Gate } from '../gate/gate.ts';"],
+    ['web/server.ts', 'const { env } = process.env;'],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
