@@ -1575,8 +1575,11 @@ describe('the file of records is bounded, so that writing it stays quick', () =>
     'What Inky keeps to undo the changes of the last 24 hours has no room for this one. Nothing was changed. You can make this change in your calendar yourself.';
   const size = () => statSync(undoPath).size;
 
-  /** Makes the first record so large that `room` bytes are left, and starts a new gate. */
-  async function fillTo(room: number) {
+  /**
+   * Makes the first record so large, of `filler`, that `room` bytes are left, or one more, and
+   * starts a new gate.
+   */
+  async function fillTo(room: number, filler = 'd') {
     const older = await create({ start: at('11:00'), end: at('11:30') });
     const file = JSON.parse(readFileSync(undoPath, 'utf8'));
     const [first] = file.records;
@@ -1591,14 +1594,19 @@ describe('the file of records is bounded, so that writing it stays quick', () =>
       guestsComplete: true,
     };
     const without = `${JSON.stringify(file)}\n`.length;
-    first.before.description = 'd'.repeat(MAX_UNDO_BYTES - room - without);
+    const bytes = MAX_UNDO_BYTES - room - without;
+    first.before.description = filler.repeat(Math.floor(bytes / Buffer.byteLength(filler)));
     writeFileSync(undoPath, `${JSON.stringify(file)}\n`);
     boot();
     return older;
   }
 
-  test('a change whose record has no room is not sent, and the user is told', async () => {
-    const older = await fillTo(100);
+  /** The changes that count towards the limit (R1A). */
+  const counted = () => JSON.parse(readFileSync(join(folder, 'limit.json'), 'utf8')).changes;
+
+  // "é" is one character of two bytes: the file is full long before it holds that many characters.
+  test.each(['d', 'é'])('a change whose record of "%s" has no room is not sent', async (filler) => {
+    const older = await fillTo(100, filler);
     const file = readFileSync(undoPath);
     seed('mine');
     seed('meeting', withSam);
@@ -1609,6 +1617,8 @@ describe('the file of records is bounded, so that writing it stays quick', () =>
         message: FULL,
       });
     }
+    // Neither was sent, so each gave its place under the limit back: only the older one counts.
+    expect(counted()).toHaveLength(1);
     await cancel('meeting');
     await yes();
     expect(reply()).toContain(`${FULL} Its approval is used up.`);

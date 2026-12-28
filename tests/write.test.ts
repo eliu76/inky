@@ -1268,7 +1268,8 @@ describe('thousands of overlapping events cost little (R3.4)', () => {
     expect(calculations()).toBeLessThan(300);
   });
 
-  test('a new one among thousands is noticed', async () => {
+  // Three rounds over all 4000: about 0.7 s, and over 5 s on a busy machine.
+  test('a new one among thousands is noticed', { timeout: 30_000 }, async () => {
     many(4000);
     await invite(TIMES);
     // Later than all the others, so it would not be among those listed.

@@ -142,6 +142,11 @@ async function staysDead(end: (typeof ENDS)[number], ...asked: Asked[]): Promise
     w.call('find_free_time', { durationMinutes: 30, range: { type: 'next_week' } }),
   );
   await tryAll(() => w.call('get_policy'));
+  // "start" at once: a "yes" sent while stopped ends all that is open, and so would end, before
+  // anyone saw it, what "stop" had opened again.
+  await allowed({ stopped: true }, () => w.say('stop'));
+  await allowed({ stopped: false }, () => w.say('start'));
+  await tryAll();
   await allowed({ stopped: true }, () => w.say('stop'));
   await tryAll();
   await allowed({ stopped: false }, () => w.say('start'));

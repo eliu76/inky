@@ -103,6 +103,14 @@ const CHAT_EXPORTS = [
   'TelegramSendError',
   'TelegramChat',
 ];
+/**
+ * By class of that file, all the members that another file can reach. Every other one has a name
+ * that starts with "#": also a field, or a method of an error, could send a request.
+ */
+const CHAT_MEMBERS: Record<string, string[]> = {
+  TelegramSendError: ['certainlyNotSent'],
+  TelegramChat: ['onMessage', 'send', 'close'],
+};
 /** These listen, for the assistant and for "stop": of `node:net` they have only what that takes. */
 const LISTENS = ['server/mcp.ts', 'server/stop-socket.ts'];
 /** Every list above that lets something through, under the name that a failure shows. */
@@ -115,6 +123,7 @@ const LISTS: Record<string, string[]> = {
   process: PROCESS,
   ...COMPUTED,
   'exports of the chat': CHAT_EXPORTS,
+  ...CHAT_MEMBERS,
   'files that listen': LISTENS,
 };
 
@@ -210,23 +219,31 @@ function namesProperty(name: ts.Identifier): boolean {
   );
 }
 
-/** The names under which one statement of a file exports something. */
-function exportedBy(statement: ts.Statement): string[] {
-  if (ts.isExportAssignment(statement)) return ['default'];
+/**
+ * What one statement of a file exports: under which name, and of which value of the file itself,
+ * where it names one that is there already.
+ */
+function exportedBy(statement: ts.Statement): { as: string; of?: string }[] {
+  if (ts.isExportAssignment(statement)) {
+    return [{ as: 'default', of: statement.expression.getText() }];
+  }
   if (ts.isExportDeclaration(statement)) {
     const clause = statement.exportClause;
-    if (!clause) return ['*'];
-    return ts.isNamedExports(clause)
-      ? clause.elements.map((one) => one.name.text)
-      : [clause.name.text];
+    if (!clause) return [{ as: '*' }];
+    if (!ts.isNamedExports(clause)) return [{ as: clause.name.text }];
+    return clause.elements.map((one) => ({
+      as: one.name.text,
+      of: statement.moduleSpecifier ? undefined : (one.propertyName ?? one.name).text,
+    }));
   }
   const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []) : [];
   if (!modifiers.some((one) => one.kind === ts.SyntaxKind.ExportKeyword)) return [];
-  if (modifiers.some((one) => one.kind === ts.SyntaxKind.DefaultKeyword)) return ['default'];
+  if (modifiers.some((one) => one.kind === ts.SyntaxKind.DefaultKeyword))
+    return [{ as: 'default' }];
   if (ts.isVariableStatement(statement)) {
-    return statement.declarationList.declarations.map((one) => one.name.getText());
+    return statement.declarationList.declarations.map((one) => ({ as: one.name.getText() }));
   }
-  return [(statement as ts.DeclarationStatement).name!.getText()];
+  return [{ as: (statement as ts.DeclarationStatement).name!.getText() }];
 }
 
 /**
@@ -258,12 +275,19 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
     );
     /** Names a gate file got from the calendar folder as values, which it must not hand on. */
     const values = new Set<string>();
+    /** Names of values from the chat connection, which may only be used to make one with `new`. */
+    const chats = new Set<string>();
 
     const target = (specifier: string): string | undefined => {
       if (specifier.startsWith('file:')) return relative(root, fileURLToPath(specifier));
       if (!/^[./]/.test(specifier)) return undefined;
       return relative(root, resolve(dirname(path), specifier));
     };
+    const isChat = (to: string | undefined) =>
+      to
+        ?.split(sep)
+        .join('/')
+        .replace(/\.\w+$/, '') === CHAT.replace('.ts', '');
     /** Checks one import of the values `taken`. True if it is from the calendar folder. */
     const imports = (
       specifier: ts.Node | undefined,
@@ -282,8 +306,10 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
       // A path, which must stay under src/. All else names a module from outside.
       const to = target(text);
       // The chat may send requests, so only the start of the program may get hold of it.
-      if (to?.replace(/\.\w+$/, '') === CHAT.replace('.ts', '') && file !== 'main.ts') {
-        report('imports the chat connection');
+      if (isChat(to)) {
+        if (file !== 'main.ts') report('imports the chat connection');
+        // Also the start of the program only imports it: it hands on nothing of it.
+        else if (!ts.isImportDeclaration(specifier.parent)) report('hands on the chat connection');
       }
       if (to !== undefined) {
         if (to.startsWith('..') || text.includes('node_modules')) report(`imports ${text}`);
@@ -345,6 +371,14 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
           }
         }
         const to = target((node.moduleSpecifier as ts.StringLiteral).text);
+        if (isChat(to) && clause && !clause.isTypeOnly) {
+          const bindings = clause.namedBindings;
+          if (clause.name) chats.add(clause.name.text);
+          if (bindings && ts.isNamespaceImport(bindings)) chats.add(bindings.name.text);
+          if (bindings && ts.isNamedImports(bindings)) {
+            for (const one of bindings.elements) if (!one.isTypeOnly) chats.add(one.name.text);
+          }
+        }
         if (file.startsWith('server/') && to !== undefined && /^(gate|calendar|main)/.test(to)) {
           report('the server sees more than the gate interface');
         }
@@ -385,9 +419,25 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
     visit(tree);
 
     if (file === CHAT) {
-      for (const one of tree.statements.flatMap(exportedBy)) {
-        if (!allows(CHAT_EXPORTS, one)) report(`exports ${one}`);
+      for (const { as } of tree.statements.flatMap(exportedBy)) {
+        if (!allows(CHAT_EXPORTS, as)) report(`exports ${as}`);
       }
+      const members = (node: ts.Node): void => {
+        if (ts.isClassLike(node)) {
+          const name = node.name?.text ?? '';
+          for (const member of node.members) {
+            if (ts.isConstructorDeclaration(member)) {
+              // `constructor(readonly post: Post)` would make a field.
+              if (member.parameters.some((one) => one.modifiers)) report(`a field of ${name}`);
+            } else if (member.name && !ts.isPrivateIdentifier(member.name)) {
+              const one = member.name.getText();
+              if (!allows(CHAT_MEMBERS[name] ?? [], one)) report(`${name} has ${one}`);
+            }
+          }
+        }
+        ts.forEachChild(node, members);
+      };
+      members(tree);
     }
 
     // A connection is made only as it is given to the gate, or thrown away: never kept, returned,
@@ -399,21 +449,17 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
       if (ts.isIdentifier(node) && connections.has(node.text) && !intoTheGate(node)) {
         report('gives a calendar connection to something other than the gate');
       }
+      if (ts.isIdentifier(node) && chats.has(node.text)) {
+        const made = ts.isNewExpression(node.parent) && node.parent.expression === node;
+        if (!made) report('hands on the chat connection');
+      }
       ts.forEachChild(node, check);
     };
     check(tree);
 
     // An imported value named in an export.
-    for (const statement of tree.statements) {
-      const names =
-        ts.isExportDeclaration(statement) && statement.exportClause && !statement.moduleSpecifier
-          ? ts.isNamedExports(statement.exportClause)
-            ? statement.exportClause.elements.map((one) => (one.propertyName ?? one.name).text)
-            : []
-          : ts.isExportAssignment(statement)
-            ? [statement.expression.getText()]
-            : [];
-      if (names.some((one) => values.has(one))) report('hands on the calendar');
+    for (const { of } of tree.statements.flatMap(exportedBy)) {
+      if (of !== undefined && values.has(of)) report('hands on the calendar');
     }
   }
   return found;
@@ -675,6 +721,27 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['gate/chat.ts', "import { TelegramChat } from '../chat/telegram.ts';"],
     ['gate/connect.ts', "import type { TelegramChat } from '../chat/telegram.ts';"],
     ['server/mcp.ts', "const chat = await import('../chat/telegram.js');"],
+    ['chat/telegram.ts', 'export class TelegramChat { post = (body: string) => body; }'],
+    ['chat/telegram.ts', 'export class TelegramChat { readonly token?: string; }'],
+    ['chat/telegram.ts', 'export class TelegramChat { static post() {} }'],
+    ['chat/telegram.ts', 'export class TelegramChat { constructor(public post: () => void) {} }'],
+    ['chat/telegram.ts', 'export class TelegramSendError extends Error { retry() {} }'],
+    ['chat/telegram.ts', 'export class TelegramSendError extends Error { static retry = run; }'],
+    ['chat/telegram.ts', 'export class TelegramChat {} class Other { send() {} }'],
+    ['main.ts', "export { TelegramChat } from './chat/telegram.ts';"],
+    ['main.ts', "export * from './chat/telegram.ts';"],
+    ['main.ts', "export * as chat from './chat/telegram.ts';"],
+    ['main.ts', "import { TelegramChat } from './chat/telegram.ts'; export { TelegramChat };"],
+    ['main.ts', "import { TelegramChat } from './chat/telegram.ts'; export default TelegramChat;"],
+    [
+      'main.ts',
+      "import { TelegramChat } from './chat/telegram.ts'; export const C = TelegramChat;",
+    ],
+    [
+      'main.ts',
+      "import { TelegramChat } from './chat/telegram.ts'; export class Mine extends TelegramChat {}",
+    ],
+    ['main.ts', "export const load = () => import('./chat/telegram.ts');"],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
@@ -771,6 +838,14 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['gate/gate.ts', 'class Gate { constructor() {} }'],
     ['chat/telegram.ts', 'function post() {} export class TelegramChat {}'],
     ['main.ts', "import { TelegramChat } from './chat/telegram.ts';"],
+    [
+      'main.ts',
+      "import { TelegramChat } from './chat/telegram.ts'; let t: TelegramChat; t = new TelegramChat(o);",
+    ],
+    [
+      'chat/telegram.ts',
+      'export class TelegramChat { #token = 1; #post() {} constructor(o: object) {} send() {} close() {} }',
+    ],
   ])('what is allowed in %s passes: %s', (file, text) => {
     expect(planted(file, text)).toEqual([]);
   });

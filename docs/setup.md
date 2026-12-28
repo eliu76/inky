@@ -200,7 +200,7 @@ Allow the two folders Inky shares (if the file already has entries of yours, add
     cp INKY/nanoclaw/mount-allowlist.example.json ~/.config/nanoclaw/mount-allowlist.json
 
 If the assistant ever had Inky's tools before the patch, delete its agent group (NanoClaw's name
-for one assistant and its settings) and make a new one now.
+for one assistant and its settings) and make a new one now: see "Making a new agent group".
 
 Find your agent's ID with `bin/ncl groups list`, and use it for `ID`. The two `add-mount`
 commands let the assistant's container (the closed-off space it runs in) read the two folders.
@@ -363,7 +363,7 @@ run that ended without errors, in `~/nanoclaw`, with `INKY` and `ID` as in step 
 
 No output means that patch is still in. If one prints an error, apply it with `git apply` and the
 same file. If that fails too, **keep the gate ended and do not use Inky with this NanoClaw** until
-it applies. When both patches are in, do these in order, as in step 7:
+it applies, or go back (see "Going back to before an update" below). When both patches are in, do these in order, as in step 7:
 
 1. `git branch --show-current` prints a name. If not, run `git switch -c NAME` with a new name.
 2. Run the `git add` and `git commit` of step 7. `nothing to commit` is fine.
@@ -372,6 +372,74 @@ it applies. When both patches are in, do these in order, as in step 7:
 5. Start the gate.
 6. Run `bash setup/lib/restart.sh`, then `bin/ncl groups restart --id ID`.
 7. Do step 8 again.
+
+### Going back to before an update
+
+Use this if an update failed, or if Inky's patches no longer go in after it. **Keep the gate
+ended.** It works only for updates made with `/update-nanoclaw`, which saves a copy of NanoClaw's
+code and data before it changes them. This is from NanoClaw's own instructions and code at the
+version above, and has not been tried. **Check this** in
+`.claude/skills/update-nanoclaw/SKILL.md` in `~/nanoclaw`.
+
+When a build or a start check fails during the update, the updater goes back by itself. To see
+where an update stands, note the transaction ID it reported (its name for that one update). If you
+did not, this lists them:
+
+    ls ~/.nanoclaw-updates/*/
+
+Then, in `~/nanoclaw`, with that ID for `TID`:
+
+    pnpm exec tsx scripts/update-nanoclaw.ts status --id TID
+
+Look at `phase`:
+
+| `phase` | What to do |
+|---|---|
+| `conflict`, `prepared`, `validated` or `abandoned` | NanoClaw itself was not changed: there is nothing to go back from |
+| `rolled-back` | It is already back |
+| `cutover` (stopped halfway) or `complete` | Go back with the command below |
+
+    pnpm exec tsx scripts/update-nanoclaw.ts rollback --id TID
+
+**Going back also puts NanoClaw's data back**: messages and settings from after the update are
+lost. If it refuses, or prints steps to finish by hand, do not force it and do not undo the code
+with `git reset` alone (NanoClaw warns that the newer data would stay). Keep the gate ended and
+get help with what it printed.
+
+When it says `rolled-back`, do the checks and the numbered steps above again, from the `cp` line.
+An update by NanoClaw's setup saves no such copy: **no way back from it is confirmed**, so keep the
+gate ended.
+
+## Making a new agent group
+
+Do this to give the assistant a fresh start, with no earlier conversation (step 7). These commands
+are taken from NanoClaw's code at the version above and have not been run. NanoClaw must be
+running. In `~/nanoclaw`:
+
+    bin/ncl groups list
+    bin/ncl wirings list
+
+Write down the old group's ID, for `ID`. A "wiring" says which chat goes to which group: in the
+line whose `agent_group_id` is `ID`, write down `messaging_group_id`, for `CHAT`. If there is more
+than one such line, write down each. Without `CHAT` the new group gets no messages.
+
+    bin/ncl groups delete --id ID
+    bin/ncl groups create --folder inky-2 --name Inky
+
+The first removes the group, its settings and its wirings. It leaves its files and conversations on
+disk, so the new group needs a folder name that was never used (`inky-2`, next time `inky-3`). The
+second prints the new group: its `id` is your `ID` from now on. Connect your chat to it, once for
+each `CHAT`:
+
+    bin/ncl wirings create --messaging-group-id CHAT --agent-group-id ID --engage-mode pattern --engage-pattern .
+    bin/ncl roles list
+
+`engage-pattern .` means that it answers every message. `roles list` should still show you as
+`owner` (step 6). If it does not, stop: your "stop" would not be passed on (**check this** with
+NanoClaw's `/manage-channels`).
+
+Then, with the gate running, do step 7 from "Find your agent's ID", and step 8. Until both are
+done, **send it nothing**.
 
 ## When something is wrong
 

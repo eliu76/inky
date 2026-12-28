@@ -35,7 +35,7 @@ Statuses are `todo`, `doing`, `review`, `rework`, `done` and `blocked`. Update `
 2. **Requirements.** Send the request to `pm`. If it returns blocking questions, ask the user all of them at once, then send the answers back.
 3. **Plan.** Send `spec.md` to `architect`.
 4. **One approval.** Show the user a short summary: goal, tasks, any technology choice, main risk. Wait for a yes. Then commit `.team/` on a new branch so later edits to the spec are visible. This is the only planned stop.
-5. **Build.** Send one task at a time, in dependency order. Run `frontend-dev` and `backend-dev` together only when the plan fixes the interface between them and their file lists do not overlap. Never run more than two agents at once.
+5. **Build.** Send one task at a time, in dependency order. Run `frontend-dev` and `backend-dev` together only when the plan fixes the interface between them and their file lists do not overlap. Never run more than four agents at once, and give each agent that changes files its own copy of the project.
 6. **Check scope.** After each developer reports, run `git status` and `git diff --stat`. New files show only in `git status`, so read both. Files outside the task's list, or any change to `spec.md`, `plan.md` or an existing test that the plan did not call for, go back as rework.
 7. **Simplify.** Send the change to `simplifier`, with the same file list. Check its scope as in step 6. Skip it for changes of a few lines.
 8. **Review.** Send the task and the diff to `reviewer`. Never pass on the developer's opinion of its own work.
