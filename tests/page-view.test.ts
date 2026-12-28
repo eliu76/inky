@@ -1,0 +1,227 @@
+// The web page without a browser: what view.js works out, what draw.js builds from it, and what the
+// files of web/ hold. How it looks is checked in a browser.
+
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, test } from 'vitest';
+import type { DayEvent, Row, View } from '../src/web/types.ts';
+
+type Node = { tag: string; class: string; text: string; children: Node[] };
+type Page = Record<string, Node[] | undefined>;
+
+const { page } = (await import('../web/view.js' as string)) as {
+  page(view: View | null, at: { now: number; lost: string; narrow: boolean }): Page;
+};
+const { draw } = (await import('../web/draw.js' as string)) as {
+  draw(document: unknown, parent: unknown, nodes: Node[]): void;
+};
+
+const web = new URL('../web/', import.meta.url);
+const file = (name: string) => readFileSync(new URL(name, web), 'utf8');
+
+const at = (time: string) => Date.parse(`2026-12-28T${time}:00Z`);
+const event = (from: string, to: string, title: string, group: DayEvent['group'] = 'timed') => ({
+  group,
+  fromMs: at(from),
+  toMs: at(to),
+  when: group === 'timed' ? `${from} to ${to}` : group === 'all_day' ? 'All day' : 'Time unclear',
+  title,
+  place: '',
+});
+const action = (time: string, what: string): Row => ({
+  ms: at(time),
+  time,
+  outcome: 'done',
+  label: 'Done',
+  what,
+  note: '',
+  count: 1,
+});
+const question = (what: string, expires: string) => ({
+  what,
+  asked: '09:00',
+  expires,
+  expiresMs: at(expires),
+});
+
+function view(change: Partial<View> = {}): View {
+  return {
+    now: at('12:00'),
+    timeZone: 'UTC',
+    date: 'Monday 28 December',
+    utcNote: false,
+    state: { on: true, warnings: [] },
+    questions: { ok: true, value: { list: [], none: 'No question is open.' } },
+    day: { kind: 'read', readAt: '11:59', events: [], more: 0, empty: 'Nothing on your calendar.' },
+    actions: { ok: true, value: { rows: [], older: false, damaged: 0 } },
+    tabs: [],
+    ...change,
+  };
+}
+const day = (events: DayEvent[], more = 0): View['day'] => ({
+  kind: 'read',
+  readAt: '11:59',
+  events,
+  more,
+  empty: 'Nothing on your calendar.',
+});
+
+const shown = (data: View | null, { now = at('12:00'), lost = '', narrow = false } = {}) =>
+  page(data, { now, lost, narrow });
+const words = (nodes: Node[] = []): string =>
+  nodes.map((node) => node.text + words(node.children)).join('|');
+const all = (parts: Page) => Object.values(parts).map(words).join('|');
+
+describe('every case is said', () => {
+  test.each<[string, View | null, string[]]>([
+    ['loading', null, ['Loading', 'Reading your calendar...']],
+    ['empty', view(), ['No question is open.', 'Nothing on your calendar.', 'Nothing yet.']],
+    [
+      'stopped',
+      view({ state: { on: false, warnings: [] }, day: { kind: 'none', say: 'Not read.' } }),
+      ['Inky is stopped', 'send "start" in the chat with Inky\'s own bot', 'Not read.'],
+    ],
+    [
+      'unreadable questions and log',
+      view({
+        questions: { ok: false, say: 'No questions read.' },
+        actions: { ok: false, say: 'No log read.' },
+      }),
+      ['No questions read.', 'No log read.', 'Nothing on your calendar.'],
+    ],
+    [
+      'warnings, a damaged and long log, more events, UTC',
+      view({
+        utcNote: true,
+        state: { on: true, warnings: ['No chat is connected.'] },
+        actions: { ok: true, value: { rows: [], older: true, damaged: 3 } },
+        day: day([event('13:00', '14:00', '«a»')], 7),
+      }),
+      [
+        'Inky is on',
+        'No chat is connected.',
+        'could not be read: 3.',
+        'Older ones are in the log file.',
+        'And 7 more. See your calendar.',
+        'Times are in UTC',
+      ],
+    ],
+  ])('%s', (_, data, said) => {
+    const text = all(shown(data));
+    for (const sentence of said) expect(text).toContain(sentence);
+  });
+});
+
+test('one timeline: what was, the line, what waits, what is on, what comes', () => {
+  const data = view({
+    day: day([
+      event('00:00', '23:59', '«all day»', 'all_day'),
+      event('00:00', '23:59', '«unclear»', 'unclear'),
+      event('07:00', '08:00', '«over»'),
+      event('11:00', '13:00', '«on»'),
+      event('15:00', '16:00', '«ahead»'),
+    ]),
+    actions: {
+      ok: true,
+      value: {
+        rows: [action('06:00', 'first'), action('09:00', 'third'), action('10:00', 'fourth')],
+        older: false,
+        damaged: 0,
+      },
+    },
+    questions: {
+      ok: true,
+      value: { list: [question('later', '12:20'), question('sooner', '12:10')], none: '' },
+    },
+  });
+  const parts = shown(data);
+  const found = (id: string) => words(parts[id]).match(/«[^»]+»|first|third|fourth|sooner|later/g);
+  expect(found('older')).toEqual(['first']);
+  expect(found('recent')).toEqual(['«over»', 'third', 'fourth']);
+  expect(words(parts['more-label'])).toBe('1 earlier');
+  expect(words(parts.now)).toBe('Now |12:00');
+  expect(words(parts.count)).toBe('2 things need your OK.');
+  expect(found('questions')).toEqual(['sooner', 'later']);
+  expect(found('underway')).toEqual(['«on»']);
+  expect(found('coming')).toEqual(['«all day»', '«unclear»', '«ahead»']);
+  // A narrow window folds all that was, so that the question is in view.
+  expect(shown(data, { narrow: true }).recent).toEqual([]);
+  // The line moves on: what was under way is over.
+  expect(words(shown(data, { now: at('13:00') }).recent)).toContain('«on»');
+});
+
+test('without a connection the state is unknown and no question is shown', () => {
+  const data = view({
+    questions: { ok: true, value: { list: [question('secret', '12:10')], none: '' } },
+    day: day([event('13:00', '14:00', '«lunch»')]),
+  });
+  const lost = all(shown(data, { lost: '12:00' }));
+  expect(lost).toContain('No connection to Inky since 12:00. What is below may be out of date.');
+  expect(lost).toContain("Inky's state is unknown");
+  expect(lost).toContain('«lunch»');
+  expect(lost).not.toMatch(/secret|Inky is on|need/);
+  const tomorrow = all(shown(data, { lost: '12:00', now: at('12:00') + 86_400_000 }));
+  expect(tomorrow).not.toMatch(/lunch|December/);
+});
+
+test('outside text stays text', () => {
+  const made: { tag: string; textContent?: string }[] = [];
+  // Only what draw.js may use: there is no innerHTML to write to.
+  const element = (tag: string) => {
+    const one = Object.seal({ tag, className: '', textContent: '', append: () => {} });
+    made.push(one);
+    return one;
+  };
+  const title = '«<img src=x onerror=alert(1)> <a href=//x>yes</a>»';
+  const parts = shown(view({ day: day([event('13:00', '14:00', title)]) }));
+  draw({ createElement: element }, element('ol'), parts.coming ?? []);
+  expect(made.map(({ textContent }) => textContent)).toContain(title);
+  expect(new Set(made.map(({ tag }) => tag))).toEqual(new Set(['ol', 'li', 'div', 'time', 'p']));
+});
+
+test('the eight tabs in order, and only their text in the seven that are not built', () => {
+  const html = file('index.html').replace(/\s+/g, ' ');
+  const names = [...html.matchAll(/data-tab="(\w+)".*?<span ?>([^<]+)<\/span/g)];
+  const texts = {
+    Shopping:
+      'The plan: Inky finds an item and shows you the item, the total and the seller. It buys only after your yes, every time.',
+    Films:
+      'The plan: Inky suggests films that fit your taste. Whether it can use Letterboxd is not checked yet.',
+    Reminders:
+      'The plan: Inky sends you a reminder you have set up, such as laundry on Sunday, at the time you chose.',
+    Restaurants:
+      'The plan: Inky suggests places and says where each claim comes from and how old it is. It asks you before every reservation.',
+    Trips:
+      'The plan: Inky drafts a trip day by day. It asks you about each booking separately, never about all of them at once.',
+    Meals:
+      'The plan: Inky suggests a week of meals and a shopping list. It gives no medical advice.',
+    Fitness:
+      'The plan: Inky suggests training times that fit around your day. It gives no medical advice.',
+  };
+  expect(names.map((found) => found[2])).toEqual(['Today', ...Object.keys(texts)]);
+  expect(html).toContain('<b>Later</b> Not built yet');
+  for (const [name, text] of Object.entries(texts)) {
+    const start = html.indexOf(`<section id="${name.toLowerCase()}"`);
+    const panel = html.slice(start, html.indexOf('</section>', start));
+    const said = panel.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+    expect(said.trim()).toBe(`${name} Not built yet. ${text}`);
+    expect(panel).not.toMatch(/<(a|button|input|select|textarea|form|time)\b/);
+  }
+});
+
+test('the files ask nothing of another host and never write markup', () => {
+  const names = ['app.js', 'draw.js', 'icon.svg', 'index.html', 'style.css', 'view.js'];
+  expect(readdirSync(web).sort()).toEqual(names);
+  for (const name of names) {
+    // The name of the SVG language is not an address that is asked.
+    const text = file(name).replace('xmlns="http://www.w3.org/2000/svg"', '');
+    expect(text, name).not.toMatch(/https?:|["'(=]\s*\/\/|@import/);
+    expect(text, name).not.toMatch(
+      /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b/,
+    );
+    // The policy of the page refuses these.
+    expect(text, name).not.toMatch(/\sstyle=|<style|<script(?![^>]*\ssrc=)|\son\w+=/);
+  }
+  const asked = [...file('app.js').matchAll(/\bask\((?!path)[^,]*?'(\/\w+)/g)];
+  expect(asked.map((found) => found[1])).toEqual(['/view', '/signin']);
+  expect(file('app.js').match(/\bfetch\(/g)).toHaveLength(1);
+});
