@@ -20,6 +20,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | B0 | review | reviewer | 0 | Golden transcript of what the gate says, offers and logs; part of T18, needed before any move. Built; developer: 16 of 16 breaks caught; lead's run without tests/telegram.test.ts: 2482 pass. Simplified; first review sent |
 | C1 | doing | backend-dev | 0 | Simpler polling loop in `chat/telegram.ts` (plan 11.5); starts beside the sixth T15a review, whose findings go into it |
 | C6 | doing | backend-dev | 0 | Test gaps, small points of the guide, and the rule of four agents |
+| B1 | todo | backend-dev | 0 | Move the calendar's files into `src/gate/blocks/calendar/`; paths only. Approved; starts when B0 has passed and a place is free |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
@@ -248,3 +249,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
   - 5 yes: only allergies and foods to avoid are kept, each confirmed by the user, no other health data (Q14).
 - 2026-12-28: Lighter process from now on, because of answer 2. The slow part was repeated reviews of very rare faults, not running the tests. (a) One review for a normal change; a second only for a fault that can happen in normal use or breaks one of the user's rules. (b) A finding that needs a faulty outside server goes on a list and holds nothing up. (c) No separate simplify step for tasks that are cleanup themselves. (d) Deliberate breaks and attacks only for approvals, "stop", undo, the limit, and later money and calls. Each gate rule keeps its test (CLAUDE.md).
 - 2026-12-28: To resume after the usage limit: read this file. B0 and T15a were in review. C1 and C6 were being built in /tmp/claude-0/s/910826812961/scratchpad/c1 and c6 (patches c1.patch, c6.patch there when done); if those folders are gone, start the two again from the plan. Next: B0 PASS and a yes to answer 2, then B1, B2, B3 with T20.
+- 2026-12-28: User, asked "May I update those file locations in the tests? No test is removed or weakened.": "yes". This is the written approval for path-only changes in gate tests (B1, B2). What a test expects may not change.
