@@ -21,6 +21,7 @@ import { openBlocks } from '../src/gate/open-blocks.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import { readLog } from './support/gate-folder.ts';
 import { askOnce } from './support/running-gate.ts';
+import { inPlace } from './support/tool-limit.ts';
 
 const DAY = '2026-12-28';
 const HELLO = `Hello! Your day, Monday ${DAY} (America/Los_Angeles).`;
@@ -56,6 +57,7 @@ async function start(): Promise<void> {
     clock,
     chat,
     say: (line) => said.push(line),
+    toolLimit: inPlace,
     connector: (_, beforeRequest) => {
       calendar.beforeRequest = beforeRequest;
       return calendar;

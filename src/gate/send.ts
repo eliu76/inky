@@ -90,6 +90,7 @@ const refusals: Record<Refusal, true> = {
   cannot_restore: true,
   too_many_open: true,
   settings_invalid: true,
+  tool_limit_unconfirmed: true,
   internal_error: true,
 };
 const keyOf = <K extends string>(keys: Record<K, true>) =>
