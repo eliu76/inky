@@ -1,0 +1,173 @@
+// What becomes of a proposal that the policy does not refuse, for a change and for an undo alike: it
+// is sent at once, or the user is asked.
+
+import type { GateResponse } from '../../../types.ts';
+import { UNCHANGED, type BlockContext } from '../../block.ts';
+import type { Ruled } from '../../gate.ts';
+import type { Limited } from '../../limit.ts';
+import { limitReason } from '../../message.ts';
+import { MAX_FIELD } from './bounds.ts';
+import type { Proposal } from './operations.ts';
+import { about, overlapNote, type Overlaps } from './overlaps.ts';
+import { withNote, type OneWrite } from './perform.ts';
+import { refused, type Problem } from './problems.ts';
+import { summarise, type QuestionContext } from './question.ts';
+import type { ReadOnlyCalendar } from './read.ts';
+import type { UndoStore } from './undo-store.ts';
+
+/** What `runWrite` needs, for one request. */
+export type WriteContext = BlockContext<ReadOnlyCalendar, OneWrite> & {
+  /** Where changes are recorded for undo. Without one, nothing can be undone. */
+  recorder?: UndoStore;
+};
+
+/** The decision to act without asking, on disk before anything more happens (R6.3). */
+export function logAllowed(
+  context: WriteContext,
+  action: string,
+  eventId: string | undefined,
+  rule: string,
+): GateResponse | undefined {
+  if (context.log({ action, decision: 'allow', rule, eventId })) return undefined;
+  const message = `The action log cannot be written, so this is refused. ${UNCHANGED}`;
+  return { status: 'refused', actionId: context.actionId, reason: 'log_unavailable', message };
+}
+
+/** What a question says of the action itself; the overlaps are given beside it. */
+export type ActionContext = Omit<QuestionContext, 'overlaps' | 'overlapCount'>;
+
+/** The write of an action that needs no approval, and its result. */
+export async function runDirect(
+  context: WriteContext,
+  write: {
+    action: string;
+    /** Of the event as last read, for the gate's last look at the policy. */
+    subject: Ruled['subject'];
+    within: Ruled['within'];
+    eventId: string | undefined;
+    proposal: Proposal;
+    question: ActionContext;
+    found: Overlaps;
+    send: (writer: OneWrite) => Promise<GateResponse>;
+    /** Gives back the place under the limit. Called here if the gate does not call `send`. */
+    giveBack: () => void;
+    /** Called once the send has returned, or the gate has refused to call it. */
+    after?: () => void;
+  },
+): Promise<GateResponse> {
+  const { settings } = context;
+  const { action, eventId, proposal, question, found, send } = write;
+  const what = summarise(proposal, { ...question, ...about(found) }, settings.timezone);
+  // Made before the write: nothing that can throw may come between a write and its reply.
+  const overlapping = overlapNote(found, settings.timezone, false);
+  const overlaps = found.listed.map(({ id, title, start, end }) => ({
+    // Outside text: a longer one is no ID that could be used.
+    eventId: id.length <= MAX_FIELD ? id : '',
+    start,
+    end,
+    untrusted: { title },
+  }));
+  let called = false;
+  const { subject, within } = write;
+  const ruled = { action, subject, eventId, within };
+  let response = await context.send(what, ruled, (writer) => {
+    called = true;
+    return send(writer);
+  });
+  if (!called) write.giveBack();
+  write.after?.();
+  if (response.status === 'failed' && response.reason === 'unknown_result') {
+    context.tell(`${what}: ${response.message}`);
+  }
+  const overlapCount = found.ids.length;
+  if (response.status === 'ok' && overlapCount > 0) {
+    response = withNote(
+      { ...response, result: { ...response.result, overlapCount, overlaps } },
+      overlapping,
+    );
+  }
+  const result = 'reason' in response ? response.reason : response.status;
+  const logged = context.log({
+    action,
+    decision: 'result',
+    rule: response.status,
+    result,
+    eventId,
+  });
+  return logged ? response : withNote(response, 'The result could not be written to the log.');
+}
+
+const PENDING =
+  "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes.";
+
+export function notAsked(reason: string, stopped: boolean): Problem {
+  if (reason === 'too_many_open') {
+    const message = `Too many questions are waiting for an answer. ${UNCHANGED}`;
+    return refused('too_many_open', message);
+  }
+  if (reason === 'log_unavailable') {
+    return refused('log_unavailable', `The action log cannot be written. ${UNCHANGED}`);
+  }
+  if (stopped || reason === 'stopped') return refused('stopped', `Inky is stopped. ${UNCHANGED}`);
+  if (reason === 'shutting_down') {
+    const message = `Inky is shutting down, so the question was not sent. ${UNCHANGED}`;
+    return refused('chat_unavailable', message);
+  }
+  if (reason === 'message_too_long') {
+    const message = `The question is too long for the approval chat, so it was not asked. ${UNCHANGED}`;
+    return refused('chat_unavailable', message);
+  }
+  if (reason === 'chat_unavailable') {
+    const message = `The question could not be delivered to the user. ${UNCHANGED}`;
+    return refused('chat_unavailable', message);
+  }
+  return refused('internal_error', `The question ended before it could be answered. ${UNCHANGED}`);
+}
+
+/** Asks the user about a proposal. Nothing is changed by this. */
+export async function askFor(
+  context: WriteContext,
+  asking: {
+    action: string;
+    eventId: string | undefined;
+    rule: string;
+    proposal: Proposal;
+    question: ActionContext;
+    found: Overlaps;
+    /** Set if the limit is why the user is asked. */
+    limited?: Limited;
+  },
+): Promise<GateResponse> {
+  const { actionId } = context;
+  const { action, eventId, rule, proposal, question, found, limited } = asking;
+  if (limited) context.limited.set(actionId, limited);
+  const withWhy = (start: string, message: string) =>
+    limited ? `${start} because ${limitReason(limited)}. ${message}` : message;
+  const asked = await context.ask(
+    {
+      actionId,
+      conversation: context.conversation,
+      rule,
+      proposal,
+      shownOverlapIds: found.ids,
+    },
+    { ...question, ...about(found), limited },
+  );
+  const notDelivered = (reason: string) => {
+    const problem = notAsked(reason, context.stopped());
+    return {
+      actionId,
+      ...problem,
+      message: withWhy("This needs the user's approval", problem.message),
+    };
+  };
+  // The gate has logged why a question it created did not stay open.
+  if (!asked) {
+    context.log({ action, decision: 'refuse', rule: 'no_chat', eventId });
+    return notDelivered('chat_unavailable');
+  }
+  if (!asked.ok) return notDelivered(asked.reason);
+  const { expiresAt } = asked.approval;
+  const message = withWhy('The user is being asked', PENDING);
+  return { status: 'pending_approval', actionId, expiresAt, message };
+}

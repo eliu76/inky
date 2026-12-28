@@ -27,13 +27,13 @@ import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { CalEvent } from '../../../calendar/types.ts';
 import { formatRfc3339, parseRfc3339 } from '../../../time.ts';
-import type { Clock, GateResponse } from '../../../types.ts';
+import type { Clock } from '../../../types.ts';
 import { UNCHANGED } from '../../block.ts';
+import { assertRuntimeLocation } from '../../log.ts';
 import { MAX_UNDO_BYTES, oversized } from './bounds.ts';
 import { fingerprint, instant, isSolo } from './event.ts';
-import { assertRuntimeLocation } from '../../log.ts';
 import type { FrozenProposal } from './operations.ts';
-import { refused, type Problem } from './write.ts';
+import { refused, type Problem } from './problems.ts';
 
 /** How long an action can be undone. At exactly this age it no longer can. */
 export const UNDO_WINDOW_MS = 24 * 60 * 60_000;

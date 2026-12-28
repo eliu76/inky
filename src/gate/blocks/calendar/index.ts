@@ -2,18 +2,15 @@
 
 import type { CalendarConnection } from '../../../calendar/types.ts';
 import type { Block, OperationSpec } from '../../block.ts';
+import { writeExecutor } from './approved.ts';
 import { descriptions, explain, schemas, type FrozenProposal } from './operations.ts';
+import type { OneWrite } from './perform.ts';
+import { WRONG_CALENDAR } from './problems.ts';
 import { words } from './question.ts';
 import { answerRead, type ReadOnlyCalendar } from './read.ts';
 import { runUndo, undoCheck } from './undo.ts';
 import { UndoStore } from './undo-store.ts';
-import {
-  runWrite,
-  WRONG_CALENDAR,
-  writeExecutor,
-  type WriteRequest,
-  type OneWrite,
-} from './write.ts';
+import { runWrite, type WriteRequest } from './write.ts';
 
 export type Connection = CalendarConnection;
 export type Reader = ReadOnlyCalendar;

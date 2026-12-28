@@ -5,40 +5,35 @@
 import { parseRfc3339 } from '../../../time.ts';
 import type { GateResponse } from '../../../types.ts';
 import { UNCHANGED } from '../../block.ts';
-import { ownTurn } from './bounds.ts';
 import { decide } from '../../decide.ts';
 import type { Ruled } from '../../gate.ts';
 import { limitRule, type Limited, type Place } from '../../limit.ts';
-import { NOT_RESTORED, VISIBILITY_NOT_RESTORED, visibilityLost } from './question.ts';
-import { fingerprint, isSolo, newEventId } from './event.ts';
-import type { Source } from './read.ts';
-import { schemas, type FrozenProposal, type Proposal, type Restoring } from './operations.ts';
-import type { UndoRecord, UndoStore } from './undo-store.ts';
 import type { Settings } from '../../settings.ts';
+import type { UndoCheck } from './approved.ts';
+import { ownTurn } from './bounds.ts';
 import {
   askFor,
-  failed,
-  failedUnsent,
-  findOverlaps,
   logAllowed,
-  perform,
+  runDirect,
+  type ActionContext,
+  type WriteContext,
+} from './carry-out.ts';
+import { fingerprint, isSolo, newEventId } from './event.ts';
+import { schemas, type FrozenProposal, type Proposal, type Restoring } from './operations.ts';
+import { findOverlaps, type Overlaps } from './overlaps.ts';
+import { failedUnsent, perform, unsentSince, withNote, type OneWrite } from './perform.ts';
+import {
+  failed,
   PAST_MESSAGE,
   POLICY_REFUSES,
   readProblem,
-  readTarget,
   refused,
-  runDirect,
-  storedEvent,
-  unsentSince,
-  withNote,
-  type ActionContext,
-  type OneWrite,
-  type Overlaps,
   type Problem,
-  type Target,
-  type UndoCheck,
-  type WriteContext,
-} from './write.ts';
+} from './problems.ts';
+import { NOT_RESTORED, VISIBILITY_NOT_RESTORED, visibilityLost } from './question.ts';
+import type { Source } from './read.ts';
+import { readTarget, storedEvent, type Target } from './target.ts';
+import type { UndoRecord, UndoStore } from './undo-store.ts';
 
 const changed = (what: string) =>
   refused('event_changed', `${what}, so Inky does not undo this. ${UNCHANGED}`);

@@ -77,11 +77,9 @@ const COMPUTED: Record<string, string[]> = {
   'gate/blocks/calendar/index.ts': ['schemas[name]', 'descriptions[name]'],
   'gate/blocks/calendar/read.ts': ['NOT_READ[kind]'],
   'gate/blocks/calendar/undo-store.ts': ['all[at]'],
-  'gate/blocks/calendar/write.ts': [
-    'CALENDAR_FAILED[kind]',
-    'CALENDAR_FAILED[error.kind]',
-    'WHY[why]',
-  ],
+  'gate/blocks/calendar/problems.ts': ['CALENDAR_FAILED[kind]'],
+  'gate/blocks/calendar/perform.ts': ['CALENDAR_FAILED[error.kind]'],
+  'gate/blocks/calendar/approved.ts': ['WHY[why]'],
 };
 /**
  * All that the file of the chat connection exports. It may use the network, so a new export could be
