@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
-import type { CalEvent } from '../src/calendar/types.ts';
+import { CalendarError, type CalEvent } from '../src/calendar/types.ts';
 import { MAX_UNDO_BYTES } from '../src/gate/blocks/calendar/bounds.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { createCount } from '../src/gate/limit.ts';
@@ -147,6 +147,8 @@ const logged = () =>
     .map((e) => `${e.action}:${e.decision}:${e.rule}:${e.result ?? ''}`);
 const records = (): { actionId: string; state: string; at: number; calendarId: string }[] =>
   JSON.parse(readFileSync(undoPath, 'utf8')).records;
+/** The changes that count towards the limit (R1A). */
+const counted = () => JSON.parse(readFileSync(join(folder, 'limit.json'), 'utf8')).changes;
 
 const seed = (id: string, extra: Partial<CalEvent> = {}) =>
   calendar.seed({
@@ -889,6 +891,20 @@ describe('results that are not success (R7.10, R7.11)', () => {
     expect(await undo()).toMatchObject({ status: 'ok' });
   });
 
+  test('a read that fails after a place under the limit was taken gives it back', async () => {
+    seed('mine');
+    await move('mine');
+    let whileReading: unknown[] = [];
+    vi.spyOn(calendar, 'listEvents').mockImplementationOnce(() => {
+      whileReading = counted();
+      return Promise.reject(new CalendarError('unreachable'));
+    });
+    expect(await undo()).toMatchObject({ status: 'failed', reason: 'unreachable' });
+    expect(whileReading).toHaveLength(2);
+    expect(counted()).toHaveLength(1);
+    expect(changed()).toHaveLength(1);
+  });
+
   test('raw error text goes nowhere', async () => {
     await create();
     calendar.getEvent = () => Promise.reject(new Error(SECRET));
@@ -1600,9 +1616,6 @@ describe('the file of records is bounded, so that writing it stays quick', () =>
     boot();
     return older;
   }
-
-  /** The changes that count towards the limit (R1A). */
-  const counted = () => JSON.parse(readFileSync(join(folder, 'limit.json'), 'utf8')).changes;
 
   // "é" is one character of two bytes: the file is full long before it holds that many characters.
   test.each(['d', 'é'])('a change whose record of "%s" has no room is not sent', async (filler) => {
