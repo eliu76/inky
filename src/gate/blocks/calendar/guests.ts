@@ -9,15 +9,22 @@ const MAX_LISTED = 5;
 type Guest = { email: string; flagged: boolean };
 
 export type Lookup =
-  { ok: true; guests: Guest[] } | ({ ok: false; rule: 'guest_unknown' | 'guest_ambiguous' } & Ask);
+  | { ok: true; guests: Guest[] }
+  | ({ ok: false; rule: 'guest_unknown' | 'guest_ambiguous' } & {
+      message: string;
+    });
 
-type Ask = { message: string };
+const lower = (value: string) => value.toLowerCase();
 
-export const lower = (value: string) => value.toLowerCase();
+/** Tells of an address whether it is missing from the owner's list, which a question then says. */
+export function notListed(list: Settings['guests']): (email: string) => boolean {
+  const listed = new Set(list.map(({ email }) => lower(email)));
+  return (email) => !listed.has(lower(email));
+}
 
 /** An address is taken as it is; a name must match exactly one address of the owner's list. */
 export function lookUpGuests(asked: readonly string[], list: Settings['guests']): Lookup {
-  const listed = new Set(list.map(({ email }) => lower(email)));
+  const flagged = notListed(list);
   const guests = new Map<string, Guest>();
   for (const guest of asked) {
     let email = guest;
@@ -50,7 +57,7 @@ export function lookUpGuests(asked: readonly string[], list: Settings['guests'])
       }
       [email] = [...matches.values()].map((entry) => entry.email);
     }
-    guests.set(lower(email), { email, flagged: !listed.has(lower(email)) });
+    guests.set(lower(email), { email, flagged: flagged(email) });
   }
   return { ok: true, guests: [...guests.values()] };
 }

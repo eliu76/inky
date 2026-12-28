@@ -19,6 +19,7 @@ import {
   type WriteContext,
 } from './carry-out.ts';
 import { fingerprint, isSolo, newEventId } from './event.ts';
+import { notListed } from './guests.ts';
 import { schemas, type FrozenProposal, type Proposal, type Restoring } from './operations.ts';
 import { findOverlaps, type Overlaps } from './overlaps.ts';
 import { failedUnsent, perform, unsentSince, withNote, type OneWrite } from './perform.ts';
@@ -130,7 +131,7 @@ function propose(entry: UndoRecord, found: Inspected, settings: Settings): Propo
       sendUpdates,
     };
   }
-  const listed = new Set(settings.guests.map(({ email }) => email.toLowerCase()));
+  const flagged = notListed(settings.guests);
   const { title, description, location, start, end, timeZone, transparency } = before;
   return {
     action: 'undo_cancel',
@@ -140,7 +141,7 @@ function propose(entry: UndoRecord, found: Inspected, settings: Settings): Propo
     title,
     description,
     location,
-    guests: before.guests.map((email) => ({ email, flagged: !listed.has(email.toLowerCase()) })),
+    guests: before.guests.map((email) => ({ email, flagged: flagged(email) })),
     start,
     end,
     timeZone,

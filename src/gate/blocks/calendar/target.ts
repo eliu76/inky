@@ -6,7 +6,7 @@ import type { Ruled } from '../../gate.ts';
 import type { Settings } from '../../settings.ts';
 import { oversized, ownTurn } from './bounds.ts';
 import { instant, isAllDay, isSolo, writtenTime } from './event.ts';
-import { lower } from './guests.ts';
+import { notListed } from './guests.ts';
 import { failed, refused, type Problem } from './problems.ts';
 import type { QuestionContext } from './question.ts';
 import type { Source } from './read.ts';
@@ -58,7 +58,7 @@ export function storedEvent(
   settings: Settings,
 ): NonNullable<QuestionContext['event']> {
   const { event, start, end } = target;
-  const listed = new Set(settings.guests.map(({ email }) => lower(email)));
+  const flagged = notListed(settings.guests);
   return {
     title: event.summary ?? '',
     description: event.description ?? '',
@@ -67,10 +67,8 @@ export function storedEvent(
     end,
     guests: (event.attendees ?? [])
       .filter((guest) => guest.self !== true)
-      .map((guest) => ({
-        email: String(guest.email),
-        flagged: !listed.has(lower(String(guest.email))),
-      })),
+      .map((guest) => String(guest.email))
+      .map((email) => ({ email, flagged: flagged(email) })),
     guestsIncomplete: event.attendeesOmitted === true,
     ...(event.organizer?.self === true ? {} : { organizer: event.organizer?.email ?? '' }),
   };
