@@ -17,7 +17,7 @@ import type { ReadOnlyCalendar } from './read.ts';
 import { storedEvent, type Target } from './target.ts';
 import type { UndoStore } from './undo-store.ts';
 
-/** What `runWrite` needs, for one request. */
+/** What a change or an undo needs, for one request. */
 export type WriteContext = BlockContext<ReadOnlyCalendar, OneWrite> & {
   /** Where changes are recorded for undo. Without one, nothing can be undone. */
   recorder?: UndoStore;
