@@ -470,6 +470,17 @@ describe('an operation that began before "stop" (R5.4)', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  test('an approval both stopped and expired at the last check is logged as stopped', async () => {
+    const code = await ask();
+    execute = async () => {
+      rmSync(stopPath);
+      clock.advance(15 * 60_000);
+      return { kind: 'send', send: vi.fn() };
+    };
+    expect(await gate.answer(code, 'yes')).toMatchObject({ outcome: 'not_run' });
+    expect(logged()).toContain('create_event:refuse:stopped');
+  });
+
   test.each(['user', 'relay'] as const)(
     '"stop" (%s) inside send, before the write: failed "stopped"',
     async (source) => {

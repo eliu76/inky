@@ -280,6 +280,14 @@ describe('each request reaches the block it belongs to', () => {
       async (approval) => void (code = approval.code),
     );
     expect(await made.answer(code, 'yes')).toMatchObject({ response: { message: 'rung' } });
+    await made.askUser(
+      { actionId: 'b', proposal: { action: 'cancel_event' }, rule: 'cancel_event' },
+      async (approval) => void (code = approval.code),
+    );
+    // The calendar's own check answers: these settings name no calendar.
+    expect(await made.answer(code, 'yes')).toMatchObject({
+      response: { reason: 'not_connected' },
+    });
     expect(approved).toHaveBeenCalledTimes(1);
   });
 });
