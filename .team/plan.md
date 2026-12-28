@@ -863,3 +863,158 @@ All backend. Each: `pnpm typecheck && pnpm lint && pnpm test && pnpm attacks`; p
 | Keep the assistant's container up 12 h | Yes |
 | Patch NanoClaw's two waits to 0.25 s | Yes, after the first timing |
 | Run four agents instead of two | Optional; saves one round |
+
+## 12. Morning summary (M1; R27 to R31, A30 to A35, T23 to T27)
+
+2026-12-28. Marks: **read**, **ran**, **assumed**. Needs the user's yes to Q15 before the policy line is added. No new dependency, no new network file.
+
+**Start state (ran, clean tree):** `pnpm typecheck` clean; `pnpm lint` clean; `pnpm test` 40 files, 2830 passed, 1 skipped, 46 s; `pnpm attacks` 29 of 29 blocked. These are also the commands to finish with.
+
+### 12.1 Today (read)
+
+| Fact | Where |
+|---|---|
+| Only clock-driven work is a 1 s interval: `gate.tick()`, `route.tick()`; tests call `running.tick()` | `main.ts` 281-286 |
+| A block has `run`, `undo`, `approved`: no time, and no message with a result (`tell` is fire and forget) | `gate/block.ts`, `gate.ts` `#handle` |
+| The gate alone holds the connection; common files may not name a block's operations or actions | `gate.ts` `#reader`, `tests/blocks.test.ts` |
+| `readAround` gives every event of a range (2 days more each side) or throws; bounded, gives turns away | `blocks/calendar/read.ts`, `bounds.ts` |
+| `send` already disables link previews; its error says `certainlyNotSent` | `chat/telegram.ts` 109-118, 389-416 |
+| `ChatRoute.say` returns only true or false | `gate/chat.ts` |
+| Policy takes any action name; settings are a strict object | `gate/policy.ts` `check`, `gate/settings.ts` 46-65 |
+
+Data: settings time -> tick -> saved date -> stop, settings, policy -> log -> `listEvents` -> text -> same checks -> gate chat -> log. Stored: `state/summary.json`, the action log. No event data is kept.
+
+### 12.2 Decisions
+
+| # | Decision | Reason |
+|---|---|---|
+| 1 | The clock, date, checks, send and log are a common part, `gate/daily.ts`; the reading and text are in the calendar block, `blocks/calendar/summary.ts` | A block of its own has no connection and is barred by the one-block guard; all in the block would need the block to hold "stop", the log and the chat |
+| 1 | No general "at a time" | Own reminders are single dated items with their own store; a daily rule would not fit them. Replaces the `tick(ctx)` guess of 11.2 |
+| 2 | The 1 s tick compares the wall clock with today's moment; no long timer | Sleep, a clock change and a restart need no handling of their own |
+| 3 | `state/summary.json` holds the last used dates, not one | See spec problem 2 |
+| 4 | `readAround` over today, then filter | Complete or an error, already bounded |
+| 5 | New `ChatRoute.sendOnce` with three outcomes | `say` cannot tell "not sent" from "unknown" |
+| 7 | One optional settings key, one new policy line | Old files stay valid |
+
+Alternative not taken: inside `ChatRoute`. It is 500 lines and is about messages that arrive.
+
+### 12.3 Interfaces
+
+```ts
+// gate/block.ts
+export type Block<C, R, W> = ... & { daily?: Readonly<{
+  action: string;   // policy line that permits the message; also in `actions`
+  reads: string;    // policy line of the read; also in `actions`
+  /** Never rejects. `read` is false if the text says the day could not be read. */
+  message(source: Source<R> | undefined, day: { date: string; timeZone: string }):
+    Promise<{ text: string; read: boolean }>;
+}> };
+// gate/gate.ts: undefined if no opened block has `daily`
+daily(): { action: string; reads: string;
+  message(operation: Operation, day, settings: Settings): Promise<{ text: string; read: boolean }> } | undefined;
+// gate/chat.ts: calls port.send before its first await; same 30 s limit as #deliver
+sendOnce(text: string): Promise<'sent' | 'not_sent' | 'unknown'>;
+// gate/daily.ts
+class Daily { constructor(parts: { clock, job, route: Pick<ChatRoute,'sendOnce'>, guard, log,
+  config: ConfigPaths, datePath, say }); tick(): void; idle(): Promise<void>; close(): void }
+// gate/settings.ts
+summaryTime: z.string().regex(/^(0[7-9]|1\d|20):[0-5]\d$/).optional()
+type SettingsError = ... | 'bad_summary_time';   // when every schema issue is at summaryTime
+// blocks/calendar/summary.ts
+dayMessage(source, day): Promise<{ text: string; read: boolean }>;
+summaryText(events: readonly CalEvent[], day): string;   // pure
+```
+- `gate.daily().message` passes `source` as `undefined` when nothing is connected or `block.refuses` says the calendar is the wrong one; the block then gives the "could not read" text.
+- `open-blocks.ts`: one more check, `daily`: both names are in `block.actions`, else the block is incomplete.
+- `sendOnce`: `not_sent` only if the error has `certainlyNotSent === true`; every other error and the timeout are `unknown` (`gate/` does not import `chat/telegram.ts`; read the field by shape).
+
+### 12.4 Rules of `daily.ts`
+
+**Due (each tick).** Nothing while settings are invalid or have no `summaryTime` (`bad_summary_time`: say it once in the window, also when it appears mid-run). `today` = local date; `at` = `fromLocal(today + summaryTime)`; due if `0 <= now - at < 15 min`. Export `atTime` from `time.ts`. One run at a time; a date handled by this process is kept in memory and not looked at again.
+
+**Claim, synchronous, before anything else.** `operation = guard.operation()`. File `{"dates":["2026-12-28",...]}\n`, newest write last, at most 31; matched exactly. Read with `withFile(located(path), READ)`, write with `replaceFile` and `syncFolder` (`files.ts`). No file (also an existing home folder): nothing was sent. `init` does not change.
+
+| Found | Do |
+|---|---|
+| `today` in the list | Nothing, no entry |
+| Unreadable or malformed | Write `[today]`; log `date_unreadable`; no send |
+| Last date later than `today + 1` | Append `today`; log `date_ahead`; no send |
+| Otherwise | Append `today`; go on |
+| Write fails | Log `date_not_saved`; no send |
+
+**Checks: one synchronous function, `refusal(): string | undefined`**, in this order: closing; `!operation.live` -> `stopped`; settings invalid -> `settings_invalid:x`; no `summaryTime` -> `summary_off`; local hour (current zone) `< 7` or `>= 21` -> `quiet_hours`; `now - at >= limit` -> `late` (limit 15 min for the first try, 17 for the second); policy invalid -> `policy_invalid:x`; `decide(policy, action, 'none')` and `decide(policy, reads, 'none')` not both `allow` -> that rule. A stopped gate at the due time therefore uses the date (R30.2). So does a refused policy: fixing it minutes later sends nothing that day.
+
+**The two places.**
+1. Before reading: `refusal()`, then write the `allow` entry; if that write fails, end (R31.1). Then `await job.message(...)`.
+2. Right before sending: `const no = refusal(); if (no) return drop(no); const sending = route.sendOnce(text);` with **no `await` and no log write between these two statements**.
+
+**Second try.** After `read: false` on try 1, or `not_sent` on try 1. Wait is a saved `monotonicMs() + 120_000` checked by `tick`, not a timer, so `idle()` returns meanwhile. Same `operation`, so "stop" then "start" does not revive it. After `read: false`: run both places again; whatever it reads, send it. After `not_sent`: resend the same text, place 2 only. Never a third try; `unknown` is never retried.
+
+**Log.** One `actionId`; `action` is the job's. `allow` (rule of `decide`); then `result` with `result: sent|not_sent|unknown` and `rule: read|unread|not_read` (R31.1 without a new log field). A refusal is one `refuse` entry with the reason as rule and `result: 'not_sent'`. No text, count or error from outside goes in (R31.2).
+
+**Ending.** `close()` sets closing and, if a second try waits, logs it as `not_sent`. In `main.ts`, call it before `gate.close()`; `ended()` awaits `daily.idle()`; `RunningGate.idle` awaits both; `tick` calls `daily?.tick()`, which catches everything (a throw would end the process). No chat: no `Daily`.
+
+**Window at start (`main.ts`).** "The morning summary is off." or "The morning summary is on, at 07:30 (zone)." plus, if on: policy does not allow it; or no chat is connected. Words only of the job, no action name written out.
+
+**Text (`summary.ts`).** Read `[startOfDay(date), startOfDay(addDays(date,1)))` with `readAround`, then `inTurns` for `interval()`; `operation.assertLive()` after. Keep: not cancelled, not declined (export `isDeclined` from `event.ts`, used by `isBusy` too), and `from < end && (to > start || from >= start)`. Unreadable ones: "Time unclear", last. "All day" (all-day events, and timed ones covering the whole day) first; then by `from`, `to`. Weekday by `toLocaleDateString('en-US', {weekday:'long', timeZone:'UTC'})` (no computed access, so the boundary list does not change). Title `shortened(t, 102)`, place `shortened(p, 62)` (the limit counts the two marks). Drop from the end until at most 20 lines and `MAX_MESSAGE_LENGTH`, then "And N more. See your calendar." Lines as in R28.1; empty and unread messages keep the greeting line and leave out the "« and »" line. Every error gives the R28.5 text.
+
+### 12.5 Files old and new, and existing tests
+
+- New program, old files: valid; summary off. Old program, `send_summary` line: **valid** (read: the parser has no list of names; `get_policy` shows it). Old program, `summaryTime` in settings: **settings invalid, all refused**. The guide says: update the program first; remove the key before going back.
+
+| Existing test or list | Change (nothing is loosened) |
+|---|---|
+| `tests/policy.test.ts` `expected` (hand copy) | Add `send_summary: 'allow'` |
+| `tests/transcript.golden.txt` | Record again. Expected diff: one line in each of the 3 `get_policy` answers, nothing else |
+| `scripts/attacks.ts` `ATTACK_IDS` | 29 -> 35 |
+| `tests/attacks-report.test.ts` | The written "29" in the summary pattern and titles -> 35 |
+| `tests/blocks/room.test.ts`, `blocks.test.ts`, `boundary.test.ts`, `server.test.ts` | None expected (read; `server.test.ts` compares a subset) |
+
+The policy line and `get_policy` change need the user's written yes (Q15 covers it).
+
+### 12.6 Tasks
+
+Corrected cut: T24 also gets the day's reading (it needs only existing code), and the window lines move from T23 to T25 so that `main.ts` has one owner. T24 returns `{ text, read }` by shape, so it compiles without T25.
+
+| ID | Files (no other task touches them in the same round) | Gives / takes | Size (src) |
+|---|---|---|---|
+| T23 | `gate/settings.ts`, `config.example/settings.example.yaml` (commented entry), new `tests/summary-settings.test.ts` | Gives `summaryTime`, `bad_summary_time` | 15 |
+| T24 | new `blocks/calendar/summary.ts`, `blocks/calendar/event.ts`, new `tests/summary-text.test.ts` | Gives `dayMessage`, `summaryText` | 110 |
+| T25 | `gate/block.ts`, `open-blocks.ts`, `gate.ts`, `chat.ts`, new `daily.ts`, `blocks/calendar/index.ts` (`actions`, `daily`), `main.ts`, `time.ts`, `policy.yaml`, `fakes/chat.ts`, `tests/policy.test.ts`, golden, new `tests/summary.test.ts` | Takes T23, T24 | 270 |
+| T26 | new `tests/attacks/a30-a35.test.ts`, `harness.ts` if needed, `scripts/attacks.ts`, `attacks-report.test.ts` | After T25 | 0 |
+| T27 | `docs/setup.md`: switch on and off, add the policy line, update first, one computer only, why a day has none, U10 | After T25 (text can start earlier) | 0 |
+
+Two developers: round 1, A does T23, B does T24; round 2, A does T25 (B may start T27); round 3, B does T26. About **400 lines** added to `src/` (estimate). `fakes/chat.ts`: add `fails?: 'not_sent' | 'unknown'` (`unknown` records the text, then throws; `offline` stays as it is).
+
+### 12.7 Tests (about 35, each rule once)
+
+| File | Tests |
+|---|---|
+| `summary-settings` (4) | no key is off and valid; 07:00 and 20:59 accepted; 06:59, 21:00, `7:30`, null give `bad_summary_time`; a second fault gives `bad_structure` |
+| `summary-text` (9) | R28.1 example exactly; order with free, declined and cancelled; until/from/All day at both midnights; time unclear kept; empty day; 200 longest events: 20 or fewer, exact rest, within 4096; hostile title and place; a page that fails or too many events gives the R28.5 text; a DST day in the settings' zone |
+| `summary` (15) | window: 07:29 no, 07:30 yes, 07:44 yes, 07:45 no, no entry; settings change counts without restart; window lines at start; date saved before the first read, and unsavable sends nothing; date table (damaged, far ahead); old home folder; unread twice then the R28.5 text; not sent then sent; unknown not repeated; stop during the second wait then start; log write fails: no request; log holds no event text (success and each failure); "stop" answered while a read is held; close during a read; open approval unchanged and a later "yes" still works; incomplete `daily` refuses the block |
+| `attacks/a30-a35` (6 + 1) | One test per ID as in the spec, and the permitted day |
+
+A30 to A35 use `attack` and `blocked` from the harness (whether `World` fits unchanged: not checked). "Calendar answers only after 21:00": `holdReply('listEvents')`, move the clock, release. All time by `FakeClock` and `running.tick()`; no real waiting. Summary tests are not repeated in the attacks.
+
+### 12.8 Risks
+
+| Risk | Handling |
+|---|---|
+| An `await` or log write slips between the second check and the send | The two lines above; reviewer reads them; A34, A35 |
+| "stop" arrives while the message is in flight | It may still arrive: same limit as R5.5. The log says what happened; `tellStopped` does not name it |
+| A summary read raises `guard.requests`, so a write stopped at the same moment may be reported "unknown" | Safe direction; left as is |
+| Titles can hold links, phone numbers or `/commands` that Telegram makes tappable (assumed) | Same as in questions; previews are off; "/start" is not taken as "start" (R5.7) |
+| `monotonicMs` may stand still while the computer sleeps (assumed) | The 17 minute limit and quiet hours use the wall clock |
+| The wall clock is set forward into a window | A summary for that date, once; not preventable |
+| Neighbouring days count towards the read bound | A very full week could give "could not read" |
+| Telegram behaviour | Proven only on fakes (U10); documentation not checked for this plan |
+
+### 12.9 Spec against itself or the code (spec not changed)
+
+1. R27.2 wants the window to name the summary time; settings errors are fixed words that name nothing. Met by `bad_summary_time`.
+2. R29.3 against R29.4 with one saved date: clock set back 2 days, the far-ahead date is replaced (so that "tomorrow's" is next), clock corrected: that date is sent again. Met by the short list.
+3. R29.5: read fails, then the send fails: no third try, so R28.5 may never arrive. And a slow first read that ends after 07:45 is dropped, with no second try, because R29.2 checks the time before sending.
+4. R28.7 "cut at 100": the existing `shortened` counts escapes and marks, so a title with hidden characters is cut earlier.
+5. R30.2 does not say what a refused policy at the set time does to the date: it is used (R29.3).
+6. The spec's T24 and T25 cut both reading and text around one file, and T23's window text sits in T25's `main.ts`. See 12.6.

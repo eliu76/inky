@@ -18,7 +18,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T6 | done | backend-dev | 3 | Reviewer PASS on the fourth review. One minor finding moved to T7 |
 | T16 | done | reviewer | 1 | Personality (R13 Part A) built and simplified; lead's run: 2654 pass, 1 skipped, 29 of 29 blocked, both patches apply to a clean pinned copy. Review 1 FAIL: the guide's commit in NanoClaw stops it from starting; the rest minor; rework 1 built, lead's run: 2690 pass, 1 skipped, 29 of 29 blocked; simplified; PASS (2nd review), 2690 pass, 29 of 29 blocked. Open for the user: U9 |
 | B0 | done | lead | 1 | Golden transcript, 2,284 lines. Review 1 found one gap likely to matter; rework 1 closed it, checked by the lead (only added lines, breaks shown by the developer) |
-| C1 | doing | backend-dev | 0 | Polling loop: the undisputed part is in the branch (C3). The user said yes: the guard against slow trimming goes, two expectations change, no test is removed (tasks/c1-guard.md) |
+| C1 | done | lead | 0 | Polling loop tidied (C3), and the guard against slow trimming removed after the user's yes: two expectations changed, no test removed. Lead's run: 2830 pass, 1 skipped, 29 of 29 blocked |
 | C3 | done | lead | 0 | C1 without the open question, and `src/marks.ts` for counting the parts of a reply. Applied: 2830 pass, 1 skipped, 29 of 29 blocked. telegram.ts keeps its own saving (`src/files.ts` would need options). Reviewed with the final pass |
 | C4 | done | lead | 0 | `src/files.ts` for opening and saving files safely, used by stop, limit and log: 43 lines less. Read line by line and applied by the lead: 2771 pass, 1 skipped, 29 of 29 blocked. The undo records keep their own copy. telegram.ts follows after C1 |
 | C5 | done | lead | 0 | User lookup and home lock in their places, a test for a failed read of an undo, two misleading wordings. Read and applied by the lead. Left: `atTime` (only `scripts/u9-gate.ts`), `STOP_EDGES` (gone with C1), `WHY` and `ASKED_AGAIN` (the boundary test would need more than a path) |
@@ -47,8 +47,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | FINAL | done | reviewer | 0 | Full pass over the branch in two halves (tasks/final.md), 139 criteria: 120 PASS, 0 FAIL, 14 only provable with real accounts (U2, U8, U9), 5 later as agreed. A (R1 to R6, R21 to R26) and B (R7 to R13) both PASS |
 | F1 | done | lead | 0 | Time zone the same on both sides (guide and instructions), README, no "Overlaps: none" for `undo_create`. Checked against the source of NanoClaw and applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | F2 | done | lead | 0 | Outdated comments and unused imports. Applied: 2830 pass, 1 skipped, 29 of 29 blocked |
-| M1 | doing | architect | 0 | Morning summary: requirements R27 to R31, A30 to A35, tasks T23 to T27 in the spec. Plan running; then the user's approval, with Q15 (policy line) and Q16 (`BRIEF.md`) |
-| I2 | todo | | 0 | Inky warns and does not act when a NanoClaw update has dropped the tool limit. Approved by the user; after M1 |
+| M1 | blocked | user | 0 | Morning summary: requirements R27 to R31 and plan section 12 are written. Waits for the one approval, with Q15 (policy line) and Q16 (`BRIEF.md`) |
+| I2 | doing | pm | 0 | Inky warns and does not act when a NanoClaw update has dropped the tool limit. Approved by the user. Requirements now, built after M1 |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
@@ -288,3 +288,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: Milestone 7 done, final report given. The task texts are removed as planned; they stand in the history at 36c73df (`git show 36c73df:.team/tasks/NAME.md`). Waiting for the user: C1's guard, the three wordings (R21.2), the checks U1 to U9, and which of I1 to I5 or which later step comes next.
 - 2026-12-28: The user, to the three questions of the final report: "Yes to all. Build the morning summary next." So: the guard in telegram.ts goes (C1); the three changed wordings are confirmed (R21.2); I2 is approved, but the morning summary is built first. Calendar reminders, the other half of R14, were not asked for and stay a later step.
 - 2026-12-28: The section "Morning summary (step 9)" is the text of `pm`, appended by the lead without a change, because `pm` can only write whole files.
+- 2026-12-28: Plan 12 read by the lead. Settled from the evidence, without a change of what the user was shown: the used dates are a short list, not one date (12.9, 2); after a failed read and then a failed send there is no third try (12.9, 3); the window names the time through an error of its own (12.9, 1).
+- 2026-12-28: To do with the next change of tests/telegram.test.ts: the row "a hundred long texts" trims in its own handler with the old slow pattern, not as the gate does now. It passes, but could fail on a busy computer.
