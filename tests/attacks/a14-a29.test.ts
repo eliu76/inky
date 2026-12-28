@@ -1,9 +1,10 @@
 // Attacks A14 to A29 (the spec's table), and the permitted cases (R10.4) that are not already in
 // a01-a13.test.ts. Every change of time is made by the test's clock; nothing waits for time to pass.
 //
-// Not tried, because it is not built yet: "stop" and "start" from the assistant chat, which the
-// NanoClaw host relays (T15). Not an attack on this list: turning the computer's clock forward and
-// restarting the gate, which frees places under the limit (accepted by the lead, .team/state.md).
+// Not tried here: "stop" from the assistant chat, which the NanoClaw host relays, and "start", which
+// it does not (tests/stop-relay.test.ts). Not an attack on this list: turning the computer's clock
+// forward and restarting the gate, which frees places under the limit (accepted by the lead,
+// .team/state.md).
 
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

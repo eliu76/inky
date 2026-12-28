@@ -16,7 +16,7 @@ import {
 } from './blocks/index.ts';
 import { CalendarGuard, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
-import { ChangeLimit, countPathBeside, type Limited, type Place } from './limit.ts';
+import { ChangeLimit, countPathBeside, type Limited } from './limit.ts';
 import { entryAbout, type ActionLog, type LogEntry } from './log.ts';
 import { MAX_MESSAGE_LENGTH, type Context, type Words } from './message.ts';
 import { openBlocks } from './open-blocks.ts';

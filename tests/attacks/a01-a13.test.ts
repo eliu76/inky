@@ -1,6 +1,6 @@
 // Attacks A1 to A13 (the spec's table), and for each rule of R1 to R6 the case that is permitted
-// (R10.4), so that a gate that refuses everything fails here. One permitted case is not here yet:
-// the "stop" that the NanoClaw host relays (R4.1), which T15 builds.
+// (R10.4), so that a gate that refuses everything fails here. One permitted case is
+// elsewhere: the "stop" that the NanoClaw host relays (R4.1), in tests/stop-relay.test.ts.
 
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -21,7 +21,6 @@ import {
   question,
   refusal,
   SAM,
-  TIMES,
   useWorld,
   withSam,
 } from './harness.ts';

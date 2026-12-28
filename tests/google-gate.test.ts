@@ -428,7 +428,8 @@ describe('the start (criteria 1 to 3)', () => {
     },
   );
 
-  // `main.ts` as the owner runs it. It has no chat yet (T15), so it stops before any request.
+  // `main.ts` as the owner runs it. Without TELEGRAM_BOT_TOKEN it has no chat, so it stops before
+  // any request.
   test.each([
     ['all three values', VARIABLES, "needs the gate's own chat"],
     ['one missing', { ...VARIABLES, GOOGLE_CLIENT_SECRET: '' }, 'for GOOGLE_CLIENT_SECRET.'],
@@ -448,8 +449,8 @@ describe('the start (criteria 1 to 3)', () => {
   });
 });
 
-// The process as the owner runs it, with a chat (which `main.ts` does not have before T15). The
-// chat's messages travel over the channel between the two processes.
+// The gate in a process of its own, as the owner runs it, but with a fake chat instead of Telegram.
+// The chat's messages travel over the channel between the two processes.
 const GATE_PROCESS = `
   import { endOnSignals, startGate } from ${JSON.stringify(new URL('../src/main.ts', import.meta.url))};
   import { FakeChat } from ${JSON.stringify(new URL('../fakes/chat.ts', import.meta.url))};
