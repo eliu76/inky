@@ -1,6 +1,6 @@
 // Signs in, asks Inky for its view while the page is visible, and keeps the page up to date.
 import { draw } from './draw.js';
-import { clockTime, page } from './view.js';
+import { clockTime, page, tabs, TODAY } from './view.js';
 
 const POLL_MS = 2000;
 const TICK_MS = 1000;
@@ -27,6 +27,90 @@ const told = { state: null, questions: new Set(), lost: false };
 /** By container: what is drawn in it, so that only a change is drawn. */
 const drawn = new Map();
 const containers = [...document.querySelectorAll('[data-drawn]')];
+
+const fromTemplate = (id) => byId(id).content.cloneNode(true).firstElementChild;
+const main = byId('today').parentElement;
+const [builtList, laterList] = document.querySelectorAll('nav ul');
+const menu = document.querySelector('.menu');
+const today = makeTab(TODAY, byId('today'));
+/** By title: the tabs after "Today". */
+const others = new Map();
+let drawnTabs;
+
+function makeTab({ title, icon }, panel) {
+  const item = fromTemplate('tab');
+  const button = item.firstElementChild;
+  button.querySelector('path').setAttribute('d', icon);
+  button.querySelector('span').textContent = title;
+  const tab = { item, button, panel, built: true };
+  button.addEventListener('click', () => {
+    show(tab);
+    hideTabs();
+    scrollTo(0, 0);
+  });
+  return tab;
+}
+
+function show(open) {
+  for (const tab of [today, ...others.values()]) {
+    if (tab === open) tab.button.setAttribute('aria-current', 'page');
+    else tab.button.removeAttribute('aria-current');
+    tab.panel.hidden = tab !== open;
+  }
+}
+
+function hideTabs() {
+  if (byId('tabs').matches(':popover-open')) byId('tabs').hidePopover();
+}
+
+/** Puts the buttons of `kept` in this order, without touching one that already stands right. */
+function place(list, kept) {
+  kept.forEach(({ item }, i) => {
+    if (list.children[i] !== item) list.insertBefore(item, list.children[i] ?? null);
+  });
+}
+
+/** An open tab of a block that is gone gives way to "Today"; the focus stays on a button. */
+function drawTabs(added) {
+  const listed = tabs(added);
+  const text = JSON.stringify(listed);
+  if (text === drawnTabs) return;
+  drawnTabs = text;
+  const focused = document.activeElement;
+  for (const [title, tab] of others) {
+    const now = listed.find((one) => one.title === title);
+    if (tab.built && !now?.built && tab.button.hasAttribute('aria-current')) show(today);
+    if (now) continue;
+    tab.item.remove();
+    tab.panel.remove();
+    others.delete(title);
+  }
+  for (const { title, icon, built, mark, body } of listed) {
+    let tab = others.get(title);
+    if (!tab) {
+      tab = makeTab({ title, icon }, fromTemplate('panel'));
+      tab.panel.querySelector('h1').textContent = title;
+      main.append(tab.panel);
+      others.set(title, tab);
+    }
+    tab.built = built;
+    const below = tab.panel.querySelector('.below');
+    below.textContent = mark;
+    below.hidden = !mark;
+    draw(document, tab.panel.querySelector('.wrap'), body);
+  }
+  const inOrder = listed.map(({ title }) => others.get(title));
+  const later = inOrder.filter((tab) => !tab.built);
+  place(builtList, [today, ...inOrder.filter((tab) => tab.built)]);
+  place(laterList, later);
+  byId('later').hidden = laterList.hidden = later.length === 0;
+  if (document.activeElement === focused) return;
+  // Its button was moved or taken away.
+  for (const element of [focused, today.button, menu]) {
+    element.focus({ preventScroll: true });
+    if (document.activeElement === element) return;
+  }
+}
 
 function announce(lost) {
   const news = [];
@@ -61,6 +145,7 @@ function render() {
     draw(document, container, nodes);
   }
   byId('more').hidden = !parts['more-label']?.length;
+  drawTabs(last?.tabs);
   announce(lostSince !== '');
 }
 
@@ -117,26 +202,12 @@ async function signIn() {
   }
 }
 
-function openTab(button) {
-  for (const tab of document.querySelectorAll('[data-tab]')) {
-    const open = tab === button;
-    if (open) tab.setAttribute('aria-current', 'page');
-    else tab.removeAttribute('aria-current');
-    byId(tab.dataset.tab).hidden = !open;
-  }
-  if (byId('tabs').matches(':popover-open')) byId('tabs').hidePopover();
-  scrollTo(0, 0);
-}
-
-for (const tab of document.querySelectorAll('[data-tab]')) {
-  tab.addEventListener('click', () => openTab(tab));
-}
-matchMedia('(min-width: 900px)').addEventListener('change', () => {
-  if (byId('tabs').matches(':popover-open')) byId('tabs').hidePopover();
-});
+matchMedia('(min-width: 900px)').addEventListener('change', hideTabs);
 narrowWindow.addEventListener('change', () => key && render());
 document.addEventListener('visibilitychange', poll);
 
+drawTabs();
+show(today);
 if (link) await signIn();
 if (key) {
   showSignedIn(true);

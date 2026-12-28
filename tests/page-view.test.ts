@@ -8,7 +8,11 @@ import type { DayEvent, Row, View } from '../src/web/types.ts';
 type Node = { tag: string; class: string; text: string; children: Node[] };
 type Page = Record<string, Node[] | undefined>;
 
-const { page } = (await import('../web/view.js' as string)) as {
+type Tab = { title: string; built: boolean; mark: string; body: Node[] };
+
+const { page, tabs, TODAY } = (await import('../web/view.js' as string)) as {
+  TODAY: { title: string };
+  tabs(added: View['tabs']): Tab[];
   page(view: View | null, at: { now: number; lost: string; narrow: boolean }): Page;
 };
 const { draw } = (await import('../web/draw.js' as string)) as {
@@ -185,8 +189,6 @@ test('outside text stays text', () => {
 });
 
 test('the eight tabs in order, and only their text in the seven that are not built', () => {
-  const html = file('index.html').replace(/\s+/g, ' ');
-  const names = [...html.matchAll(/data-tab="(\w+)".*?<span ?>([^<]+)<\/span/g)];
   const texts = {
     Shopping:
       'The plan: Inky finds an item and shows you the item, the total and the seller. It buys only after your yes, every time.',
@@ -203,15 +205,56 @@ test('the eight tabs in order, and only their text in the seven that are not bui
     Fitness:
       'The plan: Inky suggests training times that fit around your day. It gives no medical advice.',
   };
-  expect(names.map((found) => found[2])).toEqual(['Today', ...Object.keys(texts)]);
+  const later = tabs([]);
+  expect([TODAY, ...later].map((tab) => tab.title)).toEqual(['Today', ...Object.keys(texts)]);
+  expect(later.map((tab) => [tab.mark, words(tab.body)])).toEqual(
+    Object.values(texts).map((text) => ['Not built yet.', text]),
+  );
+  const tags = (nodes: Node[]): string[] => nodes.flatMap((n) => [n.tag, ...tags(n.children)]);
+  expect(new Set(later.flatMap((tab) => tags(tab.body)))).toEqual(new Set(['div', 'p']));
+  const html = file('index.html').replace(/\s+/g, ' ');
   expect(html).toContain('<b>Later</b> Not built yet');
-  for (const [name, text] of Object.entries(texts)) {
-    const start = html.indexOf(`<section id="${name.toLowerCase()}"`);
-    const panel = html.slice(start, html.indexOf('</section>', start));
-    const said = panel.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-    expect(said.trim()).toBe(`${name} Not built yet. ${text}`);
-    expect(panel).not.toMatch(/<(a|button|input|select|textarea|form|time)\b/);
-  }
+  // The one panel they are drawn in brings no words and nothing to use of its own.
+  const panel = /<template id="panel">(.*?)<\/template>/.exec(html)![1]!;
+  expect(panel.replace(/<[^>]*>/g, '').trim()).toBe('');
+  expect(panel).not.toMatch(/<(a|button|input|select|textarea|form|time)\b/);
+});
+
+test("a block's tab takes the place of the text of its title, or is added at the end", () => {
+  const made = tabs([
+    { title: 'Films', lines: ['<b>one</b>', 'two'] },
+    { title: 'Test', lines: null },
+    { title: 'Today', lines: [] },
+  ]);
+  const found = (title: string) => made.find((tab) => tab.title === title)!;
+  const before = tabs([]);
+  expect(made.map((tab) => tab.title)).toEqual([
+    ...before.map((tab) => tab.title),
+    'Test',
+    'Today',
+  ]);
+  expect(found('Films')).toMatchObject({ built: true, mark: '' });
+  expect(words(found('Films').body)).toBe('<b>one</b>|two');
+  expect(words(found('Test').body)).toBe('This tab could not be read.');
+  expect(words(found('Today').body)).toBe('Nothing yet.');
+  // The others, and what Today holds, are as without them.
+  expect(made.slice(0, 7).filter((tab) => tab.title !== 'Films')).toEqual(
+    before.filter((tab) => tab.title !== 'Films'),
+  );
+  expect(shown(view({ tabs: [{ title: 'Test', lines: ['x'] }] }))).toEqual(shown(view()));
+});
+
+test('the time zone of a question does not break across lines', () => {
+  const what = 'Create "a" at 19:00 to 20:00 (UTC-05:00) and invite b';
+  const list = [question(what, '12:10')];
+  const parts = shown(view({ questions: { ok: true, value: { list, none: '' } } }));
+  const title = parts.questions![0]!.children.find((node) => node.tag === 'h3')!;
+  expect(title.children.map((node) => [node.class, node.text])).toEqual([
+    ['', 'Create "a" at 19:00 to 20:00 '],
+    ['nowrap', '(UTC-05:00)'],
+    ['', ' and invite b'],
+  ]);
+  expect(file('style.css')).toMatch(/\.nowrap \{\s*white-space: nowrap;/);
 });
 
 test('the files ask nothing of another host and never write markup', () => {

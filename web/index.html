@@ -27,7 +27,30 @@
         />
       </symbol>
     </svg>
-    <main id="signed-out" class="soon">
+    <!-- A tab's button and its panel, filled from the table in view.js. -->
+    <template id="tab">
+      <li>
+        <button type="button" data-tab>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path /></svg
+          ><span></span>
+        </button>
+      </li>
+    </template>
+    <template id="panel">
+      <section hidden>
+        <div class="lookout">
+          <svg class="mark" aria-hidden="true" focusable="false"><use href="#lookout" /></svg>
+          <div class="track">
+            <div class="above"><h1></h1></div>
+            <i></i>
+            <p class="below"></p>
+          </div>
+        </div>
+        <div class="wrap"></div>
+      </section>
+    </template>
+    <main id="signed-out">
       <div class="lookout">
         <svg class="mark" aria-hidden="true" focusable="false"><use href="#lookout" /></svg>
         <div class="track">
@@ -69,67 +92,9 @@
                   <path d="M6 6l12 12M18 6L6 18" /></svg
                 ><span>Close</span>
               </button>
-              <ul class="built">
-                <li>
-                  <button type="button" data-tab="today" aria-current="page">
-                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 6v3M5 10l2 2M19 10l-2 2" /></svg
-                    ><span>Today</span>
-                  </button>
-                </li>
-              </ul>
+              <ul class="built"></ul>
               <p class="group" id="later"><b>Later</b> Not built yet</p>
-              <ul class="later" aria-labelledby="later">
-                <li>
-                  <button type="button" data-tab="shopping">
-                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path d="M5 8h14l-1 12H6ZM9 10V7a3 3 0 0 1 6 0v3" /></svg
-                    ><span>Shopping</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" data-tab="films">
-                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path d="M4 5h16v14H4ZM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4" /></svg
-                    ><span>Films</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" data-tab="reminders">
-                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path d="M6 17V11a6 6 0 0 1 12 0v6M4 17h16M10 21h4M12 3v2" /></svg
-                    ><span>Reminders</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" data-tab="restaurants">
-                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2 1-3 4-3 8v3h3" /></svg
-                    ><span>Restaurants</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" data-tab="trips">
-                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path d="M4 8h16v12H4ZM9 8V4h6v4M9 8v12M15 8v12" /></svg
-                    ><span>Trips</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" data-tab="meals">
-                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path d="M4 12h16a8 7 0 0 1-16 0ZM9 3c-1 2 1 3 0 5M15 3c-1 2 1 3 0 5" /></svg
-                    ><span>Meals</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" data-tab="fitness">
-                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12" /></svg
-                    ><span>Fitness</span>
-                  </button>
-                </li>
-              </ul>
+              <ul class="later" aria-labelledby="later"></ul>
             </nav>
           </div>
         </header>
@@ -176,118 +141,6 @@
                 <ol id="coming" data-drawn></ol>
                 <div id="day-notes" class="indent" data-drawn></div>
               </section>
-            </div>
-          </section>
-          <section id="shopping" class="soon" hidden>
-            <div class="lookout">
-              <svg class="mark" aria-hidden="true" focusable="false"><use href="#lookout" /></svg>
-              <div class="track">
-                <div class="above"><h1>Shopping</h1></div>
-                <i></i>
-                <p class="below">Not built yet.</p>
-              </div>
-            </div>
-            <div class="wrap">
-              <p class="beside">
-                The plan: Inky finds an item and shows you the item, the total and the seller. It
-                buys only after your yes, every time.
-              </p>
-            </div>
-          </section>
-          <section id="films" class="soon" hidden>
-            <div class="lookout">
-              <svg class="mark" aria-hidden="true" focusable="false"><use href="#lookout" /></svg>
-              <div class="track">
-                <div class="above"><h1>Films</h1></div>
-                <i></i>
-                <p class="below">Not built yet.</p>
-              </div>
-            </div>
-            <div class="wrap">
-              <p class="beside">
-                The plan: Inky suggests films that fit your taste. Whether it can use Letterboxd is
-                not checked yet.
-              </p>
-            </div>
-          </section>
-          <section id="reminders" class="soon" hidden>
-            <div class="lookout">
-              <svg class="mark" aria-hidden="true" focusable="false"><use href="#lookout" /></svg>
-              <div class="track">
-                <div class="above"><h1>Reminders</h1></div>
-                <i></i>
-                <p class="below">Not built yet.</p>
-              </div>
-            </div>
-            <div class="wrap">
-              <p class="beside">
-                The plan: Inky sends you a reminder you have set up, such as laundry on Sunday, at
-                the time you chose.
-              </p>
-            </div>
-          </section>
-          <section id="restaurants" class="soon" hidden>
-            <div class="lookout">
-              <svg class="mark" aria-hidden="true" focusable="false"><use href="#lookout" /></svg>
-              <div class="track">
-                <div class="above"><h1>Restaurants</h1></div>
-                <i></i>
-                <p class="below">Not built yet.</p>
-              </div>
-            </div>
-            <div class="wrap">
-              <p class="beside">
-                The plan: Inky suggests places and says where each claim comes from and how old it
-                is. It asks you before every reservation.
-              </p>
-            </div>
-          </section>
-          <section id="trips" class="soon" hidden>
-            <div class="lookout">
-              <svg class="mark" aria-hidden="true" focusable="false"><use href="#lookout" /></svg>
-              <div class="track">
-                <div class="above"><h1>Trips</h1></div>
-                <i></i>
-                <p class="below">Not built yet.</p>
-              </div>
-            </div>
-            <div class="wrap">
-              <p class="beside">
-                The plan: Inky drafts a trip day by day. It asks you about each booking separately,
-                never about all of them at once.
-              </p>
-            </div>
-          </section>
-          <section id="meals" class="soon" hidden>
-            <div class="lookout">
-              <svg class="mark" aria-hidden="true" focusable="false"><use href="#lookout" /></svg>
-              <div class="track">
-                <div class="above"><h1>Meals</h1></div>
-                <i></i>
-                <p class="below">Not built yet.</p>
-              </div>
-            </div>
-            <div class="wrap">
-              <p class="beside">
-                The plan: Inky suggests a week of meals and a shopping list. It gives no medical
-                advice.
-              </p>
-            </div>
-          </section>
-          <section id="fitness" class="soon" hidden>
-            <div class="lookout">
-              <svg class="mark" aria-hidden="true" focusable="false"><use href="#lookout" /></svg>
-              <div class="track">
-                <div class="above"><h1>Fitness</h1></div>
-                <i></i>
-                <p class="below">Not built yet.</p>
-              </div>
-            </div>
-            <div class="wrap">
-              <p class="beside">
-                The plan: Inky suggests training times that fit around your day. It gives no medical
-                advice.
-              </p>
             </div>
           </section>
         </main>

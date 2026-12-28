@@ -515,6 +515,9 @@ li:last-child > .cell {
   font-weight: 700;
   text-wrap: pretty;
 }
+.nowrap {
+  white-space: nowrap;
+}
 .coming {
   margin-top: 32px;
 }
@@ -525,10 +528,7 @@ li:last-child > .cell {
   margin-top: 24px;
 }
 
-/* A tab that is not built, and the page before sign-in */
-.soon {
-  padding-top: 0;
-}
+/* The tabs after Today, and the page before sign-in */
 .beside {
   margin: 24px 0 0 144px;
   max-width: 32rem;

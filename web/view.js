@@ -1,5 +1,6 @@
-// What the tab "Today" holds, worked out from a View (src/web/types.ts) without a document.
-// The result has a list of plain nodes for each container of index.html, by its id.
+// What the tabs hold, worked out from a View (src/web/types.ts) without a document. `page` gives a
+// list of plain nodes for each container of "Today" in index.html, by its id; `tabs` gives the
+// other tabs.
 
 const STATE_UNKNOWN = "Inky's state is unknown";
 const WHERE_TO_ANSWER = "Read all details and answer in the chat with Inky's own bot.";
@@ -17,6 +18,51 @@ const LOOKS = {
   start: 'start',
 };
 const SHOWN_EARLIER = 3;
+
+export const TODAY = {
+  title: 'Today',
+  icon: 'M3 18h18M7 18a5 5 0 0 1 10 0M12 6v3M5 10l2 2M19 10l-2 2',
+};
+/** The tabs that are not built yet (R44): title, icon and text. */
+const LATER = [
+  [
+    'Shopping',
+    'M5 8h14l-1 12H6ZM9 10V7a3 3 0 0 1 6 0v3',
+    'The plan: Inky finds an item and shows you the item, the total and the seller. It buys only after your yes, every time.',
+  ],
+  [
+    'Films',
+    'M4 5h16v14H4ZM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4',
+    'The plan: Inky suggests films that fit your taste. Whether it can use Letterboxd is not checked yet.',
+  ],
+  [
+    'Reminders',
+    'M6 17V11a6 6 0 0 1 12 0v6M4 17h16M10 21h4M12 3v2',
+    'The plan: Inky sends you a reminder you have set up, such as laundry on Sunday, at the time you chose.',
+  ],
+  [
+    'Restaurants',
+    'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2 1-3 4-3 8v3h3',
+    'The plan: Inky suggests places and says where each claim comes from and how old it is. It asks you before every reservation.',
+  ],
+  [
+    'Trips',
+    'M4 8h16v12H4ZM9 8V4h6v4M9 8v12M15 8v12',
+    'The plan: Inky drafts a trip day by day. It asks you about each booking separately, never about all of them at once.',
+  ],
+  [
+    'Meals',
+    'M4 12h16a8 7 0 0 1-16 0ZM9 3c-1 2 1 3 0 5M15 3c-1 2 1 3 0 5',
+    'The plan: Inky suggests a week of meals and a shopping list. It gives no medical advice.',
+  ],
+  [
+    'Fitness',
+    'M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12',
+    'The plan: Inky suggests training times that fit around your day. It gives no medical advice.',
+  ],
+];
+/** For a tab that a block adds. */
+const ADDED_ICON = 'M5 4h14v16H5ZM9 9h6M9 13h6';
 
 /** A node: its tag, its class, and then either its text or its children. */
 const h = (tag, className, ...content) => ({
@@ -72,6 +118,12 @@ function eventRow({ group, when, title, place }, stands) {
   );
 }
 
+/** "(UTC-05:00)" stays on one line. */
+const unbroken = (text) =>
+  text
+    .split(/(\(UTC[+-]\d\d:\d\d\))/)
+    .map((part, i) => part && h('span', i % 2 ? 'nowrap' : '', part));
+
 function questionCard({ what, asked, expires }) {
   return h(
     'section',
@@ -82,7 +134,7 @@ function questionCard({ what, asked, expires }) {
       h('span', 'chip ask', 'Needs your OK'),
       labelled('expires', 'Expires', expires),
     ),
-    h('h3', '', what),
+    h('h3', '', ...unbroken(what)),
     labelled('asked', 'Asked', asked),
     say(WHERE_TO_ANSWER, 'where'),
   );
@@ -219,4 +271,30 @@ export function page(view, { now, lost, narrow }) {
     ...pastPart(shown, events, now, narrow),
     ...dayPart(shown, events, now),
   };
+}
+
+/**
+ * The tabs after "Today", in order. `added` is View.tabs: one of these takes the place of the text of
+ * the same title, or is added at the end. `lines: null` could not be read.
+ */
+export function tabs(added = []) {
+  const blocks = new Map(added.map(({ title, lines }) => [title, lines]));
+  const known = new Map(LATER.map(([title, icon, text]) => [title, { icon, text }]));
+  return [...new Set([...known.keys(), ...blocks.keys()])].map((title) => {
+    const { icon = ADDED_ICON, text } = known.get(title) ?? {};
+    const built = blocks.has(title);
+    const lines = built ? blocks.get(title) : [text];
+    const said = !lines
+      ? ['This tab could not be read.']
+      : lines.length > 0
+        ? lines
+        : ['Nothing yet.'];
+    return {
+      title,
+      icon,
+      built,
+      mark: built ? '' : 'Not built yet.',
+      body: [h('div', 'beside', ...said.map((line) => h('p', '', line)))],
+    };
+  });
 }
