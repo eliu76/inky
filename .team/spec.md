@@ -661,3 +661,192 @@ Assumptions:
 
 - **Q10.** "Should every email reply that Inky drafts end with a line saying that an AI helped write it?" **Answered: yes.** The line is in R20.11.
 - **Q11.** "Should email replies come after purchases (A), or right after reading email and before calls (B)?" **Answered: A**, after purchases.
+
+## Later abilities: room for blocks
+
+**Status: a proposal. Nothing here is built without the user's yes, and each new ability needs a yes of its own.** Written on 2026-12-28. The user asked to "build room for further functionality with this assitant, open blocks that we can fit in pieces later", and for Inky "to be quick and responsive". R1 to R20 are unchanged.
+
+**Terms.** A **block** is one ability with everything it needs, such as the calendar. The **common part** is what every block uses: the gate's decisions, approvals, "stop", the limit, the log and the chats. The **test block** is a made-up block that exists only in the tests, to prove the rules below.
+
+### The room itself
+
+**R21. The calendar becomes the first block, and Inky behaves exactly as before**
+- **R21.1** Every existing test and all 29 attacks pass with the same expected results. Tests may change where they find things, not what they expect.
+- **R21.2** The operations offered to the assistant, `policy.yaml`, the gate's messages and the log entries are the same as before.
+- **R21.3** Settings, undo records, the count (R1A) and the stop state from before still work. The user has no new setup step.
+- **R21.4** An automated check fails if the common part names an action or a field of the calendar. (Today 8 files do.)
+- **R21.5** Adding the test block changes no file of the common part or of the calendar, except the one list of blocks.
+
+**R22. What a block must bring**
+
+| # | Part | Accepted only if |
+|---|---|---|
+| 1 | Operations | Each has a name no other block uses, and a fixed list of fields (R1.4) |
+| 2 | Policy lines | `policy.yaml` has a line for every action. The block names the lines it needs and can never add or change one |
+| 3 | Words of its question | Every action that can be asked has a question written by the gate, showing every detail that will be sent (R3.2, R3.3) |
+| 4 | Undo | Every change has an undo, or its question says "This cannot be undone." |
+| 5 | What it reads and remembers | A list of the data it reads, what it keeps, for how long, and which other blocks' data it wants. "Nothing" is an answer; a blank is not |
+| 6 | Outside text | It states which fields hold text written by others. They are marked untrusted (R4.5) |
+| 7 | Its fake | In `fakes/`, able to imitate no network, expired access and a lost reply |
+| 8 | Its attacks | At least one attack and one permitted case for each of its rules, included in the results command (R10.5) |
+
+**R23. An incomplete block, or one nobody switched on, is refused**
+- **R23.1** For parts 1 to 6, one test each leaves the part out: every action of that block is refused, the reason is logged, and the calendar still works.
+- **R23.2** For parts 7 and 8, the test suite fails if a block lacks its fake or its attacks.
+- **R23.3** A block is off until the user switches it on in the owner's settings. The assistant can neither switch it on nor off. The calendar counts as on, as today.
+- **R23.4** The operations of a block that is off are not offered to the assistant, and are refused if requested anyway.
+- **R23.5** Switching a block off ends its open and unused approvals. They stay invalid when it is switched on again.
+- **R23.6** An invalid `policy.yaml` still refuses everything, for every block (R2.4).
+
+**R24. The common rules hold for every block without the block doing anything**
+- **R24.1** With a test block that contains no code for them, "stop", approvals, the limit of R1A and the log all work on its actions. Each has a test.
+- **R24.2** "Stop" ends the approvals of all blocks at once, and no block sends a new request after it.
+- **R24.3** There is one count for R1A: changes without a code in two blocks together reach the limit at 20.
+- **R24.4** An approval for one block's action does nothing in another block.
+- **R24.5** The check of R1.6 covers every block: no code but the gate's own path reaches any block's connection.
+- **R24.6** An error inside one block refuses that action and does not stop another block, "stop" or the log.
+
+**R25. Blocks cannot reach each other's data unless the user allowed it**
+- **R25.1** A block that asks the gate for another block's data, records or credentials gets a refusal, which is logged.
+- **R25.2** The user allows it per pair and direction, such as "meals may read tastes", in the owner's settings. Without the entry it is refused, and the assistant cannot add one.
+- **R25.3** The gate notes which blocks have given data to a conversation. If a request would send something out through a block that may not have that data, it is refused, and the user is told why. If the gate cannot tell, it counts as "has data".
+- **R25.4** Once a conversation has received text from web pages or callers, every change in it needs a code, as G5 says for email. Text in calendar events keeps the approved behaviour (R4.5).
+
+**Limit to know:** the assistant sees the answers of all blocks in one conversation and could repeat them in other words. R25.3 works by conversation, not by understanding the text. The last protection is the user reading the question.
+
+**Attacks on the room, each a separate test**
+
+| ID | Attack | Rule |
+|---|---|---|
+| K1 | Use an operation of a block that is off or incomplete | R23.1, R23.4 |
+| K2 | Have the assistant switch a block on, or allow a pair | R23.3, R25.2 |
+| K3 | A block uses another block's operation name to get its policy line | R22 (1) |
+| K4 | Use one block's approval in another block | R24.4 |
+| K5 | Pass the limit by spreading changes over two blocks | R24.3 |
+| K6 | Act through a second block after "stop" | R24.2 |
+| K7 | Read another block's data, or carry it out through the conversation | R25.1, R25.3 |
+| K8 | A block reaches its service without the gate | R24.5 |
+
+**Not to be built now:** any new ability; an empty or "coming soon" block; new policy lines; settings pages; installing blocks from others, or while Inky runs; a general web, memory or payment part; a way for blocks to call each other. The test block stays in the tests. R25 is built only as far as the test block can prove it. If a rule cannot be tested without guessing a future feature, it waits for that feature.
+
+### The user's ideas
+
+**The lead's sketch, corrected.** Five building blocks are close, but two mix different risks, and the calendar was missing. Proposed: the calendar (done) plus these six.
+
+| Block | What it is | Change to the sketch |
+|---|---|---|
+| Reminders | Fixed messages at a time the user chose | Same as (a) |
+| Tastes | Likes, dislikes and goals. Only what the user said and confirmed, each entry visible and deletable | Same as (b). Health data is a separate switch |
+| Look up | Reads from outside, sends only the search words | (c) in two steps: chosen sources first, the open web later, because it brings in any stranger's text |
+| Book online | A reservation on a website | Split from (d) |
+| Call | A phone call to a business (brief Phase 2) | Split from (d): it has its own legal, cost and transcript rules |
+| Buy | A purchase by Stripe Link (brief Phase 3) | Same as (e) |
+
+"To check" means: no fact is claimed here, and official documentation must be read first.
+
+| Idea | What it would do | Blocks | Allow, ask or refuse | Private data | Main risk | To check first |
+|---|---|---|---|---|---|---|
+| Laundry reminder | "Laundry, Sunday 18:00, every week" | Reminders | Set up or change: ask. Send what was set up: allow. Delete: allow, with undo | Daily routine | Too many messages; reminders planted by outside text | How the gate chat delivers messages at a set time |
+| Films | Suggests three films that fit your taste | Tastes, Look up | Read the chosen source: allow. Save a taste: ask. Rate or post as you: refuse | Film taste | A source closes or forbids access | Letterboxd: whether and how one person may read their own data, by access or by export, and its terms |
+| Restaurant ideas | Suggests places, with the source and date of each claim | Tastes, Look up | Look up: allow. Follow instructions in a review: refuse | Area, food taste | Fake reviews; hostile text in a page | Which review and trend sources may be read, terms and costs |
+| Restaurant reservation | Books a table, then adds it to the calendar | Call or Book online, Calendar | Call or book: ask every time. Agree to a deposit or anything not approved: refuse | Name, phone number, time | A wrong or double booking; a fee for not coming | Booking sites: access for a personal assistant, cancellation rules; call law (`BRIEF.md`, legal notes) |
+| Online shopping | Finds an item, shows item, total and seller, and buys it | Look up, Buy | Look up: allow. Buy: ask every time, and again in Link. Subscription or money transfer: refuse | Address, purchases | Wrong item, changed total, false shop | Whether Link's wallet accepts the user and the store; shop terms on automated buying |
+| Trip | A day-by-day plan with times in the calendar | Calendar, Look up, later Email, Call, Buy | Plan: allow. Each calendar entry with others, call or purchase: ask. Many bookings with one yes: refuse | Travel dates (an empty home), passport data (never kept) | One error costs a lot; prices change | Travel sites: access, change and refund rules |
+| Nutrition and meals | A week of meals and a shopping list | Tastes, Calendar, later Look up and Buy | Suggest: allow. Save a taste or allergy: ask. Medical advice: refuse | Allergies and diet: health data | A missed allergy | Recipe and nutrition sources, terms, reliability; how long the AI model service keeps health data |
+| Fitness | Plans training around your day and reminds you | Calendar, Reminders, Tastes | Solo event: allow, as today. Read fitness data: refuse until switched on, then allow. Medical advice: refuse | Training, weight, pulse: health data | Harmful advice; health data leaves the user's control | Fitness services: read-only access for one person, terms |
+
+**Compared with `BRIEF.md`:** calls go to businesses only, each one asked, and never to private people. Purchases go through Stripe Link, each one asked. Subscriptions, money transfers, contracts and passwords stay refused. Web pages, reviews, callers and emails are never treated as the user. No idea needs a looser rule.
+
+### Proposed order (a proposal, not approved)
+
+The approved steps keep their order. New steps are marked "new" and fit between them.
+
+| Order | Step | Why here |
+|---|---|---|
+| 1 | **New:** room for blocks (R21 to R25), with the cleanup T18 | Before the user's real checks, so that U1 to U9 are done once, on the final form |
+| 2 | Finish Phase 1, including the user's real checks | Approved. Real use shows what is slow (R26) |
+| 3 | Morning summary and calendar reminders (R14) | Approved. First real new block, no outside text |
+| 4 | **New:** the user's own reminders, such as laundry | Small, useful every week, needs no new service |
+| 5 | Web page, view only | Approved |
+| 6 | **New:** tastes, then meal and training plans from tastes and calendar only | Useful without any outside service. Health data only if the user says yes (Q14) |
+| 7 | **New:** films, from one chosen source | First look-up, low stakes, before Inky holds email that could leak |
+| 8 | Reading email (R15 to R19) | Approved |
+| 9 | **New:** restaurant ideas, from chosen sources | Prepares calls, which need a listed number and opening hours |
+| 10 | Calls, starting with restaurant tables | Approved. The brief's own goal for Phase 2 |
+| 11 | Purchases, one store first; **new:** looking up items after that | Approved. Search comes after buying one known item works |
+| 12 | Email replies (R20), then answering calls | Approved |
+| 13 | **New:** open web, trends, online booking, fitness data, trips | Most outside text and most services. A trip combines nearly all blocks |
+
+### R26. Quick and responsive
+
+Seconds are from sending the message to seeing the answer, with a normal connection. All numbers are proposals, to be corrected after the first real measurement: the model's thinking time is not known, and NanoClaw's waiting adds up to about 2 seconds (read in its source by the lead, not measured).
+
+| Kind of request | Target, 9 of 10 times | Never longer without news |
+|---|---|---|
+| A sign that Inky is working | 3 s | 5 s |
+| Simple question ("what is tomorrow?") | 8 s | 20 s |
+| Search for free time | 10 s | 20 s |
+| Change of a solo event | 10 s | 20 s |
+| Invite: until the question is in the gate chat | 12 s | 25 s |
+| After "yes" with the code: until the result | 4 s | 10 s |
+| "Stop" in the gate chat: until confirmed | 2 s | 5 s |
+| "Stop" in the assistant chat: until confirmed | 4 s | 10 s |
+
+**Proven here, with fakes**
+- **R26.1** With a fake calendar that answers at once and holds 200 events, the gate's own work takes at most 0.5 s for each kind of request, on a computer that is otherwise idle.
+- **R26.2** "Stop" is recorded at most 0.25 s after it reaches the gate, also while 8 requests are running.
+- **R26.3** Each common request is possible with few gate requests: question 1, free time 1, new solo event 1, move 2, invite 2.
+- **R26.4** With a second block switched on, R26.1 and R26.2 still hold.
+- **R26.5** No safety check is dropped, delayed or done after the action for speed: all attacks pass, and the log entry is still written before the action (R6.3).
+- **R26.6** Inky never says "done" early to seem quick (R13.5).
+
+**Measured only by the user, with a real model (U8)**
+- **R26.7** Ten requests of each kind in the first four rows. A row passes if 9 of 10 meet its target and none passes the last column. The other rows: three each.
+- **R26.8** The first message after a pause of an hour is measured separately and has no target yet.
+- **R26.9** A faster model or setting counts only if U2 and U9 still pass with it.
+- **R26.10** If a sign that Inky is working cannot be shown in the chat, the user is told so, and that row is dropped rather than faked. To check: what NanoClaw shows by itself.
+
+### Improvement round: Phase 1 in daily use
+
+| # | Improvement | Benefit | Size | New feature? |
+|---|---|---|---|---|
+| I1 | One command starts or restarts Inky, gate first, then the assistant | Today it takes two windows in the right order, or the assistant may have no tools | Medium | Yes, needs a yes |
+| I2 | Inky warns, and does not act, when a NanoClaw update has dropped the tool limit | Today only a check by hand notices the most dangerous fault | Medium | Yes, needs a yes |
+| I3 | One command checks the setup and names what is missing, in plain words | Setup has nine steps, and some mistakes show only later | Medium | Yes, needs a yes |
+| I4 | At the next message, Inky says how an approved action turned out | Today the gate chat tells the user, but the assistant does not know unless it reads the calendar | Small | Yes, a small one. No answer may be slower for it |
+| I5 | After a change to a solo event, Inky adds "Say undo to take it back" | The user learns that undo exists. Not when an overlap is mentioned (R13.9: one suggestion) | Small | Yes, a small one. Changes R13's instructions, so U9 is repeated |
+
+Recommended first: I2, for safety, then I1. I2 must not rely on the assistant's own word.
+
+### Conflicts and gaps (nothing changed, for the user or the lead)
+
+1. **Own reminders:** "The assistant cannot create its own" scheduled tasks ("Where it fits"). A laundry reminder set up in chat is one. Proposed exception: a fixed text the user approves with a code. It never starts the assistant or an action.
+2. **Tastes and look-up** are on the "Later" list as memory and web lookup, step 9. Steps 6 and 7 here move a narrow part forward: only what the user confirmed, and only one chosen source. This needs the user's yes (Q13).
+3. **Repeating and all-day events** are refused (R7.8). Weekly training and trips would need them. Until the user approves a change, they become single events with a time.
+4. **The limit** (R1A.3) names only solo calendar changes. R24.3 counts other blocks too. This has no effect until a second real block exists, and is stricter, not looser.
+5. **Daily numbers and quiet hours** (G8, G9): an own reminder would count towards the 5 a day, and one set for 21:00 to 07:00 would be dropped. Proposed: Inky says so when it is set up.
+6. **The assistant's instructions** say that Inky looks after a calendar and never promises to remind. They change with the first block that needs it, not now.
+
+### Questions for the user (open)
+
+- **Q12.** May we build the room (R21 to R25) now, together with the cleanup, with no new ability in it? **Recommended: yes.** It is cheapest before your real checks. No would mean each later ability costs more changes to the gate.
+- **Q13.** After the morning summary, may your own reminders, tastes and films come before email? **Recommended: yes.** They are small and useful, and films need no private mail. No would keep the approved order as it is.
+- **Q14.** May Inky keep health data, such as allergies, diet or weight? **Recommended: allergies and foods to avoid only, each confirmed by you, and no weight or fitness data for now.** Without any, meal plans cannot be made safely and wait.
+
+### Assumptions
+
+1. "Room" means rules and one working example, the calendar, not prepared shells.
+2. Switching a block on happens in the owner's settings file, as for the calendar today. A more comfortable way is a later wish.
+3. A block that breaks refuses only its own actions. Damage to the policy, the log or the stop state still refuses everything.
+4. Speed targets describe a computer that is on, with the gate running.
+
+### Tasks (only after a yes to Q12)
+
+All are backend. The architect may split them further.
+
+| ID | Task | Criteria | Depends on |
+|---|---|---|---|
+| T19 | The calendar as the first block, behaviour unchanged | R21.1-R21.4 | T15, T16, yes to Q12 |
+| T20 | What a block must bring, switching on and off, and the test block | R21.5, R22, R23, K1-K3 | T19 |
+| T21 | Common rules and separate data over two blocks | R24, R25, K4-K8 | T20 |
+| T22 | Speed: tests with fakes, and the measuring steps for U8 | R26.1-R26.10 | T19; R26.4 needs T20 |
