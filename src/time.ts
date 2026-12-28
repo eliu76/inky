@@ -112,7 +112,8 @@ export function localDate(instant: Date, timeZone: string): string {
   return `${pad(t.year, 4)}-${pad(t.month)}-${pad(t.day)}`;
 }
 
-function atTime(date: string, time: string, timeZone: string): Date {
+/** The instant of "HH:MM" on `date` in `timeZone`. */
+export function atTime(date: string, time: string, timeZone: string): Date {
   const [year, month, day] = date.split('-').map(Number);
   const [hour, minute] = time.split(':').map(Number);
   return fromLocal({ year, month, day, hour, minute, second: 0 }, timeZone);

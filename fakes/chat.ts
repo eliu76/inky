@@ -6,6 +6,8 @@ export class FakeChat implements ChatPort {
   readonly sent: string[] = [];
   /** When true, `send` fails as if the chat service could not be reached. */
   offline = false;
+  /** `not_sent`: `send` delivers nothing. `unknown`: it delivers, but no confirmation arrives. */
+  fails?: 'not_sent' | 'unknown';
 
   readonly userId: string;
   readonly chatId: string;
@@ -20,7 +22,11 @@ export class FakeChat implements ChatPort {
 
   async send(text: string): Promise<void> {
     if (this.offline) throw new Error('fake chat: offline');
+    if (this.fails === 'not_sent') {
+      throw Object.assign(new Error('fake chat: refused'), { certainlyNotSent: true });
+    }
     this.sent.push(text);
+    if (this.fails === 'unknown') throw new Error('fake chat: no confirmation');
   }
 
   onMessage(handler: (message: ChatMessage) => Promise<void>): void {

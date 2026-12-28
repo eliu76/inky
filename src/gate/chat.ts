@@ -206,6 +206,20 @@ export class ChatRoute {
     }
   }
 
+  /**
+   * For a message that must not arrive twice: `not_sent` only if it is certain that it did not go
+   * out. It is handed to the port before this first awaits.
+   */
+  async sendOnce(text: string): Promise<'sent' | 'not_sent' | 'unknown'> {
+    try {
+      await this.#deliver(text);
+      return 'sent';
+    } catch (error) {
+      const { certainlyNotSent } = Object(error) as { certainlyNotSent?: unknown };
+      return certainlyNotSent === true ? 'not_sent' : 'unknown';
+    }
+  }
+
   /** Resolves when everything that incoming messages started has finished. */
   async idle(): Promise<void> {
     while (this.#running.size > 0) await Promise.all(this.#running);
