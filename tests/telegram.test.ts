@@ -21,7 +21,14 @@ import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeClock } from '../fakes/clock.ts';
-import { FAKE_TOKEN, FAKE_USER, FakeTelegramApi, refuse, reply } from '../fakes/telegram-api.ts';
+import {
+  FAKE_TOKEN,
+  FAKE_USER,
+  FakeTelegramApi,
+  refuse,
+  reply,
+  type Answer,
+} from '../fakes/telegram-api.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import {
   MAX_REPLY_BYTES,
@@ -1143,6 +1150,206 @@ describe('what may have been the "stop" of the user', () => {
     listening();
     await until(() => expect(texts()).toEqual(['stop']));
   });
+});
+
+/**
+ * A server that honours `offset` and `limit` as Telegram does, with the queue given to what this
+ * returns. `at` is the number an update goes by, also if it does not show one.
+ */
+type Queued = { at: number; json: string };
+function serve(): (queue: Queued[]) => void {
+  let held: Queued[] = [];
+  const answer: Answer = (response, { body }) => {
+    api.next('getUpdates', answer);
+    const offset = (body.offset as number | undefined) ?? 0;
+    held = offset < 0 ? held.slice(offset) : held.filter((one) => one.at >= offset);
+    response.writeHead(200);
+    response.write('{"ok":true,"result":[');
+    // One part for each, as together they may be longer than a string can be.
+    const part = held.slice(0, body.limit as number);
+    part.forEach((one, i) => response.write(i === 0 ? one.json : `,${one.json}`));
+    response.end(']}');
+  };
+  api.next('getUpdates', answer);
+  return (queue) => (held = queue);
+}
+
+/** An update as the server sends it, with its number first, last, or not at all. */
+function queued(at: number, fields: object, number: 'first' | 'last' | 'none' = 'first'): Queued {
+  const message = api.message({ from: stranger, chat: stranger, text: 'hi', ...fields });
+  const body = `"message":${JSON.stringify(message)}`;
+  const id = `"update_id":${at}`;
+  const parts = { first: [id, body], last: [body, id], none: [body] }[number];
+  return { at, json: `{${parts.join()}}` };
+}
+const fromUser = { from: { id: FAKE_USER }, chat: { id: FAKE_USER, type: 'private' } };
+const userStop = (at: number, text = 'stop') => queued(at, { ...fromUser, text });
+
+describe('every reply moves the polling forward', () => {
+  test.each([
+    ['a number known', true],
+    ['none known', false],
+  ])('one without a number, a small one, an oversized one, "stop", with %s', async (_, known) => {
+    serve()([
+      ...(known ? [queued(99, {})] : []),
+      queued(100, {}, 'none'),
+      queued(101, { text: 'a' }),
+      queued(102, { rich_message: huge() }),
+      userStop(103),
+    ]);
+    let used: number | undefined;
+    adapter({ timing: { ...TIMING, firstPauseMs: 0, maxPauseMs: 0 } }).onMessage(
+      async (message) => {
+        if (message.text === 'stop') used = polls().length;
+      },
+    );
+    await until(() => expect(used).toBeDefined());
+    expect(used).toBeLessThanOrEqual(8);
+    expect(faults).toContain('messages_missed');
+  });
+
+  test.each([
+    ['a number known', true],
+    ['none known', false],
+  ])('130 without a number, then "stop", with %s', async (_, known) => {
+    serve()([
+      ...(known ? [queued(99, {})] : []),
+      ...Array.from({ length: 130 }, (_, i) => queued(100 + i, {}, 'none')),
+      userStop(230),
+    ]);
+    let used: number | undefined;
+    adapter({ timing: { ...TIMING, firstPauseMs: 0, maxPauseMs: 0 } }).onMessage(
+      async (message) => {
+        if (message.text === 'stop') used = polls().length;
+      },
+    );
+    await until(() => expect(used).toBeDefined());
+    expect(used).toBeLessThanOrEqual(4);
+    expect(faults).toContain('messages_missed');
+  });
+
+  test('random queues of every kind: "stop" is reached after a bounded number of requests', async () => {
+    let seed = 20261228;
+    const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+    const long = 'a'.repeat(30_000);
+    const tooLong = 'a'.repeat(MAX_REPLY_BYTES);
+    const tooLongToSearch = 'a'.repeat(MAX_SEARCH_BYTES + MAX_REPLY_BYTES);
+    const sizes: object[] = [
+      {},
+      {},
+      {},
+      { caption: long },
+      { rich_message: Array(2500).fill(1) },
+      { rich_message: huge() },
+      { caption: tooLong },
+    ];
+    const words = ['hi', '"update_id":900,', 'update_id', '"from":{"id":5}'];
+    const kinds = ['plain', 'none', 'no chat', 'not an object', 'goes back', 'stop'] as const;
+    let queue: Queued[] = [];
+    let mustCome: number[] = [];
+    let unnumberedStops = 0;
+    const load = serve();
+    for (let run = 0; run < 320; run++) {
+      // Few kinds in each, and in runs, so that some are all of one kind. Now and then more than
+      // are asked for at once are all without a number.
+      const many = run % 20 === 4;
+      const mix = Array.from({ length: 1 + random(4) }, () => ({
+        kind: many ? ('none' as const) : kinds[random(kinds.length)],
+        size: sizes[random(sizes.length)],
+      }));
+      const length = many ? 101 + random(29) : random(run % 4 === 0 ? 131 : 25);
+      queue = [];
+      mustCome = [];
+      unnumberedStops = 0;
+      let at = 1000;
+      let one = mix[0];
+      // Half of them after a number that is known.
+      if (run % 2 === 0) queue.push(queued(at++, {}));
+      for (let i = 0; i < length; i++, at++) {
+        if (random(4) === 0) one = mix[random(mix.length)];
+        // Large ones seldom in a long queue, to be quick.
+        const size = length > 40 && random(8) !== 0 ? {} : one.size;
+        const fields = { text: words[random(words.length)], ...size };
+        const place = random(5) === 0 ? 'last' : 'first';
+        if (one.kind === 'plain') queue.push(queued(at, fields, place));
+        if (one.kind === 'no chat') queue.push(queued(at, { ...fields, chat: undefined }, place));
+        if (one.kind === 'not an object') {
+          queue.push({ at, json: ['1', 'null', '"update_id"', '[]'][random(4)] });
+        }
+        if (one.kind === 'goes back') {
+          queue.push({ ...queued(at - 1 - random(50), fields, place) });
+        }
+        if (one.kind === 'none') {
+          const own = random(3) === 0;
+          if (own) unnumberedStops++;
+          queue.push(queued(at, own ? { ...size, ...fromUser, text: 'stop' } : fields, 'none'));
+        }
+        if (one.kind === 'stop') {
+          mustCome.push(at);
+          queue.push(queued(at, { ...fromUser, text: `stop${'!'.repeat(mustCome.length)}` }));
+        }
+      }
+      if (run % 100 === 7) {
+        queue.push(queued(at++, { caption: tooLongToSearch }, 'none'));
+      }
+      queue.push(userStop(at));
+      const total = queue.length - 1;
+
+      load(queue);
+      api.requests.length = 0;
+      const got: string[] = [];
+      const told: TelegramFault[] = [];
+      let used: number | undefined;
+      const chat = adapter({
+        offsetPath: join(folder, `o${run}`),
+        onFault: (fault) => told.push(fault),
+        timing: { ...TIMING, pollSeconds: 0, firstPauseMs: 0, maxPauseMs: 0 },
+      });
+      chat.onMessage(async (message) => {
+        got.push(message.text);
+        if (message.text === 'stop') used ??= polls().length;
+      });
+      // Ten for each update before it, and a few: counted, so that no time matters.
+      const bound = 10 + 10 * total;
+      await until(() => expect(used ?? polls().length > bound).toBeTruthy());
+      await chat.close();
+      expect(used, `run ${run}: no "stop" within ${bound} requests`).toBeLessThanOrEqual(bound);
+
+      // Every other "stop" of the user that can be read came too. Only where no number was to be
+      // had, and the newest were asked for, may one have been dropped, and then that is told.
+      const blind = offsets().some((offset) => (offset as number) < 0);
+      const missing = mustCome.filter((_, i) => !got.includes(`stop${'!'.repeat(i + 1)}`));
+      if (missing.length > 0) expect([run, blind]).toEqual([run, true]);
+      if (missing.length > 0 || unnumberedStops > 0) expect(told).toContain('messages_missed');
+    }
+  }, 300_000);
+
+  test.each([
+    ['a number known', true, ['bad_update', 'messages_missed']],
+    ['none known', false, ['bad_update']],
+  ] as const)(
+    'one without a number that stays, with %s, is told once, and a new one again',
+    async (_, known, once) => {
+      // It ignores the offset, so what is in it stays whatever is asked.
+      const queue = [queued(100, {}, 'none')];
+      const answer: Answer = (response) => {
+        api.next('getUpdates', answer);
+        reply(response, 200, `{"ok":true,"result":[${queue.map((one) => one.json).join()}]}`);
+      };
+      if (known) answerWith({ ok: true, result: [{ update_id: 99 }] });
+      api.next('getUpdates', answer);
+      listening({ timing: { ...TIMING, firstPauseMs: 1, maxPauseMs: 1 } });
+      await until(() => expect(polls().length).toBeGreaterThan(20));
+      expect(faults).toEqual(once);
+      // Another behind it, the user's own "stop" without a number: told, not handled.
+      queue.push(queued(101, { ...fromUser, text: 'stop' }, 'none'));
+      await until(() => expect(faults.length).toBeGreaterThan(once.length));
+      const now = polls().length;
+      await until(() => expect(polls().length).toBeGreaterThan(now + 20));
+      expect(faults.filter((fault) => fault === 'messages_missed')).toHaveLength(known ? 2 : 1);
+      expect(texts()).toEqual([]);
+    },
+  );
 });
 
 describe('the event loop gets a turn', () => {

@@ -1,28 +1,24 @@
 // The gate's own chat on Telegram: long polling in, plain text out (plan section 3.6, T15a). Proven
-// only against `fakes/telegram-api.ts`: no request of this code has ever reached Telegram, and its
-// documentation could not be read here.
+// only against `fakes/telegram-api.ts`: nothing here has reached Telegram or read its documentation.
 //
-// Every reply is outside data. The token is part of the path of every request, so no error of Node,
-// no address and nothing from a reply is ever passed on or reported: faults are fixed words.
-//
+// Every reply is outside data. The token is in the path of every request, so no error of Node, no
+// address and nothing from a reply is ever passed on or reported: faults are fixed words.
 // Each request leaves at most once, and no redirect is followed. A message goes on a connection of
 // its own. Only the poll may be made again, so polls alone keep one open. Node drops it if anything
 // comes while it is idle. What a faulty server sends unasked into the next request passes as reply.
 //
-// An update is handled first and saved second, "stop" and "yes" alike. A crash in between delivers
-// it again, and that is the safe way round: a second "stop" changes nothing, while a "stop" that
-// was saved and not handled would be lost. A second "yes" finds nothing to approve, because open
-// approvals and their codes end with the process, and answers older than it are ignored.
+// An update is handled first and saved second. A crash in between delivers it again, which is safe:
+// a second "stop" changes nothing, while one saved and not handled would be lost. A second "yes"
+// finds nothing to approve: open approvals end with the process, and older answers are ignored.
 //
-// Telegram forgets an update once it is asked for those after it. The saved offset is never used
-// to ask: after a week without updates the next number is chosen at random, maybe a lower one, and
-// asking past it would drop a "stop" unseen. It only tells which updates were handled before, by
-// their number and time together, and never keeps back a "stop". What is asked past is only what a
-// reply of this process held, or else what is too big to be read.
+// Telegram forgets an update once it is asked for those after it, so the saved offset is never used
+// to ask: after a week without updates numbers may start lower, and a "stop" be dropped unseen. Only
+// what a reply of this process held, or what is too big or has no number, is asked past.
 //
-// Anyone can write to the bot, so no pause grows with what a sender does. Updates come in order and
-// none is skipped unseen, or a "stop" could be. So the time still grows with their number: one
-// request for up to 100 ordinary ones, a few for each too big to be read.
+// Anyone can write to the bot, so no pause grows with what a sender does, and none is skipped
+// unseen, or a "stop" could be. Every reply moves the polling forward: the offset grows, fewer are
+// asked for (at most half) or then all again, or what is in the way is passed over and told. So the
+// requests before a "stop" are bounded by the number of updates before it.
 
 import {
   closeSync,
@@ -317,6 +313,13 @@ function read(update: Fields): { message: ChatMessage; date?: number } | 'bad' |
   };
 }
 
+/** Tells one update without a number from another, as far as its message can. */
+function markOf(update: unknown): string {
+  const { message, edited_message: edited } = Object(update) as Fields;
+  const { message_id: id, date, edit_date: at, from } = Object(message ?? edited) as Fields;
+  return [id, date, at, (Object(from) as Fields).id].map((v) => (isCount(v) ? v : '')).join();
+}
+
 /** Who sent the message of an update, if that can be read. */
 function senderOf({ message, edited_message: edited }: Fields): string | undefined {
   const { from } = Object(message ?? edited) as Fields;
@@ -360,7 +363,9 @@ export class TelegramChat implements ChatPort {
   #known?: { offset: number; at: number };
   /** Asked with when no number to go on from is known: all but that many newest are dropped. */
   #newest?: number;
-  #lastFault?: TelegramFault;
+  #told = new Set<TelegramFault>();
+  /** Of the updates without a number last in the way. */
+  #stuck?: string;
 
   constructor(options: TelegramOptions) {
     const { token, chatId, offsetPath, onFault, testPort, timing } = options;
@@ -432,8 +437,8 @@ export class TelegramChat implements ChatPort {
   // Internals.
 
   #fault(fault: TelegramFault): void {
-    if (this.#closed || fault === this.#lastFault) return;
-    this.#lastFault = fault;
+    if (this.#closed || this.#told.has(fault)) return;
+    this.#told.add(fault);
     try {
       this.#onFault?.(fault);
     } catch {
@@ -441,12 +446,6 @@ export class TelegramChat implements ChatPort {
     }
   }
 
-  /**
-   * Asks for updates and hands them over, one request after another. After a reply too big to be
-   * read, as many are asked for as came whole, then the next alone. One too big even so is passed
-   * over by its number. If that was not found, many are asked for, to find the number of a later
-   * one. A failed request is made again after a growing pause.
-   */
   async #poll(): Promise<void> {
     // Not within `onMessage`: whoever registers may not be ready yet.
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -456,8 +455,8 @@ export class TelegramChat implements ChatPort {
     let limit = BATCH;
     let fitted = BATCH; // What the last cut asked for.
     // `cut`: fewer are asked for. `fits`: those were read, and now one is asked for alone.
-    // `unnumbered`: the first one waiting is too big, with no number.
-    let last: 'read' | 'cut' | 'fits' | 'passed' | 'unnumbered' = 'read';
+    // `unnumbered`: the first one waiting gave no number, so many are asked for.
+    let last: 'read' | 'cut' | 'fits' | 'unnumbered' = 'read';
     const longer = () => (pause = Math.min(Math.max(pause * 2, firstPauseMs), maxPauseMs));
     while (!this.#closed) {
       const offset =
@@ -481,7 +480,7 @@ export class TelegramChat implements ChatPort {
         if (last === 'unnumbered') {
           // Asked for many: a number found now is of one after it.
           limit = 1;
-          last = 'passed';
+          last = 'read';
           if (this.#passUnnumbered(first, offset)) pause = 0;
           else await this.#sleep(firstPauseMs);
         } else if (limit > 1) {
@@ -493,24 +492,44 @@ export class TelegramChat implements ChatPort {
           last = 'unnumbered';
           limit = BATCH;
         } else {
-          // Found behind others, it is likely alone. If not, the next may be too big as well.
+          // Likely alone if found behind others. Else the next may be too big as well.
           limit = last === 'fits' ? BATCH : 1;
-          last = 'passed';
-          if (this.#passOver(first, sender, offset)) pause = 0;
+          last = 'read';
+          // Goes past it, or it would block all after it. A pause only if it comes again.
+          this.#lost(sender);
+          this.#goOn(first + 1);
+          if (offset === undefined || first >= offset) pause = 0;
           else await this.#sleep(longer());
         }
         continue;
       }
       if (!outcome.ok || !Array.isArray(outcome.result)) {
         this.#fault(outcome.ok ? 'bad_reply' : outcome.fault);
-        const wait = outcome.ok ? 0 : (outcome.retryAfterMs ?? 0);
-        await this.#sleep(Math.max(longer(), wait));
+        await this.#sleep(Math.max(longer(), (!outcome.ok && outcome.retryAfterMs) || 0));
         continue;
       }
       const updates: unknown[] = outcome.result;
-      this.#confirm = undefined;
-      this.#lastFault = undefined;
-      this.#newest = undefined;
+      const stuck = updates.length > 0 && !updates.some((one) => isCount(Object(one).update_id));
+      // Each fault is told anew, unless the same updates are still in the way.
+      const mark = stuck ? updates.slice(0, BATCH).map(markOf).join(';') : undefined;
+      if (mark === undefined || mark !== this.#stuck) this.#told.clear();
+      this.#stuck = mark;
+      if (stuck) {
+        // What can be read of them is told of, before any is passed over.
+        await this.#deliver(updates);
+        const askedForAll = limit === BATCH;
+        limit = BATCH;
+        last = askedForAll ? 'read' : 'unnumbered';
+        if (!askedForAll) continue;
+        // Fewer than asked for, and no number to step on from: nothing is behind them.
+        const known = fresh(this.#known);
+        if (known !== undefined || updates.length >= BATCH) {
+          this.#passUnnumbered(undefined, offset, Math.min(updates.length, BATCH));
+        }
+        await this.#sleep(known === undefined ? longer() : firstPauseMs);
+        continue;
+      }
+      this.#confirm = this.#newest = undefined;
       if (last === 'cut') {
         // The next one alone, as it may be too big even so. If not, as many as before.
         limit = 1;
@@ -522,26 +541,11 @@ export class TelegramChat implements ChatPort {
       const highest = await this.#deliver(updates);
       if (this.#closed) return;
       if (highest !== undefined) this.#goOn(highest + 1);
-      // Updates without one usable number among them.
-      if (highest === undefined && updates.length > 0) {
-        await this.#sleep(longer());
-        continue;
-      }
       pause = 0;
       const onward = highest !== undefined && (offset === undefined || highest >= offset);
       // A server that does not hold the poll open must not be asked without end.
       if (!onward && performance.now() - asked < firstPauseMs) await this.#sleep(firstPauseMs);
     }
-  }
-
-  /**
-   * Goes past an update too big to be read by itself, or it would block all after it. True if the
-   * next request needs no pause: not for one that was passed over before.
-   */
-  #passOver(first: number, sender: string | undefined, askedWith: number | undefined): boolean {
-    this.#lost(sender);
-    this.#goOn(first + 1);
-    return askedWith === undefined || first >= askedWith;
   }
 
   /** Reports what cannot be handed over. Unless a stranger sent it, it may have been a "stop". */
@@ -556,22 +560,18 @@ export class TelegramChat implements ChatPort {
     this.#fault(stranger ? 'bad_update' : 'messages_missed');
   }
 
-  /**
-   * The same for one without a number. `next` is that of a later one, if any was found: all before
-   * it are without one too, so asking from there drops nothing else. True if it was.
-   */
-  #passUnnumbered(next: number | undefined, askedWith: number | undefined): boolean {
+  // Passes over `count` without a number, or up to `next`, a later one. True if it was `next`.
+  #passUnnumbered(next: number | undefined, askedWith: number | undefined, count = 1): boolean {
     this.#fault('messages_missed');
     if (next !== undefined && (askedWith === undefined || next > askedWith)) {
       this.#goOn(next);
       return true;
     }
-    // One further than the last known number can drop no update but the one in the way.
+    // So far past the last known number there is no update but those in the way.
     const known = fresh(this.#known);
-    if (known !== undefined) this.#goOn(known + 1);
-    else {
-      this.#newest = this.#newest === undefined ? KEEP_WHEN_LOST : Math.max(1, this.#newest >> 1);
-    }
+    if (known !== undefined) this.#goOn(known + count);
+    else
+      this.#newest = Math.max(1, this.#newest === undefined ? KEEP_WHEN_LOST : this.#newest >> 1);
     return false;
   }
 
