@@ -29,6 +29,9 @@ export const refuse = (
   parameters?: { retry_after: number },
 ): void => reply(response, status, { ok: false, error_code: status, description, parameters });
 
+const limitOf = (limit: unknown): number =>
+  typeof limit === 'number' ? Math.min(Math.max(limit, 1), 100) : 100;
+
 type Waiting = { response: ServerResponse; limit: number; timer: NodeJS.Timeout };
 
 export class FakeTelegramApi {
@@ -102,6 +105,15 @@ export class FakeTelegramApi {
     this.pending.push(update);
     this.#release();
     return update;
+  }
+
+  /** Forgets what `offset` confirms, and gives what `limit` allows of the rest. */
+  take({ offset, limit }: Record<string, unknown>): Update[] {
+    const from = typeof offset === 'number' ? offset : 0;
+    // A higher offset confirms, and so forgets, all before it. A negative one keeps only the last.
+    if (from < 0) this.pending = this.pending.slice(from);
+    else this.pending = this.pending.filter((update) => update.update_id >= from);
+    return this.pending.slice(0, limitOf(limit));
   }
 
   close(): Promise<void> {
@@ -182,14 +194,11 @@ export class FakeTelegramApi {
       refuse(this.#waiting.response, 409, 'Conflict: terminated by other getUpdates request');
       this.#waiting = undefined;
     }
-    const offset = typeof body.offset === 'number' ? body.offset : 0;
-    // A higher offset confirms, and so forgets, all before it. A negative one keeps only the last.
-    if (offset < 0) this.pending = this.pending.slice(offset);
-    else this.pending = this.pending.filter((update) => update.update_id >= offset);
-    const limit = typeof body.limit === 'number' ? Math.min(Math.max(body.limit, 1), 100) : 100;
+    const result = this.take(body);
+    const limit = limitOf(body.limit);
     const seconds = typeof body.timeout === 'number' ? body.timeout : 0;
     if (this.pending.length > 0 || seconds <= 0) {
-      return reply(response, 200, { ok: true, result: this.pending.slice(0, limit) });
+      return reply(response, 200, { ok: true, result });
     }
     const timer = setTimeout(() => this.#release(), seconds * 1000);
     this.#waiting = { response, limit, timer };

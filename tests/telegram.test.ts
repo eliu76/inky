@@ -532,9 +532,7 @@ describe('faults', () => {
   });
 
   test('a server that does not hold the poll is not asked without end', async () => {
-    for (let i = 0; i < 100; i++) {
-      api.next('getUpdates', (r) => reply(r, 200, { ok: true, result: [] }));
-    }
+    answerWith({ ok: true, result: [] }, 100);
     listening();
     await pause(200);
     expect(polls().length).toBeLessThanOrEqual(12);
@@ -574,11 +572,7 @@ describe('faults', () => {
   ])('an update that is %s even by itself is passed over', async (_, field) => {
     api.say('a');
     api.say('stop');
-    for (let i = 0; i < 2; i++) {
-      api.next('getUpdates', (r) =>
-        reply(r, 200, `{"ok":true,"result":[{"update_id":500,${field}}]}`),
-      );
-    }
+    answerWith(`{"ok":true,"result":[{"update_id":500,${field}}]}`, 2);
     listening();
     await until(() => expect(texts()).toEqual(['stop']));
     expect(polls()[2].body.offset).toBe(501);
@@ -587,9 +581,7 @@ describe('faults', () => {
 
   test('a reply that is only cut off passes over nothing', async () => {
     api.say('stop');
-    for (let i = 0; i < 3; i++) {
-      api.next('getUpdates', (r) => reply(r, 200, '{"ok":true,"result":[{"update_id":500,'));
-    }
+    answerWith('{"ok":true,"result":[{"update_id":500,', 3);
     listening();
     await until(() => expect(texts()).toEqual(['stop']));
   });
@@ -651,6 +643,7 @@ describe('hostile replies', () => {
     ['empty quotations between emoji', `a${emoji}a`, empty(every(1, 2, 2048))],
     ['empty quotations among dots', `a${dots}a`, empty(every(0, 1, 4096))],
     ['runs just short of the bound', `${`${'.'.repeat(64)}a`.repeat(63)}`, undefined],
+    ['dots between "stop" and a letter', `stop${'.'.repeat(4090)}a`, undefined],
   ])('%s costs the adapter and the gate under 100 ms', async (_, text, entities) => {
     const settingsPath = join(folder, 'settings.yaml');
     const example = new URL('../config.example/settings.example.yaml', import.meta.url);
@@ -863,13 +856,8 @@ describe('many messages of others', () => {
   function unnumbered(times: number) {
     for (let i = 0; i < times; i++) {
       api.next('getUpdates', (response, { body }) => {
-        const offset = (body.offset as number) ?? 0;
-        api.pending =
-          offset < 0
-            ? api.pending.slice(offset)
-            : api.pending.filter((one) => one.update_id >= offset);
-        const result = api.pending
-          .slice(0, body.limit as number)
+        const result = api
+          .take(body)
           .map(({ update_id, nameless, ...rest }) => (nameless ? rest : { update_id, ...rest }));
         reply(response, 200, { ok: true, result });
       });
@@ -1050,6 +1038,7 @@ describe('how many are asked for after a reply that was too much', () => {
       // One by itself, which fits, so as many as before again.
       expect(limits().slice(0, 5)).toEqual([100, fit, 1, fit, 100]);
       expect(polls().length).toBeLessThanOrEqual(9);
+      expect(api.connections).toBe(1);
     },
   );
 
@@ -1802,9 +1791,11 @@ describe('close', () => {
   ])('during %s it ends at once and leaves nothing', async (_, make) => {
     const before = resources().length;
     make();
-    const chat = listening({ timing: { ...TIMING, pollSeconds: 30 } });
+    const long = { pollSeconds: 30, firstPauseMs: 60_000, maxPauseMs: 60_000 };
+    const chat = listening({ timing: { ...TIMING, ...long } });
     await until(() => expect(polls()).toHaveLength(1));
     await pause(30);
+    const told = [...faults];
     // The waits it cuts short last 30 s and more.
     let ended = false;
     void chat.close().then(() => (ended = true));
@@ -1815,6 +1806,8 @@ describe('close', () => {
     await until(() => expect(resources().length).toBeLessThanOrEqual(before));
     expect(received).toEqual([]);
     expect(polls()).toHaveLength(1);
+    // What ends because of the closing is no fault.
+    expect(faults).toEqual(told);
   });
 
   test('it ends a send at once, and nothing is sent afterwards', async () => {
