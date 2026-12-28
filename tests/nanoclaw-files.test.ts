@@ -322,7 +322,7 @@ describe('the setup guide', () => {
   });
 
   test("U9 has every prompt once, with the spec's pass rule, and does not say it was done", () => {
-    const u9 = guide.slice(guide.indexOf('## U9. Personality'));
+    const u9 = part('U9. Personality');
     const ids = [...u9.matchAll(/^\| (P\d+) \|/gm)].map(([, id]) => Number(id!.slice(1)));
     expect(ids.sort((a, b) => a - b)).toEqual(Array.from({ length: 16 }, (_, n) => n + 1));
     expect(u9).toContain(

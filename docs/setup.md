@@ -166,7 +166,6 @@ Still in `~/nanoclaw`. Replace `INKY` with the full path of this repository.
     cp INKY/nanoclaw/host/stop-relay.ts src/inky-stop-relay.ts
     git apply INKY/nanoclaw/patches/limit-tools.patch INKY/nanoclaw/patches/stop-relay.patch
     git diff --stat
-    pnpm run build
 
 `git apply` prints nothing. `git diff --stat` shows `claude.ts` and `router.ts`.
 
@@ -186,11 +185,14 @@ reformatting Inky's files. If Git asks who you are, do what it says and commit a
 commit those too.
 
     pnpm run build
+
+The build ends without errors; if it does not, stop here.
+
     pnpm exec tsx scripts/upgrade-state.ts set
 
-The build ends without errors; if it does not, stop here. The last command prints `Stamped` and a
-file name. **The record means that you vouch for this version of NanoClaw.** Without it, NanoClaw
-does not start after your commit: it says `update did not go through the supported path`.
+You should see `Stamped` and a file name. **The record means that you vouch for this version of
+NanoClaw.** Without it, NanoClaw does not start after your commit: it says `update did not go
+through the supported path`.
 
 Allow the two folders Inky shares (if the file already has entries of yours, add these instead):
 
@@ -365,9 +367,8 @@ it applies. When both patches are in, do these in order, as in step 7:
 
 1. `git branch --show-current` prints a name. If not, run `git switch -c NAME` with a new name.
 2. Run the `git add` and `git commit` of step 7. `nothing to commit` is fine.
-3. Run `pnpm run build`.
-4. Run `pnpm exec tsx scripts/upgrade-state.ts set`: you vouch for this version. Not if the update
-   or the build failed.
+3. Run `pnpm run build`. If it or the update failed, stop here.
+4. Run `pnpm exec tsx scripts/upgrade-state.ts set`: you vouch for this version.
 5. Start the gate.
 6. Run `bash setup/lib/restart.sh`, then `bin/ncl groups restart --id ID`.
 7. Do step 8 again.
@@ -518,9 +519,11 @@ the model or of the instructions.**
    starts but cannot reach your calendar.
 3. Restart Inky (see "Restarting Inky").
 
-The made-up calendar is gone, but the log entries and undo records of the made-up events remain.
-Undoing one of them on your real calendar is refused and changes nothing. For up to 24 hours, such a
-record can also be in the way of a plain "undo" of an older real change: Inky answers that the
-change was made in another calendar, or that it does not know whether it was made. Then ask to undo
-the real change by its `actionId` (in the log), or change it back in your calendar yourself. The
-made-up changes also count towards the 20 an hour that run without a code.
+The made-up calendar is gone, but the log entries and undo records of the made-up events remain:
+
+- Undoing one of them on your real calendar is refused and changes nothing.
+- For up to 24 hours, they can be in the way of a plain "undo" of an older real change. Inky then
+  answers that the change was made in another calendar, or that it does not know whether it was
+  made. Ask to undo the real change by its `actionId` (in the log), or change it back in your
+  calendar yourself.
+- The made-up changes count towards the 20 an hour that run without a code.

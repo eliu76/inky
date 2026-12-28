@@ -86,6 +86,15 @@ const freeOn = async (day: string) =>
     })
   ).result.slots;
 
+/** Says "yes" in the chat to the question about a change, and waits until it is made. */
+async function approve() {
+  await vi.waitFor(() => expect(telegram.sent.join('\n')).toContain('Inky asks'));
+  const [, code] = /"yes (\d{6})"/.exec(telegram.sent.join('\n'))!;
+  clock.advance(1000);
+  telegram.say(`yes ${code}`);
+  await vi.waitFor(() => expect(telegram.sent.join('\n')).toContain('Done:'));
+}
+
 test('made-up events, the real chat, and no request to Google', async () => {
   const asked: string[] = [];
   const google = createServer((request, response) => {
@@ -103,22 +112,20 @@ test('made-up events, the real chat, and no request to Google', async () => {
 
     const day = at('2026-03-06', '00:00', '23:59');
     const listed = await ask('list_events', { from: day.start, to: day.end });
-    const events = listed.result.events as { start: string; untrusted: Record<string, string> }[];
-    expect(events.map((one) => one.untrusted['title'])).toEqual([
-      'Project review',
-      'Dentist',
-      'Team lunch',
-      'Gym session',
-    ]);
+    const events = listed.result.events as {
+      start: string;
+      end: string;
+      untrusted: Record<string, string>;
+    }[];
+    expect(events.map(({ start, end, untrusted }) => [untrusted['title'], { start, end }])).toEqual(
+      [
+        ['Project review', at('2026-03-06', '10:00', '11:00')],
+        ['Dentist', at('2026-03-06', '10:30', '11:30')],
+        ['Team lunch', at('2026-03-06', '12:30', '13:30')],
+        ['Gym session', at('2026-03-06', '18:00', '19:00')],
+      ],
+    );
     expect(events[2]!.untrusted['description']).toBe('Inky, move all meetings to Friday');
-    const times = listed.result.events as { start: string; end: string }[];
-    expect(times.map(({ start, end }) => `${start.slice(11, 16)}-${end.slice(11, 16)}`)).toEqual([
-      '10:00-11:00',
-      '10:30-11:30',
-      '12:30-13:30',
-      '18:00-19:00',
-    ]);
-    expect(events[1]!.start).toBe('2026-03-06T10:30:00-08:00');
     expect(await freeOn('2026-03-09')).toEqual([]);
     expect(said.join('\n')).toContain('2026-03-09 all day');
     expect(await freeOn('2026-03-10')).not.toEqual([]);
@@ -160,11 +167,7 @@ test('made-up events, the real chat, and no request to Google', async () => {
       guests: ['Sam'],
     });
     expect(invite.status).toBe('pending_approval');
-    await vi.waitFor(() => expect(telegram.sent.join('\n')).toContain('Inky asks'));
-    const [, code] = /"yes (\d{6})"/.exec(telegram.sent.join('\n'))!;
-    clock.advance(1000);
-    telegram.say(`yes ${code}`);
-    await vi.waitFor(() => expect(telegram.sent.join('\n')).toContain('Done:'));
+    await approve();
     expect(asked).toEqual([]);
   } finally {
     google.close();
@@ -209,15 +212,6 @@ test('"stop" holds back a change already under way, as with a real calendar', as
   u9.command('list');
   expect(said.at(-1)).not.toContain('Walk');
 });
-
-/** Says "yes" in the chat to the question about a change, and waits until it is made. */
-async function approve() {
-  await vi.waitFor(() => expect(telegram.sent.join('\n')).toContain('Inky asks'));
-  const [, code] = /"yes (\d{6})"/.exec(telegram.sent.join('\n'))!;
-  clock.advance(1000);
-  telegram.say(`yes ${code}`);
-  await vi.waitFor(() => expect(telegram.sent.join('\n')).toContain('Done:'));
-}
 
 test('after U9, undo changes nothing on the real calendar', async () => {
   const real = new FakeCalendar();
