@@ -3,14 +3,12 @@
 // Writing is synchronous and throws on any failure, so the gate knows before it acts.
 
 import {
-  closeSync,
   constants,
   fchmodSync,
   fstatSync,
   fsyncSync,
   ftruncateSync,
   lstatSync,
-  openSync,
   readlinkSync,
   readSync,
   statSync,
@@ -18,6 +16,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, parse, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withFile } from '../files.ts';
 import type { Clock } from '../types.ts';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -201,12 +200,7 @@ function removeEarlier(key: string, file: string): void {
   if (!failed) return;
   try {
     const { O_RDWR, O_NOFOLLOW, O_NONBLOCK } = constants;
-    const fd = openSync(file, O_RDWR | O_NOFOLLOW | O_NONBLOCK);
-    try {
-      remove(fd, failed);
-    } finally {
-      closeQuietly(fd);
-    }
+    withFile(file, O_RDWR | O_NOFOLLOW | O_NONBLOCK, (fd) => remove(fd, failed));
   } catch (error) {
     throw new LogError('an earlier failed entry could not be removed from the log', {
       cause: error,
@@ -215,19 +209,10 @@ function removeEarlier(key: string, file: string): void {
   unremoved.delete(key);
 }
 
-function closeQuietly(fd: number): void {
-  try {
-    closeSync(fd);
-  } catch {
-    // What had to reach the disk is there, or an earlier error is on its way to the caller.
-  }
-}
-
 /** Appends one line and forces it to disk. The file is readable by its owner only. */
 function append(key: string, file: string, line: string): void {
   const { O_RDWR, O_APPEND, O_CREAT, O_NOFOLLOW, O_NONBLOCK } = constants;
-  const fd = openSync(file, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600);
-  try {
+  withFile(file, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK, (fd) => {
     const stats = fstatSync(fd);
     if (!stats.isFile()) throw new Error('the log is not a regular file');
     if ((stats.mode & 0o777) !== 0o600) fchmodSync(fd, 0o600);
@@ -261,9 +246,7 @@ function append(key: string, file: string, line: string): void {
       }
       throw error;
     }
-  } finally {
-    closeQuietly(fd);
-  }
+  });
 }
 
 export class ActionLog {
