@@ -232,6 +232,144 @@ describe('the user keeps their own ways (R33.3, R34.2)', () => {
   });
 });
 
+const LOST_MESSAGE = `Warning: NanoClaw's code no longer holds the assistant's tool limit.
+The assistant may be able to run commands and use the web. Inky cannot prevent that.
+Inky now refuses everything the assistant asks for. "start" does not change this.
+Do not write to the assistant. On the computer, follow "When the tool limit is lost" in docs/setup.md.`;
+const cannotTell = (reason: string) =>
+  `I cannot tell whether the assistant still has its tool limit: ${reason}
+Nothing may be wrong, but until it is clear I refuse everything the assistant asks for.
+On the computer, follow "When the tool limit is not confirmed" in docs/setup.md.`;
+const ALL_CLEAR =
+  "NanoClaw's code holds the confirmed tool limit again. Inky takes the assistant's requests again. If you have not restarted the assistant since the repair, do it now.";
+const STILL_REFUSED =
+  'Requests from the assistant are still refused, because its tool limit is not confirmed.';
+
+describe('what the user is told (R34, R35.1)', () => {
+  /** A tick, and all that it started. */
+  const tick = async () => {
+    running!.tick();
+    await running!.idle();
+  };
+  /** A look 55 seconds after the last one, and what it leads to. */
+  const lookAgain = async (made: ReturnType<typeof madeUpLook>) => {
+    const { begun } = made;
+    clock.advance(55_000);
+    running!.tick();
+    await until(() => expect(made.begun).toBeGreaterThan(begun));
+    await running!.idle();
+  };
+
+  test('a loss at once, also while stopped, until delivered, and again after a restart', async () => {
+    const made = madeUpLook();
+    made.found = LOST;
+    chat.offline = true;
+    const window: string[] = [];
+    await gate({ toolLimit: made.look, say: (line) => window.push(line) });
+    await chat.asUser('stop');
+    await running!.idle();
+    expect(window).toContain(LOST_MESSAGE);
+    chat.offline = false;
+    await tick();
+    expect(chat.sent).toEqual([]);
+    clock.advance(30_000);
+    await tick();
+    expect(chat.sent).toEqual([LOST_MESSAGE]);
+    await lookAgain(made);
+    await connect();
+    await ask('get_policy');
+    await running!.idle();
+    expect(chat.sent).toEqual([LOST_MESSAGE]);
+
+    await running!.close();
+    await gate({ toolLimit: made.look });
+    await until(() => expect(chat.sent).toEqual([LOST_MESSAGE, LOST_MESSAGE]));
+  });
+
+  test('"cannot tell" at the first refusal for each reason, and the all-clear only after a warning', async () => {
+    const made = madeUpLook();
+    await gate({ toolLimit: made.look });
+    await connect();
+    // Nobody was warned, so nothing is taken back.
+    made.found = UNREADABLE;
+    await lookAgain(made);
+    made.found = IN_PLACE;
+    await lookAgain(made);
+    expect(chat.sent).toEqual([]);
+
+    made.found = UNREADABLE;
+    await lookAgain(made);
+    expect(chat.sent).toEqual([]);
+    await ask('get_policy');
+    await ask('get_policy');
+    await running!.idle();
+    const unreadable = cannotTell("NanoClaw's code cannot be read in full.");
+    expect(chat.sent).toEqual([unreadable]);
+
+    made.found = TIMED_OUT;
+    await ask('get_policy');
+    await running!.idle();
+    const slow = cannotTell("The look at NanoClaw's code took too long.");
+    expect(chat.sent).toEqual([unreadable, slow]);
+
+    made.found = IN_PLACE;
+    await ask('get_policy');
+    await running!.idle();
+    expect(chat.sent).toEqual([unreadable, slow, ALL_CLEAR]);
+  });
+
+  test('the answer to "start" says that requests are still refused, only while they are', async () => {
+    const made = madeUpLook();
+    made.found = LOST;
+    await gate({ toolLimit: made.look });
+    await running!.idle();
+    await chat.asUser('start');
+    await running!.idle();
+    expect(chat.sent.at(-1)).toBe(`Inky was not stopped. Nothing changed.\n${STILL_REFUSED}`);
+    made.found = IN_PLACE;
+    await lookAgain(made);
+    await chat.asUser('start');
+    await running!.idle();
+    expect(chat.sent.at(-1)).toBe('Inky was not stopped. Nothing changed.');
+  });
+
+  test('without a chat, the window says at the start what to do', async () => {
+    const window: string[] = [];
+    await gate({ chat: undefined, say: (line) => window.push(line) });
+    await until(() =>
+      expect(window).toContain(
+        "NanoClaw is not confirmed, so the assistant's requests are refused. Do step 8 of docs/setup.md, then run: pnpm run confirm",
+      ),
+    );
+  });
+
+  test('a message holds nothing of a file, a path or an error', async () => {
+    writeRecord(layout(home).nanoclaw, {
+      version: 1,
+      codeFolder: join(home, 'made-up-code'),
+      code: '0'.repeat(64),
+      confirmedAt: clock.now().toISOString(),
+    });
+    mkdirSync(join(home, 'made-up-code/providers'), { recursive: true });
+    writeFileSync(
+      join(home, 'made-up-code/providers/claude.ts'),
+      'tools: [],\nstrictMcpConfig: true,\nsettingSources: [],\nmarker\n',
+    );
+    await gate();
+    await connect();
+    await ask('get_policy');
+    await running!.idle();
+    expect(chat.sent).toEqual([cannotTell("NanoClaw's code has changed since it was confirmed.")]);
+
+    await running!.close();
+    await gate({ toolLimit: () => Promise.reject(new Error(`marker in ${home}`)) });
+    await connect();
+    await ask('get_policy');
+    await running!.idle();
+    expect(chat.sent.at(-1)).toBe(cannotTell("NanoClaw's code cannot be read in full."));
+  });
+});
+
 describe('when the gate looks (R33)', () => {
   test('at its start, at each connection, and again before 60 seconds pass', async () => {
     const made = madeUpLook();
