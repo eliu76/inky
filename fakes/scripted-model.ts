@@ -5,7 +5,8 @@
 // gate. Times and addresses come from the gate's answers, never from this file or from a test.
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import type { ChatPort, EventView, GateResponse } from '../src/types.ts';
+import type { EventView } from '../src/gate/blocks/calendar/read.ts';
+import type { ChatPort, GateResponse } from '../src/types.ts';
 
 const MINUTE_MS = 60_000;
 const OFFERED = 3;

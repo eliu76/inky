@@ -4,13 +4,14 @@
 import { z } from 'zod';
 import type { Failure, GateResponse, Refusal } from '../types.ts';
 import type { Approval, Approvals, FrozenProposal } from './approvals.ts';
+import { UNCHANGED, type Refused } from './block.ts';
+import type { Writer } from './blocks/index.ts';
 import { StoppedError, type CalendarGuard, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import type { Approved, Prepared, Ruled } from './gate.ts';
 import { LIMIT_RULE } from './limit.ts';
-import type { LogEntry } from './log.ts';
+import { entryAbout, type LogEntry } from './log.ts';
 import { loadPolicy } from './policy.ts';
-import { UNCHANGED, type OneWrite } from './blocks/calendar/write.ts';
 
 /** What the last check and the send need from the gate. */
 export type Sending = {
@@ -18,10 +19,12 @@ export type Sending = {
   /** Missing only in a gate that a test gave its own executor or writes. */
   policyPath?: string;
   approvals: Approvals;
+  /** What the blocks change, for a user who has to look. */
+  noun: string;
   /** A writer for one write. After that write, or once closed, it refuses. */
-  writer(): { writer: OneWrite; close(): void };
+  writer(): { writer: Writer; close(): void };
   /** Why an approved proposal must not be written through the connection there is. */
-  misdirected(proposal: FrozenProposal): { reason: Refusal; message: string } | undefined;
+  misdirected(proposal: FrozenProposal): Refused | undefined;
   execute(approved: Approved): Promise<Prepared>;
   tick(): void;
   invalidate(actionId: string, reason: string): void;
@@ -31,7 +34,10 @@ export type Sending = {
 
 export type Done = { outcome: 'ran' | 'not_sent'; response: GateResponse };
 
-/** What `sendNow` looks at before it calls `send`. */
+/**
+ * What `sendNow` looks at before it calls `send`: the policy, asked again about `action` for the
+ * `subject`, and `claim`. All else is what a log entry says of the write.
+ */
 export type LastLook = Partial<Ruled> & {
   approved: boolean;
   approvalDigest?: string;
@@ -109,7 +115,7 @@ const prepared = z.discriminatedUnion('kind', [
     kind: z.literal('send'),
     subject: z.enum(['solo', 'others']).optional(),
     claim: z.custom<() => GateResponse | null>((value) => typeof value === 'function').optional(),
-    send: z.custom<(writer: OneWrite) => Promise<GateResponse>>(
+    send: z.custom<(writer: Writer) => Promise<GateResponse>>(
       (value) => typeof value === 'function',
     ),
   }),
@@ -128,14 +134,8 @@ export async function runApproved(
   const { actionId, conversation, proposal, shownOverlapIds, code } = approval;
   // Errors are not repeated: they may hold calendar text or credentials.
   const usedUp = ' Its approval is used up.';
-  let send: (writer: OneWrite) => Promise<GateResponse>;
-  const look: LastLook = {
-    action: proposal.action,
-    eventId: proposal.eventId,
-    conversation,
-    approved: true,
-    approvalDigest: approval.digest,
-  };
+  let send: (writer: Writer) => Promise<GateResponse>;
+  const look: LastLook = { ...entryAbout(approval), approved: true };
   try {
     const approved = { actionId, conversation, proposal, shownOverlapIds };
     const execute = () => gate.execute(approved);
@@ -150,7 +150,7 @@ export async function runApproved(
     // The question said where it goes: nothing is written anywhere else.
     const elsewhere = gate.misdirected(proposal);
     if (elsewhere) {
-      const message = `${elsewhere.message}${usedUp}`;
+      const message = `${elsewhere.message} ${UNCHANGED}${usedUp}`;
       const response = { status: 'refused' as const, actionId, ...elsewhere, message };
       return { outcome: 'not_sent', response };
     }
@@ -176,10 +176,10 @@ function policyNow(
 ): GateResponse | undefined {
   // Only a gate that a test gave its own executor or writes has no policy file.
   if (gate.policyPath === undefined) return undefined;
-  const { action, subject, eventId, conversation, approved, within, approvalDigest } = look;
+  const { subject, approved, within, claim: _, ...about } = look;
+  const { action } = about;
   const no = (reason: 'policy' | 'policy_invalid', rule: string, message: string) => {
-    const entry = { action: action ?? 'unknown', actionId, conversation, eventId };
-    gate.log({ ...entry, approvalDigest, decision: 'refuse', rule });
+    gate.log({ ...about, action: action ?? 'unknown', actionId, decision: 'refuse', rule });
     return { status: 'refused' as const, actionId, reason, message: `${message}${after}` };
   };
   const loaded = loadPolicy(gate.policyPath);
@@ -205,7 +205,7 @@ export async function sendNow(
   gate: Sending,
   actionId: string,
   operation: Operation,
-  send: (writer: OneWrite) => Promise<GateResponse>,
+  send: (writer: Writer) => Promise<GateResponse>,
   after: string,
   look: LastLook,
 ): Promise<Done> {
@@ -234,7 +234,7 @@ export async function sendNow(
     const unsent = error instanceof StoppedError && gate.guard.requests === before;
     const message = unsent
       ? STOPPED_UNSENT
-      : 'The action was sent but its result is unknown. Check your calendar.';
+      : `The action was sent but its result is unknown. Check ${gate.noun}.`;
     return {
       outcome: unsent ? 'not_sent' : 'ran',
       response: {

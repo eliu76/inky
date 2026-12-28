@@ -5,17 +5,28 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseDocument, visit } from 'yaml';
 import { z } from 'zod';
-import { schemas } from './requests.ts';
 
+// Control, format (direction-changing) and line or paragraph separator characters.
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const ATOM = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+";
+const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?';
+const ADDRESS = new RegExp(`^(?=[^@]{1,64}@)${ATOM}(?:\\.${ATOM})*@${LABEL}(?:\\.${LABEL})+$`);
+
 const chatIdentity = z.string().regex(/^\d{1,20}$/);
 const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const text = z
   .string()
   .max(254)
   .refine((value) => value.trim() !== '' && !HIDDEN.test(value));
-/** The same address check as for a guest in a request. */
-const address = schemas.create_event.shape.guests.element.refine((value) => value.includes('@'));
+/** With an `@`, a plain ASCII address; otherwise a name to look up in the owner's list. */
+export const guest = z
+  .string()
+  .max(254)
+  .refine((value) =>
+    value.includes('@') ? ADDRESS.test(value) : value.trim() !== '' && !HIDDEN.test(value),
+  );
+
+const address = guest.refine((value) => value.includes('@'));
 
 function isTimeZone(value: string): boolean {
   try {

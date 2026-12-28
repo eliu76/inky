@@ -22,7 +22,8 @@ import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
 import { MAX_LIST_BYTES, MAX_PAGES, VIEWS_PER_TURN } from '../src/gate/blocks/calendar/read.ts';
 import { StopState } from '../src/gate/stop.ts';
-import type { EventView, GateResponse } from '../src/types.ts';
+import type { EventView } from '../src/gate/blocks/calendar/read.ts';
+import type { GateResponse } from '../src/types.ts';
 
 const example = readFileSync(
   new URL('../config.example/settings.example.yaml', import.meta.url),

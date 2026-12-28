@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import type { Proposal } from '../src/gate/approvals.ts';
+import type { Proposal } from '../src/gate/blocks/calendar/operations.ts';
 import { MAX_MESSAGE_LENGTH, shortened, shown } from '../src/gate/message.ts';
 import {
   NOT_RESTORED,

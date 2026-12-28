@@ -2,52 +2,18 @@
 // Every method is synchronous: nothing can run between a test of a state and its change.
 
 import { createHash, randomInt } from 'node:crypto';
-import type { SendUpdates } from '../calendar/types.ts';
 import type { Clock } from '../types.ts';
-import type { Restoring } from './blocks/calendar/question.ts';
 
 export const APPROVAL_TTL_MS = 15 * 60_000;
 /** Enough for one person to answer; a further question is refused until one closes. */
 export const MAX_OPEN_APPROVALS = 5;
 
-/** Exactly what will be sent. */
-export type Proposal =
-  | ({
-      action: 'create_event' | 'undo_cancel';
-      calendarId: string;
-      eventId: string;
-      title: string;
-      description: string;
-      location: string;
-      guests: { email: string; flagged: boolean }[];
-      start: string;
-      end: string;
-      timeZone: string;
-      transparency: 'opaque' | 'transparent';
-      sendUpdates: SendUpdates;
-      // Only for `undo_cancel`.
-    } & Restoring)
-  | {
-      action: 'move_event' | 'undo_move';
-      calendarId: string;
-      eventId: string;
-      oldStart: string;
-      oldEnd: string;
-      start: string;
-      end: string;
-      timeZone: string;
-      fingerprint: string;
-      sendUpdates: SendUpdates;
-    }
-  | {
-      action: 'cancel_event' | 'undo_create';
-      calendarId: string;
-      eventId: string;
-      fingerprint: string;
-      sendUpdates: SendUpdates;
-    };
+/** Exactly what will be sent: the action, and what its block needs for it. */
+export type Proposal = { action: string; [field: string]: unknown };
 
-type DeepReadonly<T> = T extends object ? { readonly [K in keyof T]: DeepReadonly<T[K]> } : T;
+export type DeepReadonly<T> = T extends object
+  ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+  : T;
 export type FrozenProposal = DeepReadonly<Proposal>;
 
 export type Approval = Readonly<{

@@ -7,9 +7,8 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { CalendarError, type CalendarConnection, type CalEvent } from '../../../calendar/types.ts';
-import type { Clock, Failure, GateResponse, Refusal } from '../../../types.ts';
+import type { Failure, GateResponse, Refusal } from '../../../types.ts';
 import { formatRfc3339, parseRfc3339 } from '../../../time.ts';
-import type { FrozenProposal, Proposal } from '../../approvals.ts';
 import {
   cut,
   inTurns,
@@ -19,24 +18,19 @@ import {
   TooManyEvents,
   TooMuchToRead,
 } from './bounds.ts';
-import type { CalendarGuard, Operation } from '../../calendar-guard.ts';
+import type { BlockContext, OpenParts, Source as BlockSource } from '../../block.ts';
+import { UNCHANGED } from '../../block.ts';
+import type { Operation } from '../../calendar-guard.ts';
 import { StoppedError } from '../../calendar-guard.ts';
 import { decide } from '../../decide.ts';
-import type {
-  AskRequest,
-  AskUserResult,
-  ConfigPaths,
-  Executor,
-  Prepared,
-  Ruled,
-} from '../../gate.ts';
+import type { Executor, Prepared, Ruled } from '../../gate.ts';
 import { limitRule, type Limited, type Place } from '../../limit.ts';
 import type { LogEntry } from '../../log.ts';
 import { limitReason, shortened, shown } from '../../message.ts';
 import { span, summarise, type QuestionContext } from './question.ts';
-import { loadPolicy, type Policy } from '../../policy.ts';
+import { loadPolicy } from '../../policy.ts';
 import { instant, interval, isAllDay, isBusy, isSolo, readAll } from './read.ts';
-import type { OperationRequest } from '../../requests.ts';
+import type { FrozenProposal, Proposal, Request } from './operations.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
 import type { UndoStore } from './undo.ts';
 
@@ -45,43 +39,14 @@ export type OneWrite = Readonly<
   Pick<CalendarConnection, 'insertEvent' | 'patchEventTime' | 'deleteEvent'>
 >;
 
-export type WriteRequest = Extract<
-  OperationRequest,
-  { name: 'create_event' | 'move_event' | 'cancel_event' }
->;
+export type WriteRequest = Request<'create_event' | 'move_event' | 'cancel_event'>;
 
-export type Source = { calendar: ReadOnlyCalendar; operation: Operation };
+export type Source = BlockSource<ReadOnlyCalendar>;
 
-/** What `runWrite` needs from the gate, for one request. */
-export type WriteContext = {
-  clock: Clock;
-  policy: Policy;
-  settings: Settings;
-  /** Missing if no calendar is connected. */
-  source?: Source;
-  actionId: string;
-  conversation?: string;
+/** What `runWrite` needs, for one request. */
+export type WriteContext = BlockContext<ReadOnlyCalendar, OneWrite> & {
   /** Where changes are recorded for undo. Without one, nothing can be undone. */
   recorder?: UndoStore;
-  /** False if the entry is not on disk. */
-  log(entry: Omit<LogEntry, 'actionId' | 'conversation'>): boolean;
-  /** Nothing if there is no chat to ask in. */
-  ask(request: AskRequest, context: QuestionContext): Promise<AskUserResult | undefined>;
-  /** Sends the user a message, without waiting for it. */
-  tell(text: string): void;
-  /** `Gate.sendDirect`. `what` is in gate words only. */
-  send(
-    what: string,
-    ruled: Omit<Ruled, 'conversation'>,
-    send: (writer: OneWrite) => Promise<GateResponse>,
-  ): Promise<GateResponse>;
-  stopped(): boolean;
-  /** `CalendarGuard.requests`. */
-  requests(): number;
-  /** A place for one change without a code, within the limit of the policy (R1A). */
-  take(): Place;
-  /** By action: why a question was asked about a change the policy allows. */
-  limited: Map<string, Limited>;
 };
 
 const MAX_LISTED = 5;
@@ -92,7 +57,6 @@ const DAY_MS = 86_400_000;
 const LAST_MS = Date.UTC(9999, 11, 31, 23, 59, 59);
 const ID_LETTERS = '0123456789abcdefghijklmnopqrstuv';
 
-export const UNCHANGED = 'Nothing was changed.';
 const NOT_UNDOABLE = 'Inky could not save what is needed to undo this, so it cannot be undone.';
 const NOT_SAVED = `Inky could not save what it needs for undo. ${UNCHANGED} Check the disk.`;
 const UNDO_FULL = `What Inky keeps to undo the changes of the last 24 hours has no room for this one. ${UNCHANGED} You can make this change in your calendar yourself.`;
@@ -233,11 +197,11 @@ function writtenTime(ms: number, timeZone: string): string | undefined {
 
 /** The stored event, if it is one Inky may change (R7.7, R7.8). */
 export async function readTarget(
-  { calendar, operation }: Source,
+  { reader, operation }: Source,
   eventId: string,
   timeZone: string,
 ): Promise<Target | Problem> {
-  const event = await operation.run(() => calendar.getEvent(eventId));
+  const event = await operation.run(() => reader.getEvent(eventId));
   await ownTurn();
   operation.assertLive();
   if (!event || event.id !== eventId || event.status === 'cancelled') {
@@ -814,18 +778,9 @@ export async function askFor(
 
 // After "yes".
 
-export type ExecutorParts = {
-  clock: Clock;
-  guard: CalendarGuard;
-  config?: ConfigPaths;
-  /** Of the connection, if there is one. */
-  calendarId?: string;
-  ask: WriteContext['ask'];
+export type ExecutorParts = OpenParts & {
   recorder?: UndoStore;
   undo?: UndoCheck;
-  limited?: ReadonlyMap<string, Limited>;
-  /** Told to the assistant with its next response: it has no other way to learn it. */
-  tellAssistant(conversation: string | undefined, text: string): void;
 };
 
 /** The record and the event of an asked undo, as they are now (R8.4). */
@@ -857,8 +812,10 @@ const WHY = {
  * now (R2.5, R3.4). It only reads; the gate calls `send`.
  */
 export function writeExecutor(parts: ExecutorParts): Executor {
-  return async (approved, calendar): Promise<Prepared> => {
-    const { actionId, conversation, proposal, shownOverlapIds } = approved;
+  return async (approved, reader): Promise<Prepared> => {
+    const { actionId, conversation, shownOverlapIds } = approved;
+    // The gate hands back what this block proposed.
+    const proposal = approved.proposal as FrozenProposal;
     const stop = (problem: Problem): Extract<Prepared, { kind: 'stop' }> => ({
       kind: 'stop',
       response: {
@@ -885,7 +842,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
       return stop(failed('not_connected', CALENDAR_FAILED.not_connected));
     }
     // The settings, the connection and the question must all name one calendar, before any read.
-    const connected = parts.calendarId ?? proposal.calendarId;
+    const connected = parts.connected ?? proposal.calendarId;
     if (settings.calendar.id !== connected || proposal.calendarId !== connected) {
       return stop(refused('wrong_calendar', `${WRONG_CALENDAR} ${UNCHANGED}`));
     }
@@ -900,7 +857,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
     if (times && times.from < parts.clock.now().getTime()) return stop(PAST);
 
     const operation = parts.guard.operation();
-    const source = { calendar, operation };
+    const source = { reader, operation };
     let target: Target | undefined;
     let found = NO_OVERLAPS;
     let subject: Ruled['subject'];

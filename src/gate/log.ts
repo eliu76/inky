@@ -101,6 +101,24 @@ export type LogEntry = {
   result?: string;
 };
 
+/** What every entry about one approval says. */
+export function entryAbout(approval: {
+  actionId: string;
+  conversation?: string;
+  digest: string;
+  proposal: { action: string; eventId?: unknown };
+}): Omit<LogEntry, 'decision' | 'rule' | 'result'> {
+  const { actionId, conversation, digest, proposal } = approval;
+  return {
+    action: proposal.action,
+    actionId,
+    conversation,
+    approvalDigest: digest,
+    // A block that changes a thing with an identifier puts it here. `write` checks it.
+    eventId: proposal.eventId as string | undefined,
+  };
+}
+
 const required = ['action', 'decision', 'rule', 'actionId'] as const;
 const optional = ['conversation', 'approvalDigest', 'eventId', 'result'] as const;
 const fields: readonly string[] = [...required, ...optional];

@@ -64,12 +64,7 @@ const COMPUTED: Record<string, string[]> = {
   'gate/approvals.ts': ['(value as Record<string, unknown>)[key]'],
   'gate/connect.ts': ['process.env[name]'],
   'gate/decide.ts': ['rule[subject]'],
-  'gate/gate.ts': [
-    'schemas[name]',
-    'DESCRIPTIONS[name]',
-    'REFUSALS[reason as keyof typeof REFUSALS]',
-    'NOT_READ[kind]',
-  ],
+  'gate/gate.ts': ['REFUSALS[reason as keyof typeof REFUSALS]'],
   'gate/log.ts': ['entry[name]', 'record[name]'],
   'gate/message.ts': ['LIMIT_REMEDY[context.limited.why]'],
   'gate/blocks/calendar/question.ts': [
@@ -78,7 +73,8 @@ const COMPUTED: Record<string, string[]> = {
     'actions[proposal.action]',
     'ASKED_AGAIN[context.again]',
   ],
-  'gate/requests.ts': ['schemas[operation]', 'schemas[name]'],
+  'gate/blocks/calendar/index.ts': ['schemas[name]', 'descriptions[name]'],
+  'gate/blocks/calendar/read.ts': ['NOT_READ[kind]'],
   'gate/blocks/calendar/undo.ts': ['all[at]'],
   'gate/blocks/calendar/write.ts': [
     'CALENDAR_FAILED[kind]',

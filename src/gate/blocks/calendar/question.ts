@@ -1,8 +1,7 @@
 // What a question says of a calendar action (R3.2): every detail that will be sent.
 
-import type { Visibility } from '../../../calendar/types.ts';
 import { formatRfc3339, parseRfc3339, weekdayOf, type Weekday } from '../../../time.ts';
-import type { Approval, FrozenProposal } from '../../approvals.ts';
+import type { Approval } from '../../approvals.ts';
 import type { Limited } from '../../limit.ts';
 import {
   address,
@@ -12,6 +11,7 @@ import {
   writeQuestion as frame,
   type Words,
 } from '../../message.ts';
+import type { FrozenProposal, Restoring } from './operations.ts';
 
 /** The event as the calendar stores it, for a question whose proposal does not hold it. */
 export type StoredEvent = {
@@ -29,14 +29,6 @@ export type StoredEvent = {
 
 /** The times are missing if the calendar's could not be read. */
 export type Overlap = { title: string; start?: string; end?: string };
-
-/** What a proposal to create a cancelled event again says about who can see the copy. */
-export type Restoring = {
-  /** Sent with the copy. Missing for the calendar's default. */
-  visibility?: Exclude<Visibility, 'default'>;
-  /** Set if the cancelled event's own cannot be restored: the value, or null if none was kept. */
-  visibilityLost?: { was: string | null };
-};
 
 /**
  * `event` is required for a move, a cancel and an undo of a create or move. Every time is

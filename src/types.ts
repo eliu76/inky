@@ -12,25 +12,6 @@ export interface GateApi {
 export type Subject = 'solo' | 'others' | 'none';
 export type Decision = { verdict: 'allow' | 'ask' | 'refuse'; rule: string };
 
-export type Untrusted = {
-  title: string;
-  description: string;
-  location: string;
-  guestNames: string[];
-};
-
-export type EventView = {
-  eventId: string;
-  start: string;
-  end: string;
-  allDay: boolean;
-  busy: boolean;
-  solo: boolean;
-  recurring: boolean;
-  guestAddresses: string[];
-  untrusted: Untrusted;
-};
-
 export type GateResponse =
   | { status: 'ok'; actionId: string; result: Record<string, unknown>; note?: string }
   | { status: 'pending_approval'; actionId: string; expiresAt: string; message: string }

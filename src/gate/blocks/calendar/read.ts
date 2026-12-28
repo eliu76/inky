@@ -1,8 +1,8 @@
 // Reading the calendar and finding free time (R7.1-R7.5). Nothing here decides whether it may:
 // the gate does that first. Every request goes through the guard operation it is given (R5.4).
 
-import type { CalEvent, EventTime } from '../../../calendar/types.ts';
-import type { EventView } from '../../../types.ts';
+import { CalendarError, type CalEvent, type EventTime } from '../../../calendar/types.ts';
+import type { Failure, GateResponse } from '../../../types.ts';
 import {
   addDays,
   formatRfc3339,
@@ -26,9 +26,10 @@ import {
   TooManyEvents,
   TooMuchToRead,
 } from './bounds.ts';
-import type { Operation } from '../../calendar-guard.ts';
-import { schemas, type OperationRequest } from '../../requests.ts';
+import type { Answer, ReadContext, Source as BlockSource } from '../../block.ts';
+import { StoppedError } from '../../calendar-guard.ts';
 import type { Settings } from '../../settings.ts';
+import { schemas, type Request } from './operations.ts';
 import type { ReadOnlyCalendar } from './write.ts';
 
 /** More pages than this is refused: part of a calendar must never pass for all of it. */
@@ -57,13 +58,32 @@ export const VIEWS_PER_TURN = 100;
 /** Bytes of events written in one turn, if they are fewer than `VIEWS_PER_TURN`. */
 const BYTES_PER_TURN = 500_000;
 
-export type ReadRequest = Extract<OperationRequest, { name: 'list_events' | 'find_free_time' }>;
-export type Reading = { result: Record<string, unknown>; note?: string };
-type Source = { calendar: ReadOnlyCalendar; operation: Operation };
+export type ReadRequest = Request<'list_events' | 'find_free_time'>;
+type Reading = { result: Record<string, unknown>; note?: string };
+type Source = BlockSource<ReadOnlyCalendar>;
+
+export type Untrusted = {
+  title: string;
+  description: string;
+  location: string;
+  guestNames: string[];
+};
+
+export type EventView = {
+  eventId: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  busy: boolean;
+  solo: boolean;
+  recurring: boolean;
+  guestAddresses: string[];
+  untrusted: Untrusted;
+};
 
 /** All events that overlap the range. Throws rather than return only some of them. */
 export async function readAll(
-  { calendar, operation }: Source,
+  { reader, operation }: Source,
   timeMin: string,
   timeMax: string,
 ): Promise<CalEvent[]> {
@@ -72,7 +92,7 @@ export async function readAll(
   const count = readBound();
   for (let pages = 0; pages < MAX_PAGES; pages++) {
     const query = { timeMin, timeMax, ...(pageToken ? { pageToken } : {}) };
-    const page = await operation.run(() => calendar.listEvents(query));
+    const page = await operation.run(() => reader.listEvents(query));
     // A "stop" that arrived meanwhile: what was read is not used.
     operation.assertLive();
     page.events.forEach(count);
@@ -311,13 +331,59 @@ async function findFreeTime(
   return { result: { timeZone: timezone, from, to, slots }, note: notes.join(' ') };
 }
 
-export function read(
+const TOO_MUCH_IN_RANGE =
+  'There is too much in your calendar for that range to read at once, so none is shown. Ask for a shorter range.';
+const NOT_READ: Partial<Record<Failure, string>> = {
+  unreachable: 'Your calendar could not be reached. Try again later.',
+  auth_expired: 'Access to your calendar has expired. It has to be connected again.',
+  turned_down:
+    'Your calendar turned the request down. Check the settings and your rights to this calendar.',
+  try_again: 'Your calendar did not take the request just now. Try again later.',
+  not_found: 'The calendar was not found. Check the settings.',
+  too_large: TOO_MUCH_IN_RANGE,
+  not_connected: 'No calendar is connected.',
+};
+
+/** A read, or why it failed. It throws for what it does not expect. */
+export async function answerRead(
   request: ReadRequest,
-  source: Source,
-  settings: Settings,
-  now: Date,
-): Promise<Reading> {
-  return request.name === 'list_events'
-    ? listEvents(source, request.args, settings.timezone)
-    : findFreeTime(source, request.args, settings, now);
+  { actionId, settings, clock, source }: ReadContext<ReadOnlyCalendar>,
+): Promise<Answer> {
+  const failed = (reason: Failure, message: string, why?: string) => ({
+    response: { status: 'failed' as const, actionId, reason, message },
+    why,
+  });
+  if (settings.calendar.provider === 'none' || !source) {
+    return failed('not_connected', NOT_READ.not_connected!);
+  }
+  const { operation } = source;
+  let response: GateResponse;
+  try {
+    const reading: Reading = await (request.name === 'list_events'
+      ? listEvents(source, request.args, settings.timezone)
+      : findFreeTime(source, request.args, settings, clock.now()));
+    operation.assertLive();
+    response = { status: 'ok', actionId, ...reading };
+  } catch (error) {
+    // Errors are not repeated: they may hold calendar text or credentials.
+    if (!operation.live || error instanceof StoppedError) {
+      return failed('stopped', '"stop" ended this read. Nothing was changed.');
+    }
+    if (error instanceof TooMuchToRead) {
+      return failed('internal_error', TOO_MUCH_IN_RANGE, 'too_much_to_read');
+    }
+    if (error instanceof TooManyEvents) {
+      const message =
+        'There are too many events in that range to read them all, so none are shown. Ask for a shorter range.';
+      return failed('internal_error', message, 'too_many_events');
+    }
+    if (error instanceof CalendarError) {
+      // A read with no reply changed nothing: to the user the calendar was not reached.
+      const kind = error.kind === 'unknown_result' ? 'unreachable' : error.kind;
+      const message = NOT_READ[kind];
+      if (message) return failed(kind, message);
+    }
+    throw error;
+  }
+  return { response };
 }

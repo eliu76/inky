@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeClock } from '../fakes/clock.ts';
-import { MAX_OPEN_APPROVALS, type Proposal } from '../src/gate/approvals.ts';
+import { MAX_OPEN_APPROVALS } from '../src/gate/approvals.ts';
+import type { Proposal } from '../src/gate/blocks/calendar/operations.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { Gate, type Approved, type AskRequest, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogDecision, type LogEntry } from '../src/gate/log.ts';
@@ -207,7 +208,8 @@ describe('exact binding (R3.3)', () => {
 
   test('neither the approval nor its proposal can be edited', () => {
     const approval = ask();
-    const guests = approval.proposal.action === 'create_event' ? approval.proposal.guests : [];
+    const sent = approval.proposal as Proposal;
+    const guests = sent.action === 'create_event' ? sent.guests : [];
     for (const part of [approval, approval.proposal, guests, guests[0], approval.shownOverlapIds]) {
       expect(Object.isFrozen(part)).toBe(true);
     }

@@ -378,9 +378,12 @@ export class ChatRoute {
         'Warning: this could not be saved. Inky is stopped now, but if it restarts it might come back on. Fix its disk, then send "stop" again.',
       );
     }
-    if (names.length === 0) lines.push('No change to your calendar was being sent.');
+    if (names.length === 0) lines.push(`No change to ${this.#gate.noun} was being sent.`);
     else {
-      lines.push('Already being sent, and may not be recalled. Check your calendar:', ...names);
+      lines.push(
+        `Already being sent, and may not be recalled. Check ${this.#gate.noun}:`,
+        ...names,
+      );
     }
     if (!logged) lines.push('The "stop" could not be written to the log.');
     await this.say(lines.join('\n'));

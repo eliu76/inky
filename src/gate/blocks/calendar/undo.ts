@@ -28,20 +28,15 @@ import { z } from 'zod';
 import type { CalEvent } from '../../../calendar/types.ts';
 import { formatRfc3339, parseRfc3339 } from '../../../time.ts';
 import type { Clock, GateResponse } from '../../../types.ts';
-import type { FrozenProposal, Proposal } from '../../approvals.ts';
+import { UNCHANGED } from '../../block.ts';
 import { MAX_UNDO_BYTES, oversized, ownTurn } from './bounds.ts';
 import { decide } from '../../decide.ts';
 import type { Ruled } from '../../gate.ts';
 import { limitRule, type Limited, type Place } from '../../limit.ts';
 import { assertRuntimeLocation } from '../../log.ts';
-import {
-  NOT_RESTORED,
-  VISIBILITY_NOT_RESTORED,
-  visibilityLost,
-  type Restoring,
-} from './question.ts';
+import { NOT_RESTORED, VISIBILITY_NOT_RESTORED, visibilityLost } from './question.ts';
 import { instant, isSolo } from './read.ts';
-import { schemas } from '../../requests.ts';
+import { schemas, type FrozenProposal, type Proposal, type Restoring } from './operations.ts';
 import type { Settings } from '../../settings.ts';
 import {
   askFor,
@@ -59,7 +54,6 @@ import {
   refused,
   runDirect,
   storedEvent,
-  UNCHANGED,
   unsentSince,
   withNote,
   type ActionContext,
@@ -558,8 +552,8 @@ async function inspect(
         `Inky cannot truly restore this event, because it does not have the full guest list. ${UNCHANGED}`,
       );
     }
-    const { calendar, operation } = source;
-    const event = await operation.run(() => calendar.getEvent(entry.eventId));
+    const { reader, operation } = source;
+    const event = await operation.run(() => reader.getEvent(entry.eventId));
     operation.assertLive();
     if (event && event.status !== 'cancelled') {
       return changed('The cancelled event is on your calendar again');

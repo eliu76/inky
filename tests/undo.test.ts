@@ -23,7 +23,7 @@ import type { CalEvent } from '../src/calendar/types.ts';
 import { MAX_UNDO_BYTES } from '../src/gate/blocks/calendar/bounds.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { createCount } from '../src/gate/limit.ts';
-import type { FrozenProposal } from '../src/gate/approvals.ts';
+import type { FrozenProposal } from '../src/gate/blocks/calendar/operations.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, RuntimeLocationError, type LogEntry } from '../src/gate/log.ts';
