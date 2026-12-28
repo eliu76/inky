@@ -33,13 +33,18 @@ const row = (className, gutter, ...cell) =>
 
 export const clockTime = (ms, timeZone) =>
   new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone }).format(ms);
+/** "2026-12-27" as "27 Dec", short enough to stand under a time. */
+const dayMonth = (date) =>
+  new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+    Date.parse(date),
+  );
 const calendarDate = (ms, timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(ms);
 
 function actionRow({ time: at, date, outcome, label, what, note, count }) {
   const why = [note, count > 1 ? `${count} times.` : ''].filter(Boolean).join(' ');
   return row(
     'action',
-    [time(at), date && h('span', 'date', date)],
+    [time(at), date && h('span', 'date', dayMonth(date))],
     h(
       'p',
       'entry',

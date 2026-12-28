@@ -149,6 +149,12 @@ test('one timeline: what was, the line, what waits, what is on, what comes', () 
   expect(words(shown(data, { now: at('13:00') }).recent)).toContain('«on»');
 });
 
+test('an action of an earlier day shows its date', () => {
+  const rows = [{ ...action('23:00', 'late'), date: '2026-12-27' }];
+  const data = view({ actions: { ok: true, value: { rows, older: false, damaged: 0 } } });
+  expect(words(shown(data).recent)).toContain('27 Dec');
+});
+
 test('without a connection the state is unknown and no question is shown', () => {
   const data = view({
     questions: { ok: true, value: { list: [question('secret', '12:10')], none: '' } },

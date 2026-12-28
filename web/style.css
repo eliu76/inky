@@ -673,6 +673,8 @@ li:last-child > .cell {
   }
   .entry .chip {
     width: auto;
+    max-width: 100%;
+    flex: 0 1 auto;
   }
   .chip.plain {
     padding-left: 0;
