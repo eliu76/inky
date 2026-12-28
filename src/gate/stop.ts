@@ -7,24 +7,20 @@
 
 import { randomUUID } from 'node:crypto';
 import {
-  closeSync,
   constants,
-  fchmodSync,
   fstatSync,
   fsyncSync,
   ftruncateSync,
   lstatSync,
-  openSync,
   readFileSync,
-  renameSync,
   unlinkSync,
-  writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { READ, replaceFile, syncFolder, withFile, writeNew } from '../files.ts';
 import type { Clock } from '../types.ts';
-import { assertRuntimeLocation, RuntimeLocationError } from './log.ts';
+import { located, RuntimeLocationError } from './log.ts';
 
-const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = constants;
+const { O_WRONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
 
 // The whole file, exactly. Anything else, including a second "stopped" key, means stopped.
 const RUNNING = /^\{"stopped":false,"since":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"\}\n$/;
@@ -32,22 +28,6 @@ const RUNNING = /^\{"stopped":false,"since":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\n$/;
 /** Longer than any valid file, so that a huge one is never read. */
 const MAX_BYTES = 100;
-
-function withFile<T>(path: string, flags: number, use: (fd: number) => T): T {
-  const fd = openSync(path, flags, 0o600);
-  try {
-    return use(fd);
-  } finally {
-    try {
-      closeSync(fd);
-    } catch {
-      // What had to reach the disk was synced, or an earlier error is on its way.
-    }
-  }
-}
-
-/** Makes a rename or a removal in this folder last through a crash. */
-const syncFolder = (file: string) => withFile(dirname(file), O_RDONLY, fsyncSync);
 
 /** Errors that say the file is not there, or is not a file. Any other says nothing about it. */
 const NOT_THERE = new Set(['ENOENT', 'ENOTDIR', 'ELOOP', 'ENXIO']);
@@ -60,7 +40,7 @@ const notThere = (error: unknown) => NOT_THERE.has((error as NodeJS.ErrnoExcepti
  */
 function readSmall(file: string): string | undefined {
   try {
-    return withFile(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
+    return withFile(file, READ, (fd) => {
       const stats = fstatSync(fd);
       if (!stats.isFile() || stats.size > MAX_BYTES) return undefined;
       return readFileSync(fd, 'utf8');
@@ -69,15 +49,6 @@ function readSmall(file: string): string | undefined {
     if (notThere(error)) return undefined;
     throw error;
   }
-}
-
-/**
- * Checked again at each use, because a folder can be replaced by a link. The file's own name is
- * not followed: a link there is refused when read and replaced when written.
- */
-function located(path: string): string {
-  assertRuntimeLocation(path);
-  return join(assertRuntimeLocation(dirname(path)), basename(path));
 }
 
 const idFile = (file: string) => join(dirname(file), 'id');
@@ -103,13 +74,7 @@ export function createState(path: string, clock: Clock): void {
     throw new Error(`Inky has state here already, so nothing was changed: ${dirname(path)}`);
   }
   const made: string[] = [];
-  const create = (name: string, text: string) =>
-    withFile(name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, (fd) => {
-      made.unshift(name);
-      fchmodSync(fd, 0o600);
-      writeFileSync(fd, text);
-      fsyncSync(fd);
-    });
+  const create = (name: string, text: string) => writeNew(name, text, () => made.unshift(name));
   try {
     create(file, record(false, clock));
     // Last: without it the folder is not accepted.
@@ -248,26 +213,9 @@ export class StopState {
     }
   }
 
-  /** Writes a whole new file beside the old one and renames it into place. */
   #replace(stopped: boolean): void {
     const file = this.#file();
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    const text = record(stopped, this.#clock);
-    try {
-      withFile(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, (fd) => {
-        fchmodSync(fd, 0o600);
-        writeFileSync(fd, text);
-        fsyncSync(fd);
-      });
-      renameSync(temporary, file);
-    } catch (error) {
-      try {
-        unlinkSync(temporary);
-      } catch {
-        // Never made, or it cannot be removed. It is not read either way.
-      }
-      throw error;
-    }
+    replaceFile(file, record(stopped, this.#clock));
     syncFolder(file);
   }
 

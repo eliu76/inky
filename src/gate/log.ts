@@ -74,6 +74,15 @@ export function assertRuntimeLocation(path: string, repository: string = reposit
   }
 }
 
+/**
+ * Checked again at each use, because a folder can be replaced by a link. The file's own name is
+ * not followed: a link there is refused when read and replaced when written.
+ */
+export function located(path: string): string {
+  assertRuntimeLocation(path);
+  return join(assertRuntimeLocation(dirname(path)), basename(path));
+}
+
 const decisions = [
   'allow',
   'ask',
