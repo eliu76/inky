@@ -648,7 +648,6 @@ gate> Inky asks for your approval. Text between « and » is not from Inky.
       Time zone: America/Los_Angeles
       Description: «Plan»
       Location: «Room 2»
-      Overlaps: none
       Calendar: «primary»
       Messages to guests: sent
       Guests may be notified again.
@@ -1648,7 +1647,6 @@ gate> Inky asks for your approval. Text between « and » is not from Inky.
       Time zone: America/Los_Angeles
       Description: none
       Location: none
-      Overlaps: none
       Calendar: «primary»
       Messages to guests: not sent
       Reply "yes code21" or "no code21" within 15 minutes.

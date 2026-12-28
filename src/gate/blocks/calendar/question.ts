@@ -181,6 +181,7 @@ function details(
   const creates = proposal.action === 'create_event' || proposal.action === 'undo_cancel';
   const event = creates ? proposal : stored(context);
   const moves = proposal.action === 'move_event' || proposal.action === 'undo_move';
+  const removes = proposal.action === 'cancel_event' || proposal.action === 'undo_create';
   const zone = 'timeZone' in proposal ? proposal.timeZone : userTimeZone;
   const times = 'start' in proposal ? proposal : stored(context);
   const guests = 'guests' in event ? event.guests : [];
@@ -221,8 +222,8 @@ function details(
     ...before,
     `Description: ${description}`,
     `Location: ${location}`,
-    // For a cancel none are looked for, so nothing is said of them.
-    ...(proposal.action === 'cancel_event' ? [] : overlapLines(context, listed, zone)),
+    // Where an event is only removed, none are looked for, so nothing is said of them.
+    ...(removes ? [] : overlapLines(context, listed, zone)),
     ...after,
   ];
   const fitting = (lines: string[]) => lines.join('\n').length <= room;
