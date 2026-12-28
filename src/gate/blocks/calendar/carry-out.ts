@@ -4,7 +4,7 @@
 import type { GateResponse } from '../../../types.ts';
 import { UNCHANGED, type BlockContext } from '../../block.ts';
 import type { Ruled } from '../../gate.ts';
-import type { Limited } from '../../limit.ts';
+import { limitRule, type Limited, type Place } from '../../limit.ts';
 import { limitReason } from '../../message.ts';
 import type { Settings } from '../../settings.ts';
 import { MAX_FIELD } from './bounds.ts';
@@ -23,14 +23,24 @@ export type WriteContext = BlockContext<ReadOnlyCalendar, OneWrite> & {
   recorder?: UndoStore;
 };
 
-/** The decision to act without asking, on disk before anything more happens (R6.3). */
-export function logAllowed(
+export type TakenPlace = Extract<Place, { ok: true }>;
+
+/**
+ * For a change the policy allows: a place under the limit, and the decision on disk before anything
+ * more happens (R6.3). Without a place, `limited` and `rule` say why the user is asked instead: the
+ * limit only ever turns "allow" into "ask" (R1A.10). No `await` may stand between the policy's
+ * decision and this (R1A.7).
+ */
+export function takePlace(
   context: WriteContext,
   action: string,
   eventId: string | undefined,
   rule: string,
-): GateResponse | undefined {
-  if (context.log({ action, decision: 'allow', rule, eventId })) return undefined;
+): GateResponse | { place?: TakenPlace; limited?: Limited; rule: string } {
+  const place = context.take();
+  if (!place.ok) return { limited: place.limited, rule: limitRule(place.limited) };
+  if (context.log({ action, decision: 'allow', rule, eventId })) return { place, rule };
+  place.giveBack();
   const message = `The action log cannot be written, so this is refused. ${UNCHANGED}`;
   return { status: 'refused', actionId: context.actionId, reason: 'log_unavailable', message };
 }

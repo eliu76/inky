@@ -7,11 +7,18 @@ import type { GateResponse } from '../../../types.ts';
 import { UNCHANGED } from '../../block.ts';
 import { decide } from '../../decide.ts';
 import type { Ruled } from '../../gate.ts';
-import { limitRule, type Limited, type Place } from '../../limit.ts';
+import type { Limited } from '../../limit.ts';
 import type { Settings } from '../../settings.ts';
 import type { UndoCheck } from './approved.ts';
 import { ownTurn } from './bounds.ts';
-import { askFor, logAllowed, questionContext, runDirect, type WriteContext } from './carry-out.ts';
+import {
+  askFor,
+  questionContext,
+  runDirect,
+  takePlace,
+  type TakenPlace,
+  type WriteContext,
+} from './carry-out.ts';
 import { fingerprint, isSolo, newEventId } from './event.ts';
 import { notListed } from './guests.ts';
 import { schemas, type FrozenProposal, type Proposal, type Restoring } from './operations.ts';
@@ -243,7 +250,7 @@ export async function runUndo(
   let question: QuestionContext;
   let overlaps: Overlaps = { ids: [], listed: [] };
   let rule: string;
-  let place: (Place & { ok: true }) | undefined;
+  let place: TakenPlace | undefined;
   let limited: Limited | undefined;
   try {
     const inspected = await inspect(entry, source, settings);
@@ -262,19 +269,9 @@ export async function runUndo(
       times = { from, to: parseRfc3339(proposal.end)!.getTime() };
     }
     if (decision.verdict === 'allow') {
-      // No `await` between the decision and this (R1A.7).
-      const taken = context.take();
-      if (taken.ok) {
-        place = taken;
-        const unlogged = logAllowed(context, action, eventId, rule);
-        if (unlogged) {
-          place.giveBack();
-          return unlogged;
-        }
-      } else {
-        limited = taken.limited;
-        rule = limitRule(limited);
-      }
+      const taken = takePlace(context, action, eventId, rule);
+      if ('status' in taken) return taken;
+      ({ place, limited, rule } = taken);
     }
     if (times) overlaps = await findOverlaps(source, times, settings.timezone, entry.eventId);
     operation.assertLive();

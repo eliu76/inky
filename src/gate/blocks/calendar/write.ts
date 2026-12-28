@@ -7,10 +7,17 @@ import type { GateResponse } from '../../../types.ts';
 import { UNCHANGED } from '../../block.ts';
 import { decide } from '../../decide.ts';
 import type { Ruled } from '../../gate.ts';
-import { limitRule, type Limited, type Place } from '../../limit.ts';
+import type { Limited } from '../../limit.ts';
 import type { LogEntry } from '../../log.ts';
 import type { Settings } from '../../settings.ts';
-import { askFor, logAllowed, questionContext, runDirect, type WriteContext } from './carry-out.ts';
+import {
+  askFor,
+  questionContext,
+  runDirect,
+  takePlace,
+  type TakenPlace,
+  type WriteContext,
+} from './carry-out.ts';
 import { fingerprint, newEventId } from './event.ts';
 import { lookUpGuests, type Lookup } from './guests.ts';
 import type { Proposal, Request } from './operations.ts';
@@ -148,7 +155,7 @@ export async function runWrite(
   let found = NO_OVERLAPS;
   let drafted: Drafted;
   let rule: string;
-  let place: (Place & { ok: true }) | undefined;
+  let place: TakenPlace | undefined;
   let limited: Limited | undefined;
   try {
     const first = await draft(request, context);
@@ -164,20 +171,9 @@ export async function runWrite(
       return { status: 'needs_input', actionId, message: lookup.message };
     }
     if (decision.verdict === 'allow') {
-      // No `await` between the decision and this (R1A.7).
-      const taken = context.take();
-      if (taken.ok) {
-        place = taken;
-        const unlogged = logAllowed(context, action, eventId, rule);
-        if (unlogged) {
-          place.giveBack();
-          return unlogged;
-        }
-      } else {
-        // The limit only ever turns "allow" into "ask" (R1A.10).
-        limited = taken.limited;
-        rule = limitRule(limited);
-      }
+      const taken = takePlace(context, action, eventId, rule);
+      if ('status' in taken) return taken;
+      ({ place, limited, rule } = taken);
     }
     if (times) found = await findOverlaps(source, times, settings.timezone, eventId);
     operation.assertLive();
