@@ -16,7 +16,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T4b | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T5 and T8 |
 | T5 | done | backend-dev | 0 | Reviewer PASS, minor findings moved to T6, T8 and T15 |
 | T6 | done | backend-dev | 3 | Reviewer PASS on the fourth review. One minor finding moved to T7 |
-| T16 | doing | simplifier | 0 | Personality (R13 Part A) built; lead's run: 2655 pass, 1 skipped, 29 of 29 blocked, both patches apply to a clean pinned copy. Simplify step, then review |
+| T16 | review | reviewer | 0 | Personality (R13 Part A) built and simplified; lead's run: 2654 pass, 1 skipped, 29 of 29 blocked, both patches apply to a clean pinned copy. First review sent |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
@@ -220,3 +220,6 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: For T18, first part: a simpler polling loop, as the T15a developer proposed: halve the number asked for whenever the offset does not move, and at one step past one update. No named states; the random queues and all floods have to be run again.
 - 2026-12-28: T16 built. Choices: a solo change over a taken time runs at once and the overlap is named afterwards ("it should act right away"); with guests, Inky looks first. All of U9 runs on a made-up calendar (`pnpm u9`). The guide says to restart the assistant after a change of its instructions, not "from the next message" as in the plan. Uncertain: how a missing instructions file looks in the chat; NanoClaw's own provider tests should fail when patched.
 - 2026-12-28: Ideas from the T16 developer, for the improvement round: offer an undo after a solo change; after an approval, look at the calendar at the next message and report.
+- 2026-12-28: T16 simplified. The lead undid one edit: "Ask before changing anything the user did not ask for" stays in the instructions, as it is the user's own rule.
+- 2026-12-28: The simplifier worked outside its own scratch folder, deleted `mut` there (a throwaway copy for break tests of finished agents) and for a moment broke files of the working tree for its tests. Checked: working tree, patches and NanoClaw clone intact, the running review not affected. From now on each prompt names the exact folder.
+- 2026-12-28: For T18: export `atTime` from src/time.ts for scripts/u9-gate.ts; share the MCP client set-up of the tests.
