@@ -10,12 +10,12 @@ import { ATTACK_IDS } from '../../scripts/attacks.ts';
 import { FakeCalendar } from '../../fakes/calendar.ts';
 import { FakeChat } from '../../fakes/chat.ts';
 import { FakeClock } from '../../fakes/clock.ts';
-import type { Block } from '../../src/gate/block.ts';
+import type { Block, BlockContext } from '../../src/gate/block.ts';
 import { BLOCKS, type AnyBlock } from '../../src/gate/blocks/index.ts';
 import { CalendarGuard } from '../../src/gate/calendar-guard.ts';
 import { ChatRoute } from '../../src/gate/chat.ts';
 import { Gate } from '../../src/gate/gate.ts';
-import { createCount } from '../../src/gate/limit.ts';
+import { createCount, type Place } from '../../src/gate/limit.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import { createState, StopState } from '../../src/gate/stop.ts';
 import { FakeLamps, lampBlock } from './testblock.ts';
@@ -154,6 +154,84 @@ describe('the common rules hold for the made-up block (R24)', () => {
     expect(await create()).toMatchObject({ status: 'ok' });
     expect(gate.stop('user')).toMatchObject({ logged: true });
   });
+});
+
+type Steps = {
+  take(): Place;
+  lower(limit: number): void;
+  log(action?: string): void;
+  send(action?: string): Promise<unknown>;
+};
+
+// Blocks that do not do what R24 needs, each through `context` alone.
+test.each<[string, string, number, (steps: Steps) => unknown]>([
+  ['forgets take()', 'no_place', 0, (s) => (s.log(), s.send())],
+  ['forgets the log', 'not_logged', 0, (s) => (s.take(), s.send())],
+  [
+    'says it is within a lowered limit',
+    'limits.changes_without_code_per_hour',
+    0,
+    (s) => (s.take(), s.lower(1), s.log(), s.send()),
+  ],
+  [
+    'gave its place back',
+    'no_place',
+    0,
+    (s) => {
+      const place = s.take();
+      if (place.ok) place.giveBack();
+      s.log();
+      return s.send();
+    },
+  ],
+  [
+    'sends twice',
+    'no_place',
+    1,
+    async (s) => (s.take(), s.log(), await s.send(), s.log(), s.send()),
+  ],
+  [
+    'logs once for two places',
+    'not_logged',
+    1,
+    async (s) => (s.take(), s.log(), await s.send(), s.take(), s.send()),
+  ],
+  [
+    'names a calendar action',
+    'not_its_action',
+    0,
+    (s) => (s.take(), s.log('create_event'), s.send('create_event')),
+  ],
+])('a block that %s is refused: %s (R24.1)', async (_, rule, sent, run) => {
+  const steps = (context: BlockContext<never, never>): Steps => ({
+    take: () => context.take(),
+    lower: (limit) => {
+      const path = join(folder, 'policy.yaml');
+      const policy = readFileSync(path, 'utf8');
+      writeFileSync(path, policy.replace(/(per_hour:) \d+/, `$1 ${limit}`));
+    },
+    log: (action = 'switch_lamp') => void context.log({ action, decision: 'allow', rule: 'r' }),
+    send: (action = 'switch_lamp') => {
+      const ruled = { action, subject: 'solo', within: () => true } as const;
+      return context.send('Switch a lamp', ruled, async () => {
+        lamps.switch('hall');
+        return { status: 'ok', actionId: context.actionId, result: {} };
+      });
+    },
+  });
+  const made = lampBlock(lamps);
+  boot({
+    ...made,
+    open: (parts) => ({
+      ...made.open(parts),
+      run: async (_, context) => (await run(steps(context as BlockContext<never, never>))) as never,
+    }),
+  });
+  // One change is counted before the block under test runs.
+  if (rule.startsWith('limits.')) await create();
+  expect(await lamp()).toMatchObject({ status: 'refused' });
+  expect(lamps.switched).toHaveLength(sent);
+  expect(rules().at(-1)).toBe(rule);
 });
 
 const block = () => lampBlock(new FakeLamps());

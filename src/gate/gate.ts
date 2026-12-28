@@ -17,7 +17,7 @@ import {
 } from './blocks/index.ts';
 import { CalendarGuard, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
-import { ChangeLimit, countPathBeside, type Limited } from './limit.ts';
+import { ChangeLimit, countPathBeside, type Limited, type Place } from './limit.ts';
 import { entryAbout, type ActionLog, type LogEntry } from './log.ts';
 import type { Context, Words } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
@@ -489,6 +489,9 @@ export class Gate implements GateApi {
       if (!read) {
         // Begun before the first `await`, so that any later "stop" ends it (R5.4).
         const operation = this.#guard.operation();
+        // What one send without a code needs of this request (R24.1). Each is good for one send.
+        let place: (Place & { ok: true }) | undefined;
+        const allowed = new Set<string>();
         const context: BlockContext<Reader, Writer> = {
           clock: this.#clock,
           policy: policy.policy,
@@ -496,15 +499,25 @@ export class Gate implements GateApi {
           source: block === this.#owner ? this.#source(operation) : undefined,
           actionId,
           conversation: entry.conversation,
-          log: (more) => this.#tryWrite({ ...entry, ...more }),
+          log: (more) => {
+            const written = this.#tryWrite({ ...entry, ...more });
+            if (written && more.decision === 'allow') allowed.add(more.action);
+            return written;
+          },
           ask: (question, about) => this.#askInChat(block, question, about),
           tell: (text) => this.#chat?.tell(text),
-          send: (what, ruled, send) => {
+          send: async (what, ruled, send) => {
+            const { action } = ruled;
+            if (!block.actions.includes(action)) return refuse('internal_error', 'not_its_action');
+            if (!place) return refuse('internal_error', 'no_place');
+            if (!allowed.delete(action)) return refuse('internal_error', 'not_logged');
+            const { within } = place;
+            place = undefined;
             const { conversation } = entry;
             const write = { actionId, what, tellsUnknown: true };
             return this.sendDirect(
               operation,
-              { ...write, ruled: { ...ruled, conversation } },
+              { ...write, ruled: { ...ruled, action, within, conversation } },
               block === this.#owner ? send : () => send(NONE),
             );
           },
@@ -513,9 +526,17 @@ export class Gate implements GateApi {
           take: () => {
             const limit = policy.policy.changesWithoutCodePerHour;
             // Without a place to count in, nothing runs without a code.
-            return (
-              this.#limit?.take(limit) ?? { ok: false, limited: { why: 'count_unknown', limit } }
-            );
+            const taken: Place = this.#limit?.take(limit) ?? {
+              ok: false,
+              limited: { why: 'count_unknown', limit },
+            };
+            if (!taken.ok) return taken;
+            // A place given back is none to send with.
+            const giveBack = () => {
+              place = undefined;
+              taken.giveBack();
+            };
+            return (place = { ...taken, giveBack });
           },
           limited: this.#limited,
         };
