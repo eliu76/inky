@@ -33,11 +33,11 @@ import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { RuntimeLocationError } from '../src/gate/log.ts';
 import { StopState } from '../src/gate/stop.ts';
+import { lockHome } from '../src/home-lock.ts';
 import {
   homeFrom,
   init,
   layout,
-  lockHome,
   startGate,
   type GateOptions,
   type RunningGate,
