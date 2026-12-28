@@ -53,7 +53,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T25 | todo | backend-dev | 0 | Policy line, daily time, sending once, "stop", log, window. Needs T23, T24. Gate core and sending: one review |
 | T26 | todo | backend-dev | 0 | Attacks A30 to A35 and the permitted day. Needs T25 |
 | T27 | todo | backend-dev | 0 | Setup guide and U10. Needs T25 |
-| I2 | doing | architect | 0 | Inky warns and does not act when the assistant's tool limit is lost. Approved by the user. Requirements R32 to R35, A36 to A40, T28 to T33 in the spec; plan running; built after M1 |
+| I2 | blocked | user | 0 | Safety check for the tool limit: requirements R32 to R35 and plan section 13 are written. Waits for the user: small version (files only, recommended by architect and lead) or full (also asks Docker), and a yes to the changed expectation in tests/access.test.ts. Built after M1 |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
@@ -302,3 +302,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: To do with the next change of tests/telegram.test.ts: the row "a hundred long texts" trims in its own handler with the old slow pattern, not as the gate does now. It passes, but could fail on a busy computer.
 - 2026-12-28: To show the user with the plan for I2: "cannot tell" refuses too, there is no off switch, and after the update nothing is taken from the assistant until step 8 and one confirm command are done.
 - 2026-12-28: The user, to both questions of the approval for M1 (the plan with the policy line `send_summary: allow   # the morning summary, only to the user's own gate chat`, and the lines for `BRIEF.md`): "Also yes to both quesitons".
+- 2026-12-28: I2, the lead's view: the small version. It catches what the user approved (an update that removes the limit) with 330 instead of 600 lines, and needs neither access to Docker, which is as powerful as root, nor a looser boundary test. With a yes to it, `pm` changes R32 and drops A38 and A39.

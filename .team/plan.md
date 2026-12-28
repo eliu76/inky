@@ -1018,3 +1018,138 @@ A30 to A35 use `attack` and `blocked` from the harness (whether `World` fits unc
 4. R28.7 "cut at 100": the existing `shortened` counts escapes and marks, so a title with hidden characters is cut earlier.
 5. R30.2 does not say what a refused policy at the set time does to the date: it is used (R29.3).
 6. The spec's T24 and T25 cut both reading and text around one file, and T23's window text sits in T25's `main.ts`. See 12.6.
+
+## 13. Safety check for the tool limit (I2)
+
+2026-12-28. R32-R35, A36-A40, T28-T33; built after section 12. Marks: **read** (source), **ran**, **assumed** (not checked). No new dependency. Docker was not run; NanoClaw was only read.
+
+**Start state (ran, at 3c7cdc5, before M1):** `pnpm typecheck`, `pnpm lint` clean; `pnpm test` 40 files, 2830 passed, 1 skipped, 44 s; `pnpm attacks` 29 of 29. M1 makes it 35; I2 makes it 40. Same four commands to finish.
+
+### 13.1 Today (read)
+
+| Fact | Where |
+|---|---|
+| Every operation enters `Gate.#handle`; "yes", "stop", "start" do not | `src/gate/gate.ts` `handle`, `answer`, `stop`, `start` |
+| The server gives the gate no connection event | `src/server/mcp.ts` `serveAssistant` |
+| `src/` may not import `node:child_process`; `node:http` only in the two network files; of `node:net` only listening | `tests/boundary.test.ts` |
+| `process.stdin` and `node:readline` are not allowed in `src/` | same, `PROCESS`, `NODE` |
+| All assistants mount NC `container/agent-runner/src` read-only at `/app/src`, settings at `/workspace/agent/container.json` | NC `src/container-runner.ts` 1180-1350 |
+| That folder today: 146 files, 16 folders, no links, 1 MB, largest 71 KB; read and hashed in 2.4 ms here (ran) | copy of NC at 622e16e |
+| Root build is `tsc` over `src/**` only; no build or start step was found that writes the code folder (generators there are manual `package.json` scripts) | NC `tsconfig.json`, `package.json` |
+
+Data: record + code files + running containers + their settings -> verdict -> gate refusal, log, gate chat. Stored: `state/nanoclaw.json`.
+
+### 13.2 Smaller first version (recommended; needs the user's yes, as it does not meet the spec)
+
+**Files only:** fingerprint and limit lines, same times, refusal, messages, confirm (`pnpm run confirm -- FOLDER`, default `~/nanoclaw`, kept in the record). About 330 lines instead of 600. No Docker, **no safety test changes**. It does catch the approved case: an update rewrites these files.
+It would not notice: an assistant still running old code after a repair (A38; the guide already says restart it); a second agent group with another provider or tool server (A39); a changed image (part of A37). So R32.1 points 2 and 3 and R32.2 second half would be open. Drop T28b and the container rules; the attack total is then 38 (no A38, A39).
+The rest of this section is the full design; the small one is the same minus what is marked **[D]**.
+
+### 13.3 Decisions
+
+1. **[D] Docker by its socket, not the command.** `GET /v1.44/containers/json` on the fixed path `/var/run/docker.sock`, nothing else. Reasons: `PATH`, `DOCKER_HOST` and contexts cannot redirect it (R: no variable replaces the look); one request, so no race between `ps` and `inspect`; narrower than the right to start any program.
+   - Read from each entry: `Id`, `ImageID`, `Created` (seconds), `Mounts[].Source/Destination/RW`. Field names and `/v1.44` (Engine 25 or newer) are **assumed**; U11 step 1 proves them, and a wrong one gives "cannot tell". The docs were seen only as search results (docs.docker.com is blocked here): [ContainerList](https://docs.docker.com/reference/api/engine/version/v1.57/operations/ContainerList/), [version history](https://docs.docker.com/reference/api/engine/version-history/) (the version in the path is required).
+   - Untrusted: 4 s timeout, status 200, body at most 4 MB, then zod: at most 256 containers, 64 mounts, ids and image by hex pattern, strings at most 4096; unknown fields dropped. No text of it reaches a log or message.
+   - Rejected: the command (needs `child_process`); `/proc` of the container processes (no test change, but no image ID and untried kernel permissions); a real look passed in from `scripts/` (moves network code where the scan does not look).
+2. **Folder and containers.** No setting, variable or argument [D]: confirm takes the folder from the `/app/src` mount of the running assistant and records it. That needs one running assistant, which also proves the gate can find it. **[D]** A container counts if the real path of any mount source is Inky's `run` folder, lies inside it, or contains it. WSL2 with Docker inside it: same socket. Docker Desktop and rootless Docker: not supported ("cannot tell"). No right to the socket: reason `docker_denied`; the guide gives `sudo usermod -aG docker $USER` and a new login.
+3. **Fingerprint:** SHA-256 over every entry of the code folder, sorted by relative path, each as kind, path, length, bytes. A link or special file, over 2000 entries, depth 16, 2 MB a file or 20 MB in all: "cannot tell". Nothing is excluded, so an editor's swap file also counts. Read with `fs.promises` and `READ`, so a slow disk never blocks "stop". "Limit in it": `providers/claude.ts` has the trimmed lines `tools: [],`, `strictMcpConfig: true,`, `settingSources: [],`; a missing line or file is "lost".
+4. **[D] "Started after the last change":** `Created * 1000 > newest` of ctime and mtime over all entries, folders included (catches deletions). ctime cannot be set back by a user, and `git` rewrites get a new one. `Created` is whole seconds, rounded down, so this errs toward "old". A `git checkout`, `chmod -R` or restore without content change also makes assistants "old": restart them, no confirm needed. Not caught: the computer's clock set back between a start and a change.
+5. **Refusal:** one line in `#handle`, after the config check and before `spec.local`, so it covers all eight including `get_policy`, `list_guests`, reads and undo. "stop", "start", "yes" and the summary do not pass there. **Every request waits for a look begun after it arrived** (looks are shared). No ages to track, so R33.2 holds by construction, and confirm or repair acts at once. Cost per request: a few ms of files plus one local request (**assumed** under 0.1 s; R26 counts seconds). The 1 s tick starts a look 55 s after the last one; each new connection starts one.
+6. **Record and confirm:** `state/nanoclaw.json`, `{"version":1,"codeFolder","code","image","confirmedAt"}`, strict, at most 4 KB, written with `replaceFile` + `syncFolder`. **No record: verdict `not_confirmed` without touching Docker** (so the real process in tests never reaches a real Docker). `pnpm run confirm` reads the typed `yes` from `/dev/tty` with `node:fs` (no scan change; cannot be piped), then looks again and records only if nothing changed. Tests pass `toolLimit` (a `Look`) in `GateOptions`; only code can set it, and `main()` never does. A36-A40 pass the real check with a made-up folder and a fake container list, so only Docker is faked.
+7. **Updating Inky:** `git pull`, restart the gate. The window says at once: "NanoClaw is not confirmed, so the assistant's requests are refused. Do step 8 of docs/setup.md, then run: pnpm run confirm". The chat says it at the first request. Once. Later Inky updates need nothing unless they change a NanoClaw patch; NanoClaw updates and image rebuilds need step 8 and confirm.
+
+### 13.4 Changes to safety tests (need the user's written yes) [D]
+
+`tests/boundary.test.ts`, one loosening:
+1. New list `DOCKER = ['tool-limit/docker.ts']`, added to `LISTS` as `'docker socket'`.
+2. In `imports()`: that one file may import `node:http`, only the value `request`. It does not join `NETWORK`, so it gets no `fetch`, `https` or `AbortSignal`.
+3. Stricter, same change: in that file report the words `host`, `hostname`, `port`, `href`, `URL`, so it cannot name a TCP target. The scan cannot prove this fully; review of a file under 80 lines does the rest.
+4. New planted cases only: another file importing `node:http`; this one importing `https`, the default or `createServer`; this one with `{ host }`. No existing case changes.
+Note: the Docker socket is as good as root. This code only sends the one `GET`, but the user should know the gate process now opens it.
+
+### 13.5 Interfaces (`src/tool-limit/`)
+
+```ts
+// types.ts
+export type Lost = 'code_no_limit' | 'other_code' | 'other_provider' | 'other_tools';
+export type Unknown = 'not_confirmed' | 'record_damaged' | 'code_changed' | 'code_unreadable'
+  | 'image_changed' | 'old_assistant' | 'settings_unreadable' | 'docker_unreadable' | 'docker_denied' | 'timed_out';
+export type Verdict = { result: 'in_place' } | { result: 'lost'; reason: Lost } | { result: 'unknown'; reason: Unknown };
+export type Look = () => Promise<Verdict>;
+export type Container = Readonly<{ id: string; image: string; createdSec: number;
+  mounts: readonly { source: string; destination: string; writable: boolean }[] }>;
+export type ListRunning = () => Promise<readonly Container[]>; // rejects DockerError{reason:'docker_denied'|'docker_unreadable'}
+export const REASONS: Record<Lost | Unknown, string>;          // fixed plain sentences; nothing quoted
+// docker.ts [D]      export const listRunning = (socketPath = '/var/run/docker.sock'): ListRunning
+// fingerprint.ts     fingerprint(folder): Promise<{ code: string; hasLimit: boolean; newestMs: number } | undefined>
+// containers.ts [D]  judge(list, { runFolder, codeFolder, newestMs, image }): Promise<(Lost | Unknown)[]>
+// record.ts          readRecord(path): Confirmed | 'missing' | 'damaged'; writeRecord(path, r): void
+// check.ts           check({ recordPath, runFolder, containers }): Look   // one attempt
+// watch.ts
+class Watch { constructor(parts: { look: Look; clock: Clock; changed(v: Verdict): void });
+  check(): Promise<Verdict>;  // a look begun after this call; 5 s, one repeat, then 'timed_out'
+  tick(): void; get last(): Verdict | undefined; close(): void /* waiting calls get unknown at once */ }
+// confirm.ts         confirm({ recordPath, runFolder, containers, ask(q): Promise<string>, say }): Promise<boolean>
+// notices.ts         class Notices { changed(v); refused(v); tick(); line(): string | undefined }
+```
+- `check` collects all findings: any `lost` wins over any `unknown`. No record or a damaged one: stop there. A dead Docker with a code lacking the limit is still "lost".
+- **[D]** Per counted container: `/app/src` source is the recorded folder, read-only, and no mount at `/app` or below `/app/src` (else `other_code`); image equals the record; newer than the code; `container.json` mount present and read-only (else `settings_unreadable`), at most 256 KB, `provider` absent or `claude`, `mcpServers` keys exactly `inky` (none at all: `settings_unreadable`; more or others: `other_tools`).
+- Confirm refuses, saying what to do, if: no counted container [D]; two images [D]; any finding other than not-recorded values (lost, old assistant, unreadable).
+- Gate: constructor part `toolLimit?: { check: Look; refused(v: Verdict): void }`, passed by `connectGate`. In `#handle`: note `state.generation`, `await check()`, if the generation changed refuse `stopped` (R5.4); if not `in_place`, `refused(v)` and `refuse('tool_limit_unconfirmed', 'tool_limit:<reason>')` with the R34.1 sentence. Without the part there is no `await`, so direct-`Gate` tests are untouched. `Refusal` in `src/types.ts` gains that value.
+- Log: `action: 'tool_limit'`, `decision: 'refuse'|'allow'`, `rule: lost:<r> | unknown:<r> | in_place`, on each change. A first result `in_place` is not logged (the golden transcript stays).
+- `serveAssistant(api, path, connected?: () => void)`. `ChatRoute` takes `note?: () => string | undefined`, appended to the answer to "start" (uses `last`; never waits).
+- Notices: R34.3 on a change to lost; R34.4 at the first refusal per reason; R35.1 only after a warning; undelivered ones retried by `tick`; the window gets every change too.
+
+### 13.6 Tasks (all backend; sizes are `src/` lines, estimated)
+
+| ID | Files | Own tests | Size |
+|---|---|---|---|
+| T28a | new `tool-limit/{types,fingerprint,record,check}.ts` (types first, so B can start) | `tests/tool-limit.test.ts` | 200 |
+| T28b [D] | new `tool-limit/{docker,containers}.ts`, `tests/boundary.test.ts` | `tests/docker.test.ts` | 150 |
+| T29 | new `tool-limit/watch.ts`; `gate/gate.ts`, `gate/connect.ts`, `types.ts`, `server/mcp.ts`, `main.ts`; new `tests/support/tool-limit.ts`; existing tests (13.7) | `tests/tool-limit-gate.test.ts` | 110 |
+| T30 | new `tool-limit/notices.ts`; `gate/chat.ts`, `main.ts` | same file as T29 | 90 |
+| T31 | new `tool-limit/confirm.ts`; `main.ts` (`confirm` command, `/dev/tty`), `package.json` | `tests/confirm.test.ts` | 60 |
+| T32 | new `tests/attacks/a36-a40.test.ts`, `harness.ts`, `scripts/attacks.ts`, `attacks-report.test.ts` | itself | 0 |
+| T33 | `docs/setup.md` | none | 0 |
+
+Two developers: round 1: A T28a, B T28b. Round 2: A T29, B T31 (its one `main.ts` command goes in after T29 is committed). Round 3: A T30, B T32. Round 4: T33. About **600 lines** in `src/`.
+
+T33: confirm right after step 8, while the assistant still runs (write to it first if not); sections "When the tool limit is lost" and "When the tool limit is not confirmed"; after NanoClaw updates, image rebuilds or a moved NanoClaw folder; the Docker right; that step 8's `grep` shows the file, not what is running; U11.
+
+### 13.7 Existing tests that change
+
+| Test | Change |
+|---|---|
+| `access`, `main`, `server`, `stop-socket`, `stop-relay`, `transcript`, `google-gate`, `speed`, `telegram`, `instructions`, `nanoclaw-files`, `u9-gate`, `e2e/schedule-with-sam` (all `.test.ts`), `attacks/harness.ts` | Pass `toolLimit: inPlace` to `startGate`/`startU9Gate`. No expectation changes; golden file untouched |
+| `access.test.ts`, "the real process: init, gate, relay, ..." | Cannot inject into a spawned process: both `get_policy` expectations go from `ok` to the refusal. Stricter, but an expectation of a gate test: **name it in the user's yes** |
+| `attacks-report.test.ts`, `scripts/attacks.ts` | 35 -> 40 (38 small) |
+| `boundary.test.ts` [D] | 13.4 |
+
+`scripts/u9-gate.ts` is unchanged: it uses the real look, so U9 comes after confirm.
+
+### 13.8 New tests (about 25 with attacks; nothing an attack proves is repeated)
+
+- `tool-limit` (5): in place with and without containers; no record asks Docker nothing; each limit line missing is lost, and all three are `+` lines of `limit-tools.patch`; link or over-size is unknown; a nested mount and a parent-of-`run` mount count, an unrelated container does not.
+- `docker` (3, fake server on a temp socket): good reply; absent and denied; wrong shape, too large, silent.
+- `tool-limit-gate` (7): all eight refused and calendar untouched; "stop", "start" (extra line), open approval and summary work, restart does not lift it; "stop" during a look wins; a look is repeated once and a request never gets an older one; lost warned once, while stopped, retried; unknown at first refusal once; confirmed again without "start".
+- `confirm` (3): records only on `yes`; records nothing when lost, old or no assistant; changed between question and answer.
+- Attacks (6): A36 every operation and an invented one; A37 other file and other image; A38 repair with old container; A39 other code, provider, extra server; A40 "start", restart, damaged and deleted record, failing and hanging Docker and unreadable folder; the permitted day with an assistant restart.
+Fake `Created` values are set from the real file times, not `FakeClock`.
+
+### 13.9 Risks
+
+| Risk (mostly false alarms) | Handling |
+|---|---|
+| Another container that mounts the home folder (dev container, backup, monitoring) is "lost" [D] | As R32.2 says. Guide: stop it, or do not mount home |
+| Files touched without change make a running assistant "old" [D] | Restart it; NanoClaw also ends idle ones |
+| Image rebuilt, or NanoClaw skills write into the code | Real changes: step 8 and confirm |
+| Docker not up yet at gate start | Ends by itself; chat hears only if a request is refused |
+| Docker field names, API version, `Source` as the plain host path [D] | Assumed; confirm fails loudly; U11 |
+| Code folder under `/mnt/c` or clock jumps in WSL2 (not checked) | Unsupported; guide already says Linux home |
+| A new NanoClaw moves the provider file or the mount | Refused; stay on the earlier version until Inky is adapted |
+| An `await` before a write's operation is taken lets "stop" then "start" revive it | The generation comparison; its test |
+| Not noticed: NanoClaw's host program changing what it starts beyond the above, settings fixed after an assistant read them, the environment or command inside the container, a clock set back, anyone acting as the user | R32 "does not promise"; step 8 stays |
+
+Spec note (not changed): R33.1 "at least every 60 seconds" and R32.3's repeat mean a warning can take up to about 70 s; U11 says "about a minute".
+
+**For the user:** (1) small version first, or full; my recommendation: small, then add Docker if a second agent group or a long-running assistant matters. But the approved spec asks for the full one. (2) If full: a written yes to 13.4 and to the `access.test.ts` expectation. (3) Small version: the `access.test.ts` line only.
