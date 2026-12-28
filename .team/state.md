@@ -23,6 +23,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | B2 | done | reviewer | 0 | The block type, the one list, `send.ts`, the question frame (plan 11.2): PASS (1st review); applied, lead's run: 2765 pass, 1 skipped, 29 of 29 blocked. gate.ts 1,088 to 813 lines |
 | B3 | review | reviewer | 0 | Inside of the calendar block in smaller files (scratchpad/b3/b3.patch): write.ts 976 to 218, undo.ts 811 to 336, nine new files; about 150 lines more in total, mostly imports. Lead's run: 2765 pass, 1 skipped, 29 of 29 blocked; in tests only paths. First review sent (tasks/b3-review.md) |
 | T20 | rework | simplifier | 1 | Incomplete or switched-off blocks are refused, common rules proven with a made-up block (with T21). Review 1 FAIL; rework 2 closes its findings (2814 pass by the developer) but takes 230 lines instead of 80. Now being made shorter, and the stop state hidden from blocks (tasks/t20-s.md); then review 2 |
+| T22 | doing | backend-dev | 0 | Small speed test of the gate and the measuring steps for U8 (tasks/t22.md). Without the three changes that the user declined |
 | B1 | done | reviewer | 0 | Move of read.ts, write.ts, undo.ts into `src/gate/blocks/calendar/`: PASS (1st review); applied, lead's run: 2735 pass, 1 skipped, 29 of 29 blocked |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
