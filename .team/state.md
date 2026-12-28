@@ -63,10 +63,10 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | W1 (web UI) | doing | lead | 0 | First page, only to view: design B with tabs, requirements R36 to R44, plan section 14, the exception in tests/boundary.test.ts approved |
-| T35 | doing | backend-dev | 0 | Page: types, rows from the log, lines in `BRIEF.md` (tasks/t35.md) |
+| T35 | done | lead | 0 | Page: types, rows from the log (`src/gate/page-log.ts`, 280 lines, much of it sentences), lines in `BRIEF.md`. Read and applied by the lead: 2936 pass, 1 skipped, 35 of 35 blocked. In the one review of W1 |
 | T38 | doing | frontend-dev | 0 | Page: HTML, CSS and scripts on made-up data (tasks/t38.md) |
 | T34, T36 | todo | backend-dev | 0 | Page: what the gate gives out, the day. After T30 |
-| T37 | todo | backend-dev | 0 | Page: server, link, sign-in (tasks/t37.md). The exception of plan 14.4 is approved. Needs T35, T30 |
+| T37 | doing | backend-dev | 0 | Page: server, link, sign-in (tasks/t37.md) |
 | T39, T40, T41 | todo | | 0 | Page: together; attacks; guide |
 | W2 | todo | pm | 0 | Public page about Inky, made-up data only. Wanted by the user. Requirements when an agent is free; nothing is published without a yes to that |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
@@ -332,3 +332,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: W1: `architect`'s plan accepted. The exception it needs: `src/web/server.ts` alone may import `createServer` from `node:http`, with stricter rules for that folder in the same change. A loosening of a safety test, so it waits for the user's written yes. T35 and T38 need nothing of it and start now, beside I2.
 - 2026-12-28: T29: the lead allowed two one-line additions that the plan had missed: the new refusal in the table of `src/gate/send.ts`, and the made-up "in place" in `tests/summary.test.ts`. No expectation changed by them. Known: behind a look that hangs, a request can wait about 20 s before it is refused.
 - 2026-12-28: The user, to (1) "May one single file serve the web page?" with the stricter rules in return, and (2) what is to be public, a page about Inky with made-up data, their own page from anywhere after signing in, or both: "1. Yes 2. Both". So plan 14.4 is approved in writing, and Q19 is answered with (a) and (b). The order recommended to the user was the public page first. R40.2 stays until W3 has its approved plan.
+- 2026-12-28: For T34, from T35: `waiting` must also hold questions that are still being delivered, or their rows say "no longer open". `recentActions(path)(words, now, timeZone, waiting)` is the call. `approved` in `Outcome` is never produced: remove it with the last clean-up if still so.
