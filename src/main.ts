@@ -2,9 +2,10 @@
 // reads INKY_HOME, wires the parts and owns the files of the process. It never touches the calendar.
 //
 //   $INKY_HOME/config/   policy.yaml, settings.yaml    written by the owner, read by the gate
-//   $INKY_HOME/state/    id, stop.json, undo.json, limit.json, actions.jsonl, lock.N    the gate only
+//   $INKY_HOME/state/    id, stop.json, undo.json, limit.json, actions.jsonl, telegram.json,
+//                        lock.N                        the gate only
 //   $INKY_HOME/run/      inky.sock, relay.js           all the assistant gets, with config/
-//   $INKY_HOME/control/  stop.sock (T15)               never mounted in a container
+//   $INKY_HOME/control/  stop.sock                     never mounted in a container
 
 import { randomUUID } from 'node:crypto';
 import {
@@ -27,8 +28,9 @@ import {
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TelegramChat } from './chat/telegram.ts';
 import { CalendarGuard } from './gate/calendar-guard.ts';
-import { ChatRoute } from './gate/chat.ts';
+import { ChatRoute, faultReporter, knownUser } from './gate/chat.ts';
 import { connectGate, type Connector } from './gate/connect.ts';
 import { countPathBeside, createCount } from './gate/limit.ts';
 import { assistantApi } from './gate/gate.ts';
@@ -37,6 +39,7 @@ import { loadPolicy } from './gate/policy.ts';
 import { loadSettings } from './gate/settings.ts';
 import { createState, StopState } from './gate/stop.ts';
 import { serveAssistant } from './server/mcp.ts';
+import { serveStop, type StopServer } from './server/stop-socket.ts';
 import type { ChatPort, Clock } from './types.ts';
 
 const TICK_MS = 1000;
@@ -75,6 +78,8 @@ export function layout(home: string) {
     log: join(state, 'actions.jsonl'),
     socket: join(run, 'inky.sock'),
     relay: join(run, 'relay.js'),
+    stopSocket: join(control, 'stop.sock'),
+    chatOffset: join(state, 'telegram.json'),
   };
 }
 
@@ -279,27 +284,75 @@ export type GateOptions = {
    * assistant can write sets it, and it cannot name another host.
    */
   googleTestPort?: number;
-  /** The gate's own chat. T15 gives the Telegram one here when there is a token for it. */
+  /** Tests only: a fake chat. With one, Telegram is never used. */
   chat?: ChatPort;
+  /** The token of the gate's Telegram bot. Without one, or with an empty one, there is no chat. */
+  telegramToken?: string;
+  /** Tests only: the port of a fake Telegram server, as `googleTestPort` is for Google. */
+  telegramTestPort?: number;
   /** The console. */
   say?: (line: string) => void;
 };
 
+/** The gate's Telegram chat, as its chat port. */
+function telegramChat(
+  token: string,
+  paths: Layout,
+  onFault: ReturnType<typeof faultReporter>,
+  testPort: number | undefined,
+) {
+  const chatId = () => knownUser(paths.settings)?.chatId;
+  let telegram: TelegramChat;
+  try {
+    telegram = new TelegramChat({
+      token,
+      chatId,
+      offsetPath: paths.chatOffset,
+      onFault,
+      testPort,
+    });
+  } catch {
+    // Without the error, so that nothing of the token can come with it.
+    throw new Error(
+      'TELEGRAM_BOT_TOKEN is not a Telegram bot token. Copy it again from @BotFather, with nothing before or after it, or leave it out.',
+    );
+  }
+  let closing = false;
+  const port: ChatPort = {
+    send: (text) => telegram.send(text),
+    // Once closing, a message is never done with. The adapter then asks for no more, and as this
+    // one is not confirmed, a "stop" comes again at the next start.
+    onMessage: (handler) =>
+      telegram.onMessage((message) => (closing ? new Promise(() => {}) : handler(message))),
+  };
+  return { port, stopTaking: () => void (closing = true), close: () => telegram.close() };
+}
+
 export async function startGate(options: GateOptions): Promise<RunningGate> {
-  const { home, clock = realClock, connector, chat, googleTestPort } = options;
+  const { home, clock = realClock, connector, googleTestPort } = options;
+  const { telegramToken, telegramTestPort } = options;
   const say = options.say ?? ((line: string) => console.error(line));
   const paths = layout(home);
   checkLocations(paths);
   if (!existsSync(paths.folders.state)) {
     throw new Error(`Inky is not set up in ${home}. Run "pnpm run init" first.`);
   }
-  if (Buffer.byteLength(paths.socket) > MAX_SOCKET_PATH) {
-    throw new Error(`The path of INKY_HOME is too long for a socket: ${paths.socket}`);
+  for (const socket of [paths.socket, paths.stopSocket]) {
+    if (Buffer.byteLength(socket) > MAX_SOCKET_PATH) {
+      throw new Error(`The path of INKY_HOME is too long for a socket: ${socket}`);
+    }
   }
   for (const folder of Object.values(paths.folders)) ownFolder(folder);
   const release = lockHome(paths.folders.state);
+  let telegram: ReturnType<typeof telegramChat> | undefined;
+  let stopSocket: StopServer | undefined;
 
   try {
+    if (!options.chat && telegramToken) {
+      const onFault = faultReporter(clock, say);
+      telegram = telegramChat(telegramToken, paths, onFault, telegramTestPort);
+    }
+    const chat = options.chat ?? telegram?.port;
     const log = reportingLog(new ActionLog(paths.log, clock), clock, say);
     const guard = new CalendarGuard(new StopState(paths.stop, clock));
     const config = { policyPath: paths.policy, settingsPath: paths.settings };
@@ -315,7 +368,9 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     });
     const route =
       chat && new ChatRoute({ gate, port: chat, clock, log, settingsPath: paths.settings });
-    // T15: listen on control/stop.sock here, and call `route.stopFromRelay()` for any bytes.
+    stopSocket = await serveStop(paths.stopSocket, () =>
+      route ? route.stopFromRelay() : gate.stop('relay').saved,
+    );
 
     // Left by a gate that did not end cleanly. The lock says that no other gate is using it.
     if (lstatSync(paths.socket, { throwIfNoEntry: false })) unlinkSync(paths.socket);
@@ -330,7 +385,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     }
     if (!chat) {
       say(
-        'No chat is connected: nothing that needs your approval can run, and "stop" and "start" cannot be sent.',
+        'No chat is connected (no TELEGRAM_BOT_TOKEN): nothing that needs your approval can run, "start" cannot be sent, and "stop" only through control/stop.sock.',
       );
     }
     if (gate.stopped) say('Inky is stopped.');
@@ -344,6 +399,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     const timer = setInterval(tick, TICK_MS);
     const close = async () => {
       clearInterval(timer);
+      telegram?.stopTaking();
       route?.close();
       const served = server.close();
       // A write under way ends here, as unknown.
@@ -356,6 +412,8 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       if (!(await endsWithin(ended(), CLOSE_WAIT_MS))) {
         say('Inky ends before all it had begun has finished. Check your calendar and the log.');
       }
+      // Last, so that a "stop" is taken and what is under way is told until then.
+      await Promise.all([stopSocket?.close(), telegram?.close()]);
       try {
         release();
       } catch (error) {
@@ -372,6 +430,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       close: () => (closing ??= close()),
     };
   } catch (error) {
+    await Promise.all([stopSocket?.close(), telegram?.close()]);
     try {
       release();
     } catch {
@@ -415,7 +474,10 @@ async function main(command: string | undefined): Promise<void> {
   if (command === 'init') {
     for (const line of init(home)) console.log(line);
   } else if (command === 'gate') {
-    endOnSignals(await startGate({ home }));
+    const telegramToken = process.env['TELEGRAM_BOT_TOKEN'];
+    // So that nothing else in this process gets it.
+    delete process.env['TELEGRAM_BOT_TOKEN'];
+    endOnSignals(await startGate({ home, telegramToken }));
   } else {
     throw new Error('use "init" or "gate"');
   }

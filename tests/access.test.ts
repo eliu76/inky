@@ -290,9 +290,9 @@ describe("the assistant's container (R2.6)", () => {
     }
     expect(tree(paths.folders.run)).toEqual(['inky.sock', 'relay.js']);
     expect(tree(paths.folders.config)).toEqual(['policy.yaml', 'settings.yaml']);
-    for (const name of tree(home).filter((name) => name.endsWith('.sock'))) {
-      expect(name).toBe(join('run', 'inky.sock'));
-    }
+    // The socket that takes "stop" is in control/, which no mount reaches.
+    const sockets = tree(home).filter((name) => name.endsWith('.sock'));
+    expect(sockets).toEqual([join('control', 'stop.sock'), join('run', 'inky.sock')]);
   });
 });
 

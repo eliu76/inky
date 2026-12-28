@@ -103,6 +103,8 @@ const CHAT_EXPORTS = [
   'TelegramSendError',
   'TelegramChat',
 ];
+/** These listen, for the assistant and for "stop": of `node:net` they have only what that takes. */
+const LISTENS = ['server/mcp.ts', 'server/stop-socket.ts'];
 /** Every list above that lets something through, under the name that a failure shows. */
 const LISTS: Record<string, string[]> = {
   'network files': NETWORK,
@@ -113,9 +115,8 @@ const LISTS: Record<string, string[]> = {
   process: PROCESS,
   ...COMPUTED,
   'exports of the chat': CHAT_EXPORTS,
+  'files that listen': LISTENS,
 };
-/** The server listens for the assistant: of `node:net` it may have only what that takes. */
-const LISTENS = 'server/mcp.ts';
 
 /** True for an import of `createServer`, and of the type `Socket`, and of nothing else. */
 function onlyListens(node: ts.ImportDeclaration): boolean {
@@ -328,7 +329,7 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
 
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause;
-        const listening = file === LISTENS && onlyListens(node);
+        const listening = onlyListens(node) && allows(LISTENS, file);
         const calendar = imports(node.moduleSpecifier, valuesTaken(node), listening);
         if (calendar && gate && clause && !clause.isTypeOnly) {
           if (clause.name) values.add(clause.name.text);
@@ -448,6 +449,16 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     expect(unused).toEqual([]);
   });
 
+  test('only the start of the program knows the name of the Telegram token', () => {
+    const files = readdirSync(source, { recursive: true, encoding: 'utf8' });
+    const naming = files.filter(
+      (name) =>
+        name.endsWith('.ts') &&
+        /\[['"`]TELEGRAM_BOT_TOKEN/.test(readFileSync(join(source, name), 'utf8')),
+    );
+    expect(naming).toEqual(['main.ts']);
+  });
+
   test('the chat connection, which may send requests, has no other method', () => {
     expect(Reflect.ownKeys(TelegramChat)).toEqual(['length', 'name', 'prototype']);
     const methods = ['constructor', 'onMessage', 'send', 'close'];
@@ -534,6 +545,13 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['gate/connect.ts', "import net from 'net';"],
     ['server/mcp.ts', "import { connect as raw } from 'node:net';"],
     ['server/mcp.ts', "import { createServer, Socket } from 'node:net';"],
+    ['server/stop-socket.ts', "import { connect } from 'node:net';"],
+    ['server/stop-socket.ts', "import { createServer, Socket } from 'node:net';"],
+    ['server/stop-socket.ts', "import * as net from 'node:net';"],
+    ['server/stop-socket.ts', "import http from 'node:http';"],
+    ['server/stop-socket.ts', "import { ChatRoute } from '../gate/chat.ts';"],
+    ['server/stop-socket.ts', "import { TelegramChat } from '../chat/telegram.ts';"],
+    ['server/other.ts', "import { createServer } from 'node:net';"],
     ['server/mcp.ts', "import * as net from 'node:net';"],
     ['server/mcp.ts', "export { connect } from 'node:net';"],
     ['server/mcp.ts', "const net = await import('node:net');"],
@@ -742,6 +760,7 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ],
     ['main.ts', 'serveAssistant(assistantApi(gate), path);'],
     ['server/mcp.ts', "import { createServer, type Socket } from 'node:net';"],
+    ['server/stop-socket.ts', "import { createServer, type Socket } from 'node:net';"],
     ['calendar/google.ts', 'const signal: AbortSignal = AbortSignal.timeout(200);'],
     ['server/mcp.ts', "import { Server } from '@modelcontextprotocol/sdk/server/index.js';"],
     ['gate/gate.ts', 'structuredClone({}); queueMicrotask(run); items[0]; items["a b"];'],

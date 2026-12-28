@@ -5,7 +5,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { ChatMessage, ChatPort, Clock } from '../types.ts';
-import type { AnswerResult, AskRequest, AskUserResult, Gate } from './gate.ts';
+import type { AnswerResult, AskRequest, AskUserResult, Gate, StopOutcome } from './gate.ts';
 import { Undeliverable } from './gate.ts';
 import type { ActionLog, LogDecision } from './log.ts';
 import {
@@ -27,9 +27,10 @@ export const STRANGER_SUMMARY_MS = 60_000;
 export const TOO_LONG_NOTICE_MS = 15 * 60_000;
 
 const ANSWER = /^(yes|no) (\d{6})$/i;
-const EDGES = /^[\s\p{P}]+|[\s\p{P}]+$/gu;
+/** One character that may stand before or after a word. */
+const EDGE = /[\s\p{P}]/u;
 /** For "stop" only: symbols too, with the selector that makes one an emoji. */
-const STOP_EDGES = /^[\s\p{P}\p{S}\uFE0F]+|[\s\p{P}\p{S}\uFE0F]+$/gu;
+const STOP_EDGE = /[\s\p{P}\p{S}\uFE0F]/u;
 /**
  * How far the chat's clock and the gate's are taken to differ at most. Generous, because doubt
  * costs the user only a second "start".
@@ -42,6 +43,52 @@ const OLD_START =
 const BAD_SETTINGS = 'the settings file is invalid. Fix it, then send "start" again.';
 
 const CLOSING = 'Inky is shutting down, so that message was not taken.';
+const FORWARDED =
+  'That message was not taken, because it is forwarded or quoted. Type the words yourself in a new message.';
+/** So that many such messages, or an answer that came back, cannot set off a stream of answers. */
+export const FORWARDED_NOTICE_MS = 10_000;
+
+/** How often the console is told of the same fault of the chat connection, at most. */
+export const CHAT_FAULT_MS = 60_000;
+/** For the console, by what the chat connection reports. */
+export const CHAT_FAULTS = {
+  unreachable: "Telegram cannot be reached. Check this computer's internet connection.",
+  not_authorised: 'Telegram refused the bot. Check TELEGRAM_BOT_TOKEN, then restart Inky.',
+  another_poller:
+    'Another program is reading the messages of this bot. End it: each Inky needs a bot of its own.',
+  too_many_requests: 'Telegram asks Inky to slow down. Wait a few minutes.',
+  server_error: 'Telegram has a fault of its own. Wait: Inky keeps trying.',
+  bad_reply: 'A reply of Telegram could not be read. If this goes on, restart Inky.',
+  bad_update:
+    'Something from Telegram could not be read. If Inky did not answer you, send it again.',
+  messages_missed: 'Messages were lost. A "stop" may have been missed: send it again.',
+  handler_failed: 'A message was not handled. Send it again.',
+  offset_unreadable:
+    'state/telegram.json cannot be read, so old messages may come again. If this is said at every start, delete that file.',
+  offset_not_saved:
+    'state/telegram.json cannot be written, so old messages may come again. Check the disk.',
+};
+
+const FAULT_WORDS = new Map(Object.entries(CHAT_FAULTS));
+
+/** Tells faults in the words above, the same one seldom, but lost messages every time. */
+export function faultReporter(clock: Clock, say: (line: string) => void) {
+  const toldAt = new Map<keyof typeof CHAT_FAULTS, number>();
+  return (fault: keyof typeof CHAT_FAULTS): void => {
+    const now = clock.monotonicMs();
+    const last = toldAt.get(fault);
+    const soon = last !== undefined && now - last < CHAT_FAULT_MS;
+    if (soon && fault !== 'messages_missed') return;
+    toldAt.set(fault, now);
+    say(FAULT_WORDS.get(fault)!);
+  };
+}
+
+/** The user by the settings as they are now, else by the last that were valid. */
+export function knownUser(settingsPath: string): Readonly<Settings['user']> | undefined {
+  const loaded = loadSettings(settingsPath);
+  return loaded.ok ? loaded.settings.user : lastValidUser(settingsPath);
+}
 
 export class ChatRoute {
   #gate: Gate;
@@ -64,6 +111,7 @@ export class ChatRoute {
   #restarted: boolean;
   #strangersLoggedAt?: number;
   #strangersUnlogged = 0;
+  #forwardedToldAt?: number;
   /** By action: when the user was last told that its question was too long. */
   #tooLongAt = new Map<string, number>();
   /** By code: what each question is about, in gate words only. */
@@ -161,11 +209,11 @@ export class ChatRoute {
 
   /**
    * The only thing the relay from the assistant chat may call (T15). It can only stop, and needs
-   * no settings.
+   * no settings. False if a restart might not come up stopped.
    */
-  stopFromRelay(): void {
+  stopFromRelay(): boolean {
     this.#noteStop();
-    this.#start(this.#turnOff('relay'));
+    return this.#turnOff('relay');
   }
 
   /**
@@ -237,18 +285,22 @@ export class ChatRoute {
   #receive(message: ChatMessage): void {
     const loaded = loadSettings(this.#settingsPath);
     // With no valid settings ever read, nobody is known to be the user.
-    const user = loaded.ok ? loaded.settings.user : lastValidUser(this.#settingsPath);
+    const user = knownUser(this.#settingsPath);
     const ignored = user ? reasonToIgnore(message, user) : 'settings_invalid';
     if (ignored) {
       const stranger = !user || ignored === 'other_sender' || ignored === 'other_chat';
       if (stranger) return this.#ignoreStranger(ignored);
-      // Not typed by the user in this chat (R4.4), so it is no "start" and gets no reply.
-      return this.#note('chat_ignored', 'refuse', ignored);
+      // Not typed by the user in this chat (R4.4), so it does nothing. Why is said for a
+      // forwarded one only, which the user may have meant to count.
+      this.#note('chat_ignored', 'refuse', ignored);
+      if (ignored === 'forwarded') this.#tellForwarded();
+      return;
     }
 
-    if (message.text.replace(STOP_EDGES, '').toLowerCase() === 'stop') {
+    if (trimmed(message.text, STOP_EDGE).toLowerCase() === 'stop') {
       this.#noteStop(message.sentAt);
-      return this.#start(this.#turnOff('user'));
+      this.#turnOff('user');
+      return;
     }
     if (this.#closing) {
       this.#note('chat_ignored', 'refuse', 'shutting_down');
@@ -260,7 +312,6 @@ export class ChatRoute {
       if (isStart(message.text)) this.#refuseStart(BAD_SETTINGS);
       return;
     }
-    const word = message.text.replace(EDGES, '').toLowerCase();
     // Answers and "start" from before this process began are stale. NaN is stale too.
     const current = message.sentAt >= this.#startedAt;
     if (isStart(message.text)) {
@@ -299,6 +350,14 @@ export class ChatRoute {
     }
     this.#afterStop = Math.max(this.#afterStop, after);
     this.#doubtedStart = undefined;
+  }
+
+  #tellForwarded(): void {
+    const now = this.#clock.monotonicMs();
+    const last = this.#forwardedToldAt;
+    if (last !== undefined && now - last < FORWARDED_NOTICE_MS) return;
+    this.#forwardedToldAt = now;
+    this.#start(this.say(FORWARDED));
   }
 
   /** A "start" the user typed is answered also when it is not accepted. */
@@ -341,9 +400,19 @@ export class ChatRoute {
     this.#countStrangers();
   }
 
-  async #turnOff(source: 'user' | 'relay'): Promise<void> {
-    // In force before the first `await`.
-    const { saved, logged, sent, direct } = this.#gate.stop(source);
+  /** Stops at once, then tells the user. False if the "stop" could not be saved. */
+  #turnOff(source: 'user' | 'relay'): boolean {
+    try {
+      const outcome = this.#gate.stop(source);
+      this.#start(this.#tellStopped(outcome));
+      return outcome.saved;
+    } catch {
+      this.#note('chat_message', 'refuse', 'internal_error');
+      return false;
+    }
+  }
+
+  async #tellStopped({ saved, logged, sent, direct }: StopOutcome): Promise<void> {
     const names = [
       ...sent.map(({ code }) => this.#summaries.get(code) ?? 'an approved action'),
       ...direct,
@@ -439,12 +508,17 @@ export class ChatRoute {
     const lines = ['That did not answer a question, so nothing was changed.'];
     if (this.#gate.stopped) lines.push('Inky is stopped. Send "start" to turn it on.');
     if (open.length === 0) return [...lines, 'There is no open question.'].join('\n');
-    return [
-      ...lines,
-      'Open questions:',
-      ...open,
-      'To answer, send "yes" or "no", one space and one code.',
-    ].join('\n');
+    const reply = (listed: number) =>
+      [
+        ...lines,
+        'Open questions:',
+        ...open.slice(0, listed),
+        ...(listed < open.length ? [`Not listed: ${open.length - listed} more.`] : []),
+        'To answer, send "yes" or "no", one space and one code.',
+      ].join('\n');
+    let listed = open.length;
+    while (listed > 0 && reply(listed).length > MAX_MESSAGE_LENGTH) listed--;
+    return reply(listed);
   }
 
   /** Never holds the text of a message (R6.1). */
@@ -463,10 +537,19 @@ export class ChatRoute {
   }
 }
 
+/** `text` without the characters of `edge` at its two ends. Takes time in step with its length. */
+function trimmed(text: string, edge: RegExp): string {
+  // Not one pattern for the end: on a long run inside a text it takes quadratically long.
+  const characters = [...text];
+  const inside = (one: string) => !edge.test(one);
+  const from = characters.findIndex(inside);
+  return from < 0 ? '' : characters.slice(from, characters.findLastIndex(inside) + 1).join('');
+}
+
 /** Telegram sends "/start" by itself when a bot is opened, so that is not one (R5.7). */
 function isStart(text: unknown): boolean {
   if (typeof text !== 'string' || /^[\s\p{P}]*[/／]/u.test(text)) return false;
-  return text.replace(EDGES, '').toLowerCase() === 'start';
+  return trimmed(text, EDGE).toLowerCase() === 'start';
 }
 
 function reasonToIgnore(message: ChatMessage, user: Readonly<Settings['user']>): string | null {

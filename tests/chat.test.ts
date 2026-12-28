@@ -13,8 +13,15 @@ import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import type { Proposal } from '../src/gate/approvals.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
-import { ChatRoute, DELIVERY_TIMEOUT_MS } from '../src/gate/chat.ts';
-import { tooLongNotice } from '../src/gate/message.ts';
+import {
+  CHAT_FAULT_MS,
+  CHAT_FAULTS,
+  ChatRoute,
+  DELIVERY_TIMEOUT_MS,
+  faultReporter,
+  FORWARDED_NOTICE_MS,
+} from '../src/gate/chat.ts';
+import { MAX_MESSAGE_LENGTH, tooLongNotice } from '../src/gate/message.ts';
 import { Gate, type AskRequest, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
 import { loadSettings, parseSettings } from '../src/gate/settings.ts';
@@ -198,7 +205,6 @@ describe('only the user, in the private gate chat (R4.1, R4.3, R4.4)', () => {
     ['another chat', 'other_chat', (text) => chat.receive({ text, chatId: '7' })],
     ['a group', 'other_chat', (text) => chat.group(text)],
     ['a chat not private', 'not_private', (text) => chat.receive({ text, isPrivate: false })],
-    ['forwarded text', 'forwarded', (text) => chat.forwarded(text)],
     ['an edited message', 'edited', (text) => chat.edited(text)],
   ];
 
@@ -216,6 +222,44 @@ describe('only the user, in the private gate chat (R4.1, R4.3, R4.4)', () => {
     expect(gate.openQuestions()).toHaveLength(1);
     expect(logText()).not.toContain('private words');
     expect(logText()).not.toContain(code);
+  });
+
+  test('forwarded text changes nothing, and the user is told why, not too often', async () => {
+    const code = await ask();
+    const why =
+      'That message was not taken, because it is forwarded or quoted. Type the words yourself in a new message.';
+    for (const text of [`yes ${code}`, `no ${code}`, 'stop', 'start', 'private words']) {
+      await chat.forwarded(text);
+      await route.idle();
+      expect(entries().at(-1)).toMatchObject({ action: 'chat_ignored', rule: 'forwarded' });
+    }
+    expect(changes).toEqual([]);
+    expect(switched()).toEqual([]);
+    expect(gate.stopped).toBe(false);
+    expect(gate.openQuestions()).toHaveLength(1);
+    expect(chat.sent.slice(1)).toEqual([why]);
+    expect(logText()).not.toContain('private words');
+
+    clock.advance(FORWARDED_NOTICE_MS - 1);
+    await chat.forwarded(why);
+    await route.idle();
+    expect(chat.sent).toHaveLength(2);
+    clock.advance(1);
+    await chat.forwarded(why);
+    await route.idle();
+    expect(chat.sent.slice(1)).toEqual([why, why]);
+  });
+
+  test.each<[string, object]>([
+    ['another account', { senderId: '7', chatId: '7' }],
+    ['another sender', { senderId: '7' }],
+    ['another chat', { chatId: '7' }],
+    ['a group', { chatId: '-3', isPrivate: false }],
+    ['a chat not private', { isPrivate: false }],
+  ])('a forwarded message of %s gets no answer', async (_, from) => {
+    await chat.receive({ text: 'yes 123456', forwarded: true, ...from });
+    await route.idle();
+    expect(chat.sent).toEqual([]);
   });
 
   test.each([
@@ -278,6 +322,17 @@ describe('an answer that names no one open question (R3.9)', () => {
       expect(entries().at(-1)!.decision).toBe('refuse');
     },
   );
+
+  test('the list never exceeds one message, and says how many are left out', async () => {
+    const open = Array.from({ length: 1000 }, (_, n) => ({ code: String(100_000 + n) }));
+    vi.spyOn(gate, 'openQuestions').mockReturnValue(open as never);
+    await say('hello');
+    const text = chat.sent.at(-1)!;
+    expect(text.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+    expect(text.length).toBeGreaterThan(MAX_MESSAGE_LENGTH - 40);
+    const listed = text.split('\n').filter((line) => line.endsWith(': a question')).length;
+    expect(text).toContain(`\nNot listed: ${1000 - listed} more.\nTo answer,`);
+  });
 
   test('with nothing open it says so', async () => {
     await say('yes');
@@ -668,6 +723,46 @@ describe('settings (plan 3.8)', () => {
     writeFileSync(settingsPath, example);
     await say(`yes ${code}`);
     expect(changes).toHaveLength(1);
+  });
+});
+
+describe('a text of any length is trimmed in bounded time', () => {
+  // Each took seconds to minutes with one pattern for both ends.
+  test.each([' ', '.', '!', '\u{1F600}'])('a long run of %j inside a text', async (edge) => {
+    const run = edge.repeat(50_000);
+    const before = performance.now();
+    await say(`a${run}a`);
+    await say(`${run}start${run}a`);
+    expect(performance.now() - before).toBeLessThan(1000);
+    expect(switched()).toEqual([]);
+  });
+
+  test('"stop" is still found between long runs, also of emoji', async () => {
+    await say(`${'\u{1F6D1}'.repeat(50_000)} STOP ${'!'.repeat(50_000)}`);
+    expect(gate.stopped).toBe(true);
+  });
+});
+
+describe('faults of the chat connection', () => {
+  test('the same one is told once a minute, lost messages every time', () => {
+    const told: string[] = [];
+    const report = faultReporter(clock, (line) => told.push(line));
+    report('unreachable');
+    report('unreachable');
+    report('server_error');
+    clock.advance(CHAT_FAULT_MS - 1);
+    report('unreachable');
+    expect(told).toEqual([CHAT_FAULTS.unreachable, CHAT_FAULTS.server_error]);
+    clock.advance(1);
+    report('unreachable');
+    report('messages_missed');
+    report('messages_missed');
+    expect(told.slice(2)).toEqual([
+      CHAT_FAULTS.unreachable,
+      CHAT_FAULTS.messages_missed,
+      CHAT_FAULTS.messages_missed,
+    ]);
+    expect(CHAT_FAULTS.messages_missed).toContain('"stop" may have been missed: send it again');
   });
 });
 

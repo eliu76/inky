@@ -29,6 +29,8 @@ describe('version control exclusions (R6.6)', () => {
     'state/undo.json',
     'limit.json',
     'state/limit.json',
+    'telegram.json',
+    'state/telegram.json',
     'settings.yaml',
     'config/settings.yaml',
     'inky.sock',
