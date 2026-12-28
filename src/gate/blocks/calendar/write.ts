@@ -6,10 +6,10 @@
 // "yes". Each create, move and cancel is recorded around its write, so that it can be undone.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { CalendarError, type CalendarConnection, type CalEvent } from '../calendar/types.ts';
-import type { Clock, Failure, GateResponse, Refusal } from '../types.ts';
-import { formatRfc3339, parseRfc3339 } from '../time.ts';
-import type { FrozenProposal, Proposal } from './approvals.ts';
+import { CalendarError, type CalendarConnection, type CalEvent } from '../../../calendar/types.ts';
+import type { Clock, Failure, GateResponse, Refusal } from '../../../types.ts';
+import { formatRfc3339, parseRfc3339 } from '../../../time.ts';
+import type { FrozenProposal, Proposal } from '../../approvals.ts';
 import {
   cut,
   inTurns,
@@ -18,18 +18,32 @@ import {
   ownTurn,
   TooManyEvents,
   TooMuchToRead,
-} from './bounds.ts';
-import type { CalendarGuard, Operation } from './calendar-guard.ts';
-import { StoppedError } from './calendar-guard.ts';
-import { decide } from './decide.ts';
-import type { AskRequest, AskUserResult, ConfigPaths, Executor, Prepared, Ruled } from './gate.ts';
-import { limitRule, type Limited, type Place } from './limit.ts';
-import type { LogEntry } from './log.ts';
-import { limitReason, shortened, shown, span, summarise, type QuestionContext } from './message.ts';
-import { loadPolicy, type Policy } from './policy.ts';
+} from '../../bounds.ts';
+import type { CalendarGuard, Operation } from '../../calendar-guard.ts';
+import { StoppedError } from '../../calendar-guard.ts';
+import { decide } from '../../decide.ts';
+import type {
+  AskRequest,
+  AskUserResult,
+  ConfigPaths,
+  Executor,
+  Prepared,
+  Ruled,
+} from '../../gate.ts';
+import { limitRule, type Limited, type Place } from '../../limit.ts';
+import type { LogEntry } from '../../log.ts';
+import {
+  limitReason,
+  shortened,
+  shown,
+  span,
+  summarise,
+  type QuestionContext,
+} from '../../message.ts';
+import { loadPolicy, type Policy } from '../../policy.ts';
 import { instant, interval, isAllDay, isBusy, isSolo, readAll } from './read.ts';
-import type { OperationRequest } from './requests.ts';
-import { loadSettings, type Settings } from './settings.ts';
+import type { OperationRequest } from '../../requests.ts';
+import { loadSettings, type Settings } from '../../settings.ts';
 import type { UndoStore } from './undo.ts';
 
 export type ReadOnlyCalendar = Readonly<Pick<CalendarConnection, 'getEvent' | 'listEvents'>>;

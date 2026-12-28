@@ -23,7 +23,7 @@ import {
 } from '../src/calendar/google.ts';
 import type { CalEvent } from '../src/calendar/types.ts';
 import { CalendarGuard, StoppedError } from '../src/gate/calendar-guard.ts';
-import { interval, isBusy, isSolo } from '../src/gate/read.ts';
+import { interval, isBusy, isSolo } from '../src/gate/blocks/calendar/read.ts';
 
 const ZONE = 'America/Los_Angeles';
 const START = '2026-03-03T10:00:00-08:00';

@@ -79,8 +79,8 @@ const COMPUTED: Record<string, string[]> = {
     'ASKED_AGAIN[context.again]',
   ],
   'gate/requests.ts': ['schemas[operation]', 'schemas[name]'],
-  'gate/undo.ts': ['all[at]'],
-  'gate/write.ts': [
+  'gate/blocks/calendar/undo.ts': ['all[at]'],
+  'gate/blocks/calendar/write.ts': [
     'CALENDAR_FAILED[kind]',
     'ID_LETTERS[byte % 32]',
     'CALENDAR_FAILED[error.kind]',

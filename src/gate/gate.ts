@@ -22,10 +22,10 @@ import { ChangeLimit, countPathBeside, LIMIT_RULE, type Limited } from './limit.
 import type { ActionLog, LogEntry } from './log.ts';
 import type { QuestionContext } from './message.ts';
 import { loadPolicy, type Policy } from './policy.ts';
-import { read, type ReadRequest, type Reading } from './read.ts';
+import { read, type ReadRequest, type Reading } from './blocks/calendar/read.ts';
 import { parseRequest, schemas, whyInvalid, type OperationName } from './requests.ts';
 import { loadSettings, type Settings } from './settings.ts';
-import { runUndo, undoCheck, UndoStore } from './undo.ts';
+import { runUndo, undoCheck, UndoStore } from './blocks/calendar/undo.ts';
 import {
   runWrite,
   UNCHANGED,
@@ -34,7 +34,7 @@ import {
   type OneWrite,
   type ReadOnlyCalendar,
   type WriteContext,
-} from './write.ts';
+} from './blocks/calendar/write.ts';
 
 /**
  * The name under which the server hands over a message that it turned down, so that it is logged.

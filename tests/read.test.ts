@@ -20,7 +20,7 @@ import {
 import { CalendarGuard, type Operation } from '../src/gate/calendar-guard.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';
-import { MAX_LIST_BYTES, MAX_PAGES, VIEWS_PER_TURN } from '../src/gate/read.ts';
+import { MAX_LIST_BYTES, MAX_PAGES, VIEWS_PER_TURN } from '../src/gate/blocks/calendar/read.ts';
 import { StopState } from '../src/gate/stop.ts';
 import type { EventView, GateResponse } from '../src/types.ts';
 

@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -230,7 +231,10 @@ test('the gate is the same with, without and with hostile instructions (R13.11)'
 
 test('nothing of the gate, the server or the chat knows of the instructions', () => {
   for (const folder of ['src/gate', 'src/server', 'src/calendar', 'src/chat']) {
-    for (const name of readdirSync(join(root, folder))) {
+    for (const name of readdirSync(join(root, folder), {
+      recursive: true,
+      encoding: 'utf8',
+    }).filter((one) => statSync(join(root, folder, one)).isFile())) {
       expect(file(`${folder}/${name}`), name).not.toMatch(/instructions\.md|inky-config/);
     }
   }

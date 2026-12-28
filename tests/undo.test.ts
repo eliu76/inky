@@ -28,7 +28,7 @@ import { ChatRoute } from '../src/gate/chat.ts';
 import { Gate } from '../src/gate/gate.ts';
 import { ActionLog, RuntimeLocationError, type LogEntry } from '../src/gate/log.ts';
 import { StopState } from '../src/gate/stop.ts';
-import { type Outcome, UndoStore } from '../src/gate/undo.ts';
+import { type Outcome, UndoStore } from '../src/gate/blocks/calendar/undo.ts';
 import type { GateResponse } from '../src/types.ts';
 
 /**

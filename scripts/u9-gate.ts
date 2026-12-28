@@ -23,7 +23,7 @@ import { addDays, formatRfc3339, fromLocal, localDate, weekdayOf } from '../src/
 
 /**
  * No calendar that Google knows. Undo records name their calendar, so those of U9 are refused on
- * the real one (src/gate/undo.ts).
+ * the real one (src/gate/blocks/calendar/undo.ts).
  */
 const CALENDAR_ID = 'u9-made-up';
 

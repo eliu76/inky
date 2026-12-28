@@ -1,8 +1,8 @@
 // Reading the calendar and finding free time (R7.1-R7.5). Nothing here decides whether it may:
 // the gate does that first. Every request goes through the guard operation it is given (R5.4).
 
-import type { CalEvent, EventTime } from '../calendar/types.ts';
-import type { EventView } from '../types.ts';
+import type { CalEvent, EventTime } from '../../../calendar/types.ts';
+import type { EventView } from '../../../types.ts';
 import {
   addDays,
   formatRfc3339,
@@ -13,7 +13,7 @@ import {
   parseRfc3339,
   startOfDay,
   workingWindows,
-} from '../time.ts';
+} from '../../../time.ts';
 import {
   cut,
   inTurns,
@@ -25,10 +25,10 @@ import {
   readBound,
   TooManyEvents,
   TooMuchToRead,
-} from './bounds.ts';
-import type { Operation } from './calendar-guard.ts';
-import { schemas, type OperationRequest } from './requests.ts';
-import type { Settings } from './settings.ts';
+} from '../../bounds.ts';
+import type { Operation } from '../../calendar-guard.ts';
+import { schemas, type OperationRequest } from '../../requests.ts';
+import type { Settings } from '../../settings.ts';
 import type { ReadOnlyCalendar } from './write.ts';
 
 /** More pages than this is refused: part of a calendar must never pass for all of it. */

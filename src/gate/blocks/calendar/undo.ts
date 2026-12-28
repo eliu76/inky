@@ -25,24 +25,24 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
-import type { CalEvent } from '../calendar/types.ts';
-import { formatRfc3339, parseRfc3339 } from '../time.ts';
-import type { Clock, GateResponse } from '../types.ts';
-import type { FrozenProposal, Proposal } from './approvals.ts';
-import { MAX_UNDO_BYTES, oversized, ownTurn } from './bounds.ts';
-import { decide } from './decide.ts';
-import type { Ruled } from './gate.ts';
-import { limitRule, type Limited, type Place } from './limit.ts';
-import { assertRuntimeLocation } from './log.ts';
+import type { CalEvent } from '../../../calendar/types.ts';
+import { formatRfc3339, parseRfc3339 } from '../../../time.ts';
+import type { Clock, GateResponse } from '../../../types.ts';
+import type { FrozenProposal, Proposal } from '../../approvals.ts';
+import { MAX_UNDO_BYTES, oversized, ownTurn } from '../../bounds.ts';
+import { decide } from '../../decide.ts';
+import type { Ruled } from '../../gate.ts';
+import { limitRule, type Limited, type Place } from '../../limit.ts';
+import { assertRuntimeLocation } from '../../log.ts';
 import {
   NOT_RESTORED,
   VISIBILITY_NOT_RESTORED,
   visibilityLost,
   type Restoring,
-} from './message.ts';
+} from '../../message.ts';
 import { instant, isSolo } from './read.ts';
-import { schemas } from './requests.ts';
-import type { Settings } from './settings.ts';
+import { schemas } from '../../requests.ts';
+import type { Settings } from '../../settings.ts';
 import {
   askFor,
   failed,
