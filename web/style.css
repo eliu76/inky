@@ -1,37 +1,22 @@
 /* The colours, type and shapes of design/style.md; the layout of design B. */
 :root {
   color-scheme: light dark;
-  --bg: #f6f2ea;
-  --surface: #ffffff;
-  --ink: #13262f;
-  --muted: #4a5d66;
-  --accent: #0b6e7f;
-  --line: #6e828b;
-  --allow: #1f6b3b;
-  --ask: #835000;
-  --refuse: #a82a2a;
-  --tide: #e2eeec;
+  --bg: light-dark(#f6f2ea, #0e1a20);
+  --surface: light-dark(#ffffff, #17272f);
+  --ink: light-dark(#13262f, #eef3f2);
+  --muted: light-dark(#4a5d66, #a9bcc2);
+  --accent: light-dark(#0b6e7f, #5cc8d6);
+  --line: light-dark(#6e828b, #6f8791);
+  --allow: light-dark(#1f6b3b, #6fd394);
+  --ask: light-dark(#835000, #f2b84b);
+  --refuse: light-dark(#a82a2a, #ff8f85);
+  --tide: light-dark(#e2eeec, #12313a);
   --rule: color-mix(in srgb, var(--line) 40%, transparent);
   --sans: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --width: 680px;
   --gutter: 64px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0e1a20;
-    --surface: #17272f;
-    --ink: #eef3f2;
-    --muted: #a9bcc2;
-    --accent: #5cc8d6;
-    --line: #6f8791;
-    --allow: #6fd394;
-    --ask: #f2b84b;
-    --refuse: #ff8f85;
-    --tide: #12313a;
-  }
-}
-
 * {
   box-sizing: border-box;
 }
@@ -76,11 +61,7 @@ code {
   font-variant-numeric: tabular-nums;
   font-size: 0.9375em;
 }
-.sprite {
-  position: absolute;
-  width: 0;
-  height: 0;
-}
+.sprite,
 .quiet-heading {
   position: absolute;
   width: 1px;
@@ -169,11 +150,14 @@ button {
 .state .unknown::before {
   border-style: dotted;
 }
-.warnings {
-  padding: 0 12px;
+.warnings,
+.group {
   color: var(--muted);
   font-size: 0.875rem;
   line-height: 1.35;
+}
+.warnings {
+  padding: 0 12px;
 }
 .warnings li {
   margin-top: 4px;
@@ -224,9 +208,6 @@ nav .close {
   margin: 24px 0 4px;
   padding: 16px 12px 0;
   border-top: 1px solid var(--rule);
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.35;
 }
 .group b {
   display: block;
@@ -253,7 +234,9 @@ main {
   font-size: 1rem;
 }
 .note,
-.sub {
+.sub,
+.why,
+.asked {
   color: var(--muted);
   font-size: 0.875rem;
 }
@@ -280,12 +263,9 @@ details summary {
 summary::-webkit-details-marker {
   display: none;
 }
-details .hide,
+details:not([open]) .hide,
 details[open] .show {
   display: none;
-}
-details[open] .hide {
-  display: inline;
 }
 details[open] .ico {
   transform: rotate(180deg);
@@ -346,8 +326,6 @@ li:last-child > .cell {
 }
 .why {
   margin-left: 8px;
-  color: var(--muted);
-  font-size: 0.875rem;
 }
 
 /* How an action ended: words, a shape and a border, so that colour is never alone. */
@@ -466,7 +444,6 @@ li:last-child > .cell {
 }
 .above > * {
   font-size: 1.9375rem;
-  line-height: 1.2;
 }
 .above h2 {
   color: var(--accent);
@@ -503,10 +480,6 @@ li:last-child > .cell {
 .q h3 {
   margin: 12px 0 4px;
   font-size: 1.5625rem;
-}
-.asked {
-  color: var(--muted);
-  font-size: 0.875rem;
 }
 .where {
   margin-top: 16px;
@@ -590,7 +563,6 @@ li:last-child > .cell {
     margin: 0;
     padding: 12px;
     overflow: auto;
-    border: 0;
     border-top: 6px solid var(--accent);
     border-radius: 16px 16px 0 0;
     background: var(--surface);
