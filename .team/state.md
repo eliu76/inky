@@ -44,7 +44,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T15 | done | reviewer | 5 | T15a (adapter): review 4 FAIL: all flood targets met, but an update without a number can hold up "stop" without end; rework 4 finished, lead's run in a clean copy: 2639 pass, 1 skipped, 29 of 29 blocked; review 5 FAIL on one point: with no number known, a "stop" can be dropped untold (needs updates without numbers); rework 5 built, lead's run: 2707 pass, 1 skipped, 29 of 29 blocked; done, PASS (6th review). T15b (wiring in `main.ts`, stop socket, `gate/chat.ts`): done, PASS (1st review), 2533 pass, 29 of 29 blocked, "stop" answered in at most 20 ms. T15c (NanoClaw files, setup guide): built and simplified, lead's run without tests/telegram.test.ts: 2410 pass, both patches apply to a clean copy; review 1 FAIL on the guide only (three steps); patches and relay hold; done, PASS (2nd review), 2633 pass, 29 of 29 blocked |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | done | lead | 0 | Cleanup of the code, as B0 to B3 and C1 to C6. Open only: the guard against slow trimming (C1, user) |
-| FINAL | review | reviewer | 0 | Full pass over the branch in two halves (tasks/final.md): A gate core and blocks, B calendar, chat, NanoClaw and guide |
+| FINAL | review | reviewer | 0 | Full pass over the branch in two halves (tasks/final.md). B (R7 to R13) PASS: 43 PASS, 0 FAIL, 9 only provable with a real model (U9). A running |
+| F1 | doing | backend-dev | 0 | From the final pass, half B: the assistant's time zone, the README, "Overlaps: none" for `undo_create` (tasks/f1.md) |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | Web UI | todo | user, then pm | 0 | Not specified. Ask the user for design details before any requirement or code |
 
@@ -279,3 +280,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: The part of C1 that goes in with either answer is built now (tasks/c3.md). Open is only the guard against slow trimming and its two tests; it does not hold up the final review, as it is a small removal that can follow by itself.
 - The first C1 patch would have removed two test cases ("a short one stays", "crowded ones ...") besides changing two; the user had been told of one. Both stay, whatever the answer; tasks/c1.patch is not to be applied as it is.
 - 2026-12-28: Milestone 6 done. The final pass is split between two reviewers for speed; together they cover every criterion.
+- 2026-12-28: Final pass, half B: no test notices if the sentence on unclear answers (R13.8) is taken out of the instructions. Not a gate rule: a code is needed whatever the assistant understands. Accepted.
