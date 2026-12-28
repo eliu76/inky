@@ -46,7 +46,7 @@ export type QuestionContext = {
 };
 
 /** More than this are counted, not listed. */
-const MAX_OVERLAPS = 5;
+export const MAX_OVERLAPS = 5;
 
 /** Of a cancelled event that is created again (R8.2). */
 export const NOT_RESTORED =

@@ -2,14 +2,9 @@
 
 import { shortened } from '../../message.ts';
 import { cut, inTurns } from './bounds.ts';
-import { interval, isBusy, writtenTime } from './event.ts';
-import { span } from './question.ts';
-import { readAll, type Source } from './read.ts';
-
-const MAX_LISTED = 5;
-const DAY_MS = 86_400_000;
-/** The last instant that RFC 3339 can write. */
-const LAST_MS = Date.UTC(9999, 11, 31, 23, 59, 59);
+import { earlierFirst, interval, isBusy, writtenTime } from './event.ts';
+import { MAX_OVERLAPS, span } from './question.ts';
+import { readAround, type Source } from './read.ts';
 
 /** Of the title of an overlapping event, in a question, a note or a result. */
 const MAX_OVERLAP_TITLE = 200;
@@ -34,12 +29,7 @@ export async function findOverlaps(
   timeZone: string,
   except?: string,
 ): Promise<Overlaps> {
-  // Two days more on each side: the calendar may place an all-day event by another time zone.
-  const events = await readAll(
-    source,
-    new Date(times.from - 2 * DAY_MS).toISOString(),
-    new Date(Math.min(times.to + 2 * DAY_MS, LAST_MS)).toISOString(),
-  );
+  const events = await readAround(source, times);
   const busy = events.filter((event) => event.id !== except && isBusy(event));
   const timed = await inTurns(source.operation, busy, (event) => ({
     event,
@@ -47,11 +37,11 @@ export async function findOverlaps(
   }));
   const overlapping = timed
     .filter(({ at }) => at.to > at.from && at.from < times.to && at.to > times.from)
-    .sort((a, b) => (a.at.from < b.at.from ? -1 : a.at.from > b.at.from ? 1 : 0));
+    .sort((a, b) => earlierFirst(a.at.from, b.at.from));
   return {
     ids: overlapping.map(({ event }) => event.id),
     // Writing a time in a zone is slow, and others decide how many events there are.
-    listed: overlapping.slice(0, MAX_LISTED).map(({ event, at }) => {
+    listed: overlapping.slice(0, MAX_OVERLAPS).map(({ event, at }) => {
       const start = at.unreadable ? undefined : writtenTime(at.from, timeZone);
       const end = at.unreadable ? undefined : writtenTime(at.to, timeZone);
       return {

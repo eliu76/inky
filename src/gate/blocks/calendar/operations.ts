@@ -3,12 +3,12 @@
 
 import { z } from 'zod';
 import type { SendUpdates, Visibility } from '../../../calendar/types.ts';
-import { isDate, parseRfc3339 } from '../../../time.ts';
+import { DAY_MS, isDate, parseRfc3339 } from '../../../time.ts';
 import type { DeepReadonly } from '../../approvals.ts';
 import { id, OUTSIDE } from '../../block.ts';
 import { guest } from '../../settings.ts';
 
-const MAX_LIST_MS = 31 * 86_400_000;
+const MAX_LIST_MS = 31 * DAY_MS;
 /** Longer than any real RFC 3339 time, so that a huge fraction is never parsed. */
 const MAX_TIME_LENGTH = 40;
 /** Of a range of dates, both ends counted, so that a huge one cannot stall the gate. */
@@ -35,7 +35,7 @@ export const schemas = {
     range: z.discriminatedUnion('type', [
       z.strictObject({ type: z.literal('next_week') }),
       z.strictObject({ type: z.literal('dates'), from: date, to: date }).refine(({ from, to }) => {
-        const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+        const days = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
         return days >= 1 && days <= MAX_DATES;
       }),
     ]),
@@ -102,7 +102,9 @@ export type Restoring = {
   visibility?: Exclude<Visibility, 'default'>;
   /** Set if the cancelled event's own cannot be restored: the value, or null if none was kept. */
   visibilityLost?: { was: string | null };
-}; /** Exactly what will be sent. */
+};
+
+/** Exactly what will be sent. */
 export type Proposal =
   | ({
       action: 'create_event' | 'undo_cancel';

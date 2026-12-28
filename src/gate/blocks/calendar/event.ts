@@ -97,6 +97,9 @@ export function writtenTime(ms: number, timeZone: string): string | undefined {
   return parseRfc3339(text) ? text : undefined;
 }
 
+/** For sorting times. Not a subtraction: a time that cannot be read counts as infinite. */
+export const earlierFirst = (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0);
+
 /** What must not change between the question and the action (R3.4). Guests' answers may. */
 export function fingerprint(event: CalEvent, timeZone: string): string {
   const parts = [

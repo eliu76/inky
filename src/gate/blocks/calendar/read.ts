@@ -8,7 +8,14 @@ import {
   type EventTime,
 } from '../../../calendar/types.ts';
 import type { Failure, GateResponse } from '../../../types.ts';
-import { formatRfc3339, isDate, localDate, nextWeek, workingWindows } from '../../../time.ts';
+import {
+  DAY_MS,
+  formatRfc3339,
+  isDate,
+  localDate,
+  nextWeek,
+  workingWindows,
+} from '../../../time.ts';
 import {
   cut,
   inTurns,
@@ -24,7 +31,15 @@ import {
 import type { Answer, ReadContext, Source as BlockSource } from '../../block.ts';
 import { StoppedError } from '../../calendar-guard.ts';
 import type { Settings } from '../../settings.ts';
-import { instant, interval, isAllDay, isBusy, isSolo, type Interval } from './event.ts';
+import {
+  earlierFirst,
+  instant,
+  interval,
+  isAllDay,
+  isBusy,
+  isSolo,
+  type Interval,
+} from './event.ts';
 import { schemas, type Request } from './operations.ts';
 
 /** More pages than this is refused: part of a calendar must never pass for all of it. */
@@ -36,7 +51,6 @@ const NONE_FOUND = 'No free time was found.';
 const UNREADABLE = 'An event with unreadable times was counted as busy.';
 const SOME_SHORTENED = 'Some long texts or guest lists were shortened.';
 
-const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 /** The last instant that RFC 3339 can write. */
 const LAST_MS = Date.UTC(9999, 11, 31, 23, 59, 59);
@@ -77,7 +91,7 @@ export type EventView = {
 };
 
 /** All events that overlap the range. Throws rather than return only some of them. */
-export async function readAll(
+async function readAll(
   { reader, operation }: Source,
   timeMin: string,
   timeMax: string,
@@ -101,6 +115,17 @@ export async function readAll(
   }
   throw new TooManyEvents();
 }
+
+/**
+ * All events that can take time between two instants. Two days more are read on each side: the
+ * calendar may place an all-day event by another time zone.
+ */
+export const readAround = (source: Source, { from, to }: { from: number; to: number }) =>
+  readAll(
+    source,
+    new Date(from - 2 * DAY_MS).toISOString(),
+    new Date(Math.min(to + 2 * DAY_MS, LAST_MS)).toISOString(),
+  );
 
 // Calendar text is outside text. Only a plain identifier or address goes outside `untrusted`.
 const isAddress = (value: unknown): value is string =>
@@ -162,7 +187,7 @@ async function listEvents(
       at: instant(event.start, timeZone) ?? -Infinity,
       event,
     }))
-  ).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  ).sort((a, b) => earlierFirst(a.at, b.at));
   const events: EventView[] = [];
   let bytes = 0;
   let shortened = false;
@@ -192,7 +217,7 @@ async function listEvents(
 /** The first free intervals of at least `length`, inside the windows. */
 function freeSlots(windows: { from: number; to: number }[], busy: Interval[], length: number) {
   const slots: { from: number; to: number }[] = [];
-  const sorted = busy.toSorted((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  const sorted = busy.toSorted((a, b) => earlierFirst(a.from, b.from));
   for (const window of windows) {
     let free = window.from;
     for (const taken of sorted) {
@@ -229,12 +254,7 @@ async function findFreeTime(
 
   let busy: Interval[] = [];
   if (windows.length > 0) {
-    // Two days more on each side: the calendar may place an all-day event by another time zone.
-    const events = await readAll(
-      source,
-      new Date(windows[0].from - 2 * DAY_MS).toISOString(),
-      new Date(Math.min(windows.at(-1)!.to + 2 * DAY_MS, LAST_MS)).toISOString(),
-    );
+    const events = await readAround(source, { from: windows[0].from, to: windows.at(-1)!.to });
     busy = await inTurns(source.operation, events.filter(isBusy), (event) =>
       interval(event, timezone),
     );
