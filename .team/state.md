@@ -19,9 +19,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T16 | done | reviewer | 1 | Personality (R13 Part A) built and simplified; lead's run: 2654 pass, 1 skipped, 29 of 29 blocked, both patches apply to a clean pinned copy. Review 1 FAIL: the guide's commit in NanoClaw stops it from starting; the rest minor; rework 1 built, lead's run: 2690 pass, 1 skipped, 29 of 29 blocked; simplified; PASS (2nd review), 2690 pass, 29 of 29 blocked. Open for the user: U9 |
 | B0 | review | reviewer | 0 | Golden transcript of what the gate says, offers and logs; part of T18, needed before any move. Built; developer: 16 of 16 breaks caught; lead's run without tests/telegram.test.ts: 2482 pass. Simplified; first review sent |
 | C1 | doing | backend-dev | 0 | Simpler polling loop in `chat/telegram.ts` (plan 11.5); starts beside the sixth T15a review, whose findings go into it |
-| C6 | review | reviewer | 0 | Test gaps, small points of the guide, and the rule of four agents. Built; lead's run: 2735 pass, 1 skipped, 29 of 29 blocked. Reviewed together with B1 |
+| C6 | rework | backend-dev | 1 | Test gaps, small points of the guide, and the rule of four agents. Built; lead's run: 2735 pass, 1 skipped, 29 of 29 blocked. Review 1 FAIL on one table of the guide (going back after an update); fix sent, the lead checks it against the source |
 | B2 | doing | backend-dev | 0 | The block type, the one list, `send.ts`, the question frame (plan 11.2); in the clone scratchpad/b2, on top of B1 |
-| B1 | doing | backend-dev | 0 | Move the calendar's files into `src/gate/blocks/calendar/`; paths only. Approved. Built in a clone beside the review of B0; applied after B0 has passed |
+| B1 | review | reviewer | 0 | Move of read.ts, write.ts, undo.ts into `src/gate/blocks/calendar/`: PASS (1st review), 2,736 names and results the same. Applied when B0 has passed |
 | T7 | done | backend-dev | 0 | Reviewer PASS; minor findings moved to T8 and T14 |
 | T8 | done | backend-dev | 1 | Reviewer PASS on the second review; minor findings moved to T9 |
 | T9 | done | backend-dev | 0 | Reviewer PASS; the known limit is fixed in T9b |
