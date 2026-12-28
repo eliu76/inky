@@ -59,7 +59,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T31 | done | lead | 0 | `pnpm run confirm`, and "lost" wins over "cannot read". Reviewed with T30 |
 | T30 | done | lead | 1 | Warnings in the chat and the window. The review's finding is corrected (T30b: notices wait until a request has passed its look), read by the lead, with a test of the same steps: 2974 pass, 1 skipped, 35 of 35 blocked. The full pass at the end looks at it again |
 | T32 | doing | backend-dev | 0 | Attacks A36 to A38 (tasks/t32.md) |
-| T33 | doing | backend-dev | 0 | Setup guide for the safety check and U11 (tasks/t33.md) |
+| T33 | done | lead | 0 | Setup guide for the safety check and U11 (`docs/setup.md`). Read by the lead against `notices.ts` and `confirm.ts`: 2991 pass, 1 skipped, 35 of 35 blocked. Steps with the real NanoClaw untried (U11) |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
 | W1 (web UI) | doing | lead | 0 | First page, only to view: design B with tabs, requirements R36 to R44, plan section 14, the exception in tests/boundary.test.ts approved |
@@ -67,7 +67,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T38 | done | lead | 0 | Page: HTML, CSS and scripts on made-up data (`web/`, 1,400 lines, 750 planned). Read, looked at and applied by the lead. In the one review of W1 |
 | T39a | doing | frontend-dev | 0 | Page: tabs from one table, tabs of blocks, small corrections of the look, less CSS (tasks/t39a.md). |
 | T34, T36 | done | lead | 0 | Page: what the gate gives out (`src/gate/page.ts`), the day (`blocks/calendar/page.ts`). Read and applied by the lead: 2991 pass, 1 skipped, 35 of 35 blocked. 466 lines, 390 planned. In the one review of W1 |
-| W2 | doing | pm | 0 | Public page about Inky, made-up data only: requirements (tasks/w2-spec.md). Nothing is published without a separate yes |
+| W2 | blocked | user | 0 | Public page about Inky: requirements R45 to R50, T42 to T44 in spec.md. Waits for Q20 (texts, made-up day, BRIEF lines) and Q21 (link to the repository). Q22 (host) only before publishing |
 | T37 | done | lead | 0 | Page: server, link, sign-in (`src/web/server.ts`, `src/page-link.ts`), the approved change of tests/boundary.test.ts exactly as in plan 14.4. Read and applied by the lead: 2972 pass, 1 skipped, 35 of 35 blocked. No page starts before T39. In the one review of W1; its limits for hanging connections and the cap of 64 are untested, for T40 and the review |
 | T39, T40, T41 | todo | | 0 | Page: together; attacks; guide |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
@@ -338,3 +338,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: T37: the approved R40.1 asks for a line in the window also when the page is off. It changes one line of the transcript, so T39 adds both; accepted by the lead as with the summary's line.
 - 2026-12-28: T30b: a request that was not valid no longer carries waiting notices either; they come with the next one that passed its look. Stricter, no rule or expectation changed.
 - 2026-12-28: T34/T36: after a failed read of the day the page says so and tries again after 5 minutes, or when it is opened again (R38.2). Kept. For T39: `pageApi` takes `logFailing` and `toolLimit: () => watch.last`.
+- 2026-12-28: W2: the lead compared the page's claims with policy.yaml: they agree. For T42: the open question of the example must be one that really asks, so with a guest, for example "Add an event with one guest", else it contradicts "Allowed". Nothing about the hosts is checked yet (T44).
+- 2026-12-28: The review of W1 runs in two parts to save time: first the finished parts (T34 to T37: server, sign-in, gate view), then T39 and the drawing with the attacks.

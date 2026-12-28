@@ -1334,3 +1334,150 @@ The table of rules needs no line: "Read my calendar: Allow" covers it.
 5. The page asks for the user, not for the assistant. So it still reads the calendar while the assistant's tool limit is unconfirmed, like the morning summary (R34.2).
 6. `design/style.md` says that an "Ask" item has two buttons. That applies only once the page can approve. In this version it has none.
 7. The seven tabs are only text on the page. They are not the empty or "coming soon" blocks that "Later abilities" rules out.
+
+## Public page about Inky (W2)
+
+**Status: proposal, waiting for the user (Q20, Q21).** The user wrote on 2026-12-28: "We also want public visibility hosted somewhere", and, asked whether that means a public page about Inky, their own page from anywhere, or both: "Both". This section is the first. The second is W3, with requirements and an approval of its own. "Decision" marks a choice made here by `pm`, which the user can change.
+
+**Building the page does not publish it.** Publishing needs a separate yes (R49).
+
+### Goal
+
+Anybody with the address, above all people who hire for AI and agent engineering roles, understands within a minute what Inky is, how its gate works, what is built and what is not. They see how it looks on a made-up day.
+
+**In scope:** one fixed page with the texts below and one made-up day, checks that keep private data out of it, and publishing steps for the user.
+
+**Out of scope:** the user's own page (W3); publishing; a domain name of its own; a sign-up, contact form, comments or newsletter; visitor statistics; a demo that reacts, a video, a chat; test or attack counts, which go out of date (decision); other languages; any change to the gate, `policy.yaml` or the page in `web/`.
+
+### Requirements
+
+**R45. What the page says**
+
+- **R45.1** It shows the texts of the table below, word for word and in that order, plus the example day (R46), and no other text. The browser's title is "Inky, a personal assistant behind a gate".
+- **R45.2** Each ability named stands under exactly one of "What is built" and "Planned, not built". Nothing planned has a date, or is described as if it worked.
+- **R45.3** Before each publication, "What is built" and "Planned, not built" are compared with `README.md` and the code. If they differ, the page is corrected first.
+- **R45.4** It has no button, form, field or sign-up. Its only link is the one of Q21, if the user wants it.
+
+| Part | Text |
+|---|---|
+| Heading | "Inky" |
+| Introduction | "A personal assistant you message from your phone, with a gate of fixed rules between it and everything it does. It is a private project for one person, not a service. You cannot sign up for it." |
+| Label of the example | "Example: a made-up day. Nothing here is real, and this page is not connected to any Inky." |
+| "How the gate works" | "The assistant uses an AI model. The gate does not: it is ordinary code with fixed rules. It allows an action, asks first, or refuses. Anything not on its list is refused." |
+| | "Allowed: adding an event that only the user attends. After 20 changes within an hour, the gate asks about each further one." |
+| | "Needs an OK: inviting other people. An OK covers one exact action and expires after 15 minutes. No answer means no." |
+| | "Refused: phone calls and purchases. They are not built." |
+| | "Sending "stop" switches off every action at once." |
+| "What is built" | "The gate, with approvals, a log and "stop"." |
+| | "Scheduling: finding free time, and adding, moving, cancelling and undoing events." |
+| | "A morning summary of the day's events, off until a time is set." |
+| | "All of this has been tested with fake services only. It is not yet proven with real accounts." |
+| "Planned, not built" | "Being built: a private page that shows the day. The example above follows its design." |
+| | "Later: calling businesses, buying things and answering calls." |
+| | "Ideas after that: help with films, reminders, restaurants, trips, meals and fitness." |
+| Name | "Named after the octopus who escaped his tank at a New Zealand aquarium in 2016. This one has a gate." |
+
+**R46. The made-up day**
+
+- **R46.1** The look is that of design B and `design/style.md`: the timeline, the rail with the Lookout at "Now", and the marks for each result. The tabs at the side are left out, as they would lead nowhere (decision).
+- **R46.2** It shows exactly the rows below. It is a fixed picture of a day: it has no date, and its clock does not move.
+- **R46.3** The label of the example stands directly above it, in view whenever the top of the example is, at 320 by 640 and at 1280 by 720 pixels. The example also says "Made-up day" inside its own frame, so that a screenshot of it says so too.
+- **R46.4** Nothing in it can be pressed, or looks as if it could.
+
+| Time | Row |
+|---|---|
+| Head | "Made-up day", "Inky is on", "Times are UTC" |
+| 08:31 | Done: "Add an event" |
+| 08:47 | Done: "Cancel an event", "You approved it." |
+| 09:05 | Refused: "An operation Inky does not have" |
+| **Now 09:12** | "One thing needs your OK." |
+| Question | Needs your OK: "Add an event, starting today at 15:30". "Asked 09:11", "Expires 09:26". "Read all details and answer in the chat with Inky's own bot." |
+| All day | «Recycling goes out» |
+| 11:30 | «Water the plants», until 11:45 |
+| 14:00 | «Design review», until 15:00 |
+
+**R47. What is never on it**
+
+These hold for everything that would be published: visible text, source, comments, file names, and data inside images.
+
+- **R47.1** No real calendar data, log entry, transcript, chat message, state or settings value, key, token or identifier, whole or in part.
+- **R47.2** No name of a real person, email address, postal address or phone number, also none of the user's. The one exception is the account name in the link of Q21, and in the page's own address if the host puts it there.
+- **R47.3** No address of a running Inky, of its bot, or of a computer in a home network, and no mention of where one runs.
+- **R47.4** Opening the page sends requests only to the place that serves it: no fonts, images, scripts or statistics from elsewhere. The page stores nothing in the browser. A test records every request while the whole page is shown.
+- **R47.5** The page contains no script (decision). Everything on it is there without one.
+
+**R48. No way in for real data**
+
+- **R48.1** What is published is a closed list of files in a place of their own. They are written by hand and are complete as they stand: no step fills, creates or changes them from anything else.
+- **R48.2** The page in `web/`, the gate and the public page use nothing of each other. The gate does not serve the public page. Copying colours and drawings by hand is fine.
+- **R48.3** An automated check, part of the normal test run, fails if: a file is there that is not on the list; a published file refers to anything outside the list, apart from the link of Q21; Inky's code or scripts, or those of the page in `web/`, refer to the public page's files; or a published file holds a script, an email address, a phone number, a network address or something shaped like a key.
+- **R48.4** Each of these cases is planted once in a copy, and the check must notice it. The planted values are made up. The user's real details are never written into a test, as the repository is public.
+- **R48.5** A check cannot recognise every name or private fact. So a person also reads everything that would be published, in full, before each publication (R49.2).
+
+**R49. Publishing**
+
+- **R49.1** Nothing in this task publishes the page, switches hosting on, opens an account or adds an automatic publication. After the task, no address on the internet serves the page. Its source is in the public repository once pushed, like all other files.
+- **R49.2** The steps for the user cover: running the check, reading every file, comparing with `README.md` (R45.3), publishing only the files on the list, opening the public address once to look for anything unexpected, and taking the page down again.
+- **R49.3** Each publication, also of a changed text, needs the user's own yes for that version. The user does it, or it is done after that yes.
+- **R49.4** The page works unchanged at the top of an address and in a folder below it, so that the choice of host (Q22) can wait.
+
+**R50. Readable and usable**
+
+- **R50.1** At 320 pixels wide, and at 200 % zoom, everything can be read without scrolling sideways.
+- **R50.2** It follows the device's light or dark setting. Text has a contrast of at least 4.5 to 1 in both, and no result is told by colour alone.
+- **R50.3** The parts have headings in a sensible order, a screen reader reads the example's rows in the order shown, and a link can be reached with the keyboard with a visible focus.
+- **R50.4** All published files together are at most 200 KB (decision). If the styling does not load, all texts can still be read, in order.
+
+### Where it could be hosted
+
+Three free ways for fixed files. **Every statement about a service here is unchecked:** it comes from general knowledge, as `pm` had no access to the official documentation. T44 checks each one before the user decides.
+
+| Way | What becomes public | What the user would do |
+|---|---|---|
+| **GitHub Pages**, from this repository | The page, at an address that contains the GitHub account name. The repository is public already. Risk: the simple setting may publish the whole repository or all of `docs/` as a site, so it must be set to publish only the page's files | Switch it on in the repository's settings. No new account |
+| **Cloudflare Pages**, files uploaded by hand | The page, at an address with a project name the user picks. The GitHub account need not appear | Open an account, upload the files, and leave its visitor statistics off |
+| **Netlify**, files uploaded by hand | As with Cloudflare Pages | Open an account, upload the files, and leave extras such as statistics off |
+
+With each of them, the host sees the visitors' network addresses and may log them; the page cannot prevent that. Copies made by search engines, archives or visitors can remain after it is taken down.
+
+### Tasks
+
+None depends on W1. No attack is added to the results command: the page has no connection to the gate, and R48.4 plants the ways in which private data could get into it.
+
+| ID | Task | Part | Criteria | Depends on |
+|---|---|---|---|---|
+| T42 | The page: texts, made-up day, light and dark, narrow and wide | Frontend | R45.1, R45.2, R45.4, R46, R47, R48.1, R48.2, R49.4, R50 | Q20, Q21 |
+| T43 | The check with its planted cases, and the test that records requests | Backend | R47.4, R48.3, R48.4 | T42 |
+| T44 | Check the statements about the hosts in official documentation, correct the table, and write the steps for publishing and taking down | Backend | R45.3, R48.5, R49.1-R49.3 | T42 |
+
+### What the user checks
+
+**U13**, before saying yes to publishing: open the page from the files on a computer and on a narrow window. Read every word. Does it say anything untrue, or anything you do not want strangers to know? After publishing, open the address on a phone that is not signed in anywhere, and look again.
+
+### For `BRIEF.md` (proposed; the file is not changed)
+
+Under "Phases", after Phase 1c:
+
+    ### Phase 1d: Public page about Inky
+
+    - [ ] A fixed page with made-up data only, separate from my own page
+    - [ ] Published only after my yes, for each version
+
+    **Done when** it is online, I have read every word of it, and the check for private data passes.
+
+### Questions for the user
+
+Q20 and Q21 are needed before building. Q22 is needed only before publishing.
+
+- **Q20.** May the page be built with these texts and this made-up day, and the lines above added to `BRIEF.md`? **Recommended: yes.** Nothing is published by it.
+- **Q21.** May the page link to the public repository? The link shows your GitHub account name, and so leads to whatever that account shows about you. **Recommended: yes, as "Source code on GitHub", with no other name on the page.** For a portfolio, the code is the proof. With "no", the page has no link, and GitHub Pages does not fit, as its address contains the account name.
+- **Q22.** Where should it be hosted? **Recommended: GitHub Pages**, if T44 confirms that only the page's files can be published: no new account and no further company. If the account name should not appear, Cloudflare Pages.
+
+### Assumptions
+
+1. The readers are mainly people who look at the user's work. The page is in English and speaks about "the user", not about a named person.
+2. Search engines may list the page, as the user wants visibility.
+3. Showing that Inky is not yet proven with real accounts is right, although it looks less finished. The line changes once the user's checks have passed.
+4. "Being built" is true of the private page today. When W1 is done, that line moves to "What is built", with the note on fakes if it still applies.
+5. The look may drift from the private page over time. That is the price of keeping them separate (R48.2).
+6. The story of the octopus comes from `BRIEF.md` and was not checked again. T44 checks it with a reliable source.
