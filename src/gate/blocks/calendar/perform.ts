@@ -78,21 +78,19 @@ export const withNote = (response: GateResponse, note: string): GateResponse => 
 };
 
 /**
- * Call right before a write. What it returns says whether an error of that write means that nothing
- * went out: only a `StoppedError`, and only if the guard has let no request out since, counted as
- * the gate counts it.
+ * Call right before a write. The result tells of its answer, or of its error, whether the write
+ * certainly was not sent: only if the guard has let no request out since. A connection asks the
+ * guard immediately before each request. Of the errors, only a `StoppedError` can say so.
  */
-export function unsentSince(requests: () => number): (error: unknown) => boolean {
+export function unsentSince(requests: () => number) {
   const before = requests();
-  return (error) => error instanceof StoppedError && requests() === before;
+  const noneOut = () => requests() === before;
+  return {
+    answered: (response: GateResponse): boolean =>
+      noneOut() && response.status === 'failed' && response.reason !== 'unknown_result',
+    threw: (error: unknown): boolean => error instanceof StoppedError && noneOut(),
+  };
 }
-
-/**
- * True if the write failed and the guard let no request out meanwhile, so it was certainly not
- * sent. A connection asks the guard immediately before each request.
- */
-export const failedUnsent = (response: GateResponse, noneOut: boolean): boolean =>
-  noneOut && response.status === 'failed' && response.reason !== 'unknown_result';
 
 /**
  * `perform` with the record for undo around it. `before` is the event as just read, for a move or a
@@ -118,16 +116,15 @@ export async function performRecorded(
   let written: CalEvent | undefined;
   let response: GateResponse;
   const unsent = unsentSince(requests);
-  const gone = requests();
   try {
     response = await perform(proposal, before?.etag, writer, actionId, (event) => {
       written = event;
     });
     // For example access that could not be renewed: the write itself was never let out.
-    if (failedUnsent(response, requests() === gone)) notSent?.();
+    if (unsent.answered(response)) notSent?.();
   } catch (error) {
     // The guard refused the write itself, so it never went out. Anything else is in doubt.
-    const nothing = unsent(error);
+    const nothing = unsent.threw(error);
     record?.({ sent: nothing ? 'nothing' : 'unknown' });
     if (nothing) notSent?.();
     throw error;

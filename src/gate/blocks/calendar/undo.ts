@@ -16,7 +16,7 @@ import { fingerprint, isSolo, newEventId } from './event.ts';
 import { notListed } from './guests.ts';
 import { schemas, type FrozenProposal, type Proposal, type Restoring } from './operations.ts';
 import { findOverlaps, type Overlaps } from './overlaps.ts';
-import { failedUnsent, perform, unsentSince, withNote, type OneWrite } from './perform.ts';
+import { perform, unsentSince, withNote, type OneWrite } from './perform.ts';
 import {
   failed,
   PAST_MESSAGE,
@@ -164,13 +164,12 @@ async function performUndo(
 ): Promise<GateResponse> {
   let response: GateResponse;
   const unsent = unsentSince(requests);
-  const gone = requests();
   try {
     response = await perform(proposal, etag, writer, actionId);
-    if (failedUnsent(response, requests() === gone)) notSent?.();
+    if (unsent.answered(response)) notSent?.();
   } catch (error) {
     // The guard refused the write itself, so it never went out. Anything else is in doubt.
-    if (unsent(error)) {
+    if (unsent.threw(error)) {
       store.release(original);
       notSent?.();
     }
