@@ -67,7 +67,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T38 | done | lead | 0 | Page: HTML, CSS and scripts on made-up data (`web/`, 1,400 lines, 750 planned). Read, looked at and applied by the lead. In the one review of W1 |
 | T39a | doing | frontend-dev | 0 | Page: tabs from one table, tabs of blocks, small corrections of the look, less CSS (tasks/t39a.md). |
 | T34, T36 | done | lead | 0 | Page: what the gate gives out (`src/gate/page.ts`), the day (`blocks/calendar/page.ts`). Read and applied by the lead: 2991 pass, 1 skipped, 35 of 35 blocked. 466 lines, 390 planned. In the one review of W1 |
-| W2 | blocked | user | 0 | Public page about Inky: requirements R45 to R50, T42 to T44 in spec.md. Waits for Q20 (texts, made-up day, BRIEF lines) and Q21 (link to the repository). Q22 (host) only before publishing |
+| W2 | done | pm, user | 0 | Public page about Inky: requirements R45 to R50, approved to build. Q22 (host) and publishing are open |
+| T42 | doing | frontend-dev | 0 | Public page: `site/`, BRIEF lines (tasks/t42.md) |
+| T43, T44 | todo | backend-dev | 0 | Public page: check for private data; facts about the hosts, publishing steps |
 | T37 | done | lead | 0 | Page: server, link, sign-in (`src/web/server.ts`, `src/page-link.ts`), the approved change of tests/boundary.test.ts exactly as in plan 14.4. Read and applied by the lead: 2972 pass, 1 skipped, 35 of 35 blocked. No page starts before T39. In the one review of W1; its limits for hanging connections and the cap of 64 are untested, for T40 and the review |
 | T39, T40, T41 | todo | | 0 | Page: together; attacks; guide |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
@@ -340,3 +342,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: T34/T36: after a failed read of the day the page says so and tries again after 5 minutes, or when it is opened again (R38.2). Kept. For T39: `pageApi` takes `logFailing` and `toolLimit: () => watch.last`.
 - 2026-12-28: W2: the lead compared the page's claims with policy.yaml: they agree. For T42: the open question of the example must be one that really asks, so with a guest, for example "Add an event with one guest", else it contradicts "Allowed". Nothing about the hosts is checked yet (T44).
 - 2026-12-28: The review of W1 runs in two parts to save time: first the finished parts (T34 to T37: server, sign-in, gate view), then T39 and the drawing with the attacks.
+- 2026-12-28: The user: "Yes to both": Q20 (texts, made-up day, lines in BRIEF.md) and Q21 (link to the repository). Not a yes to publishing. The lead changed one row of the example day: the open question names a guest, as adding an event alone does not ask.

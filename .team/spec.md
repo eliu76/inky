@@ -1337,7 +1337,7 @@ The table of rules needs no line: "Read my calendar: Allow" covers it.
 
 ## Public page about Inky (W2)
 
-**Status: proposal, waiting for the user (Q20, Q21).** The user wrote on 2026-12-28: "We also want public visibility hosted somewhere", and, asked whether that means a public page about Inky, their own page from anywhere, or both: "Both". This section is the first. The second is W3, with requirements and an approval of its own. "Decision" marks a choice made here by `pm`, which the user can change.
+**Status: approved to build on 2026-12-28 (Q20 and Q21: "Yes to both"). Publishing is not approved (R49), and the host is open (Q22).** The user wrote on 2026-12-28: "We also want public visibility hosted somewhere", and, asked whether that means a public page about Inky, their own page from anywhere, or both: "Both". This section is the first. The second is W3, with requirements and an approval of its own. "Decision" marks a choice made here by `pm`, which the user can change.
 
 **Building the page does not publish it.** Publishing needs a separate yes (R49).
 
@@ -1391,7 +1391,7 @@ Anybody with the address, above all people who hire for AI and agent engineering
 | 08:47 | Done: "Cancel an event", "You approved it." |
 | 09:05 | Refused: "An operation Inky does not have" |
 | **Now 09:12** | "One thing needs your OK." |
-| Question | Needs your OK: "Add an event, starting today at 15:30". "Asked 09:11", "Expires 09:26". "Read all details and answer in the chat with Inky's own bot." |
+| Question | Needs your OK: "Add an event with one guest, today at 15:30". "Asked 09:11", "Expires 09:26". "Read all details and answer in the chat with Inky's own bot." |
 | All day | «Recycling goes out» |
 | 11:30 | «Water the plants», until 11:45 |
 | 14:00 | «Design review», until 15:00 |
