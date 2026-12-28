@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import {
@@ -17,6 +18,7 @@ import {
   stopSocketPath,
   TIMING,
   type RelayEvent,
+  type RelayHost,
 } from '../nanoclaw/host/stop-relay.ts';
 import { ChatRoute } from '../src/gate/chat.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
@@ -77,24 +79,26 @@ function event(content: unknown, channelType = 'telegram'): RelayEvent {
 const from = (sender: string, text: string) =>
   event({ text, senderId: sender, sender: 'A Name', author: { userId: sender } });
 
-function relay(path = socketPath, timing = QUICK) {
+function relay(parts: Partial<RelayHost> = {}) {
   return stopInterceptor(
     {
-      socketPath: path,
+      socketPath,
       isOwner: async (userId) => (asked.push(userId), userId === `telegram:${OWNER}`),
-      reply: async (_, text) => void replies.push(text),
+      getDeliveryAdapter: () => ({
+        deliver: async (...sent) => void replies.push(JSON.parse(sent[4]).text),
+      }),
       report: (error) => void errors.push(error),
+      ...parts,
     },
-    timing,
+    QUICK,
   );
 }
 
+const WAIT = { timeout: 2500, interval: 5 };
+
 /** Waits until the reply is there. It comes after the interceptor has returned. */
 async function reply(): Promise<string> {
-  for (let n = 0; n < 500 && replies.length === 0; n++) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  expect(replies).toHaveLength(1);
+  await vi.waitFor(() => expect(replies).toHaveLength(1), WAIT);
   return replies[0]!;
 }
 
@@ -138,9 +142,9 @@ describe('"stop" is recognised as the gate does it', () => {
   ];
 
   test('text for text, beside the gate itself', async () => {
-    init(folder, new FakeClock());
-    let stops = 0;
     const clock = new FakeClock();
+    init(folder, clock);
+    let stops = 0;
     const chat = new FakeChat({ clock });
     const gateStub = {
       stopped: false,
@@ -190,7 +194,7 @@ describe('only the owner, and only "stop"', () => {
   ])('%s: the message goes on, and nothing is sent', async (_, message) => {
     const calls = await served();
     expect(await relay()(message)).toBe(false);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await sleep(50);
     expect(calls.stops).toBe(0);
     expect(replies).toEqual([]);
   });
@@ -234,11 +238,11 @@ describe('with the real stop socket', () => {
     const clock = new FakeClock();
     init(home, clock);
     gate = await startGate({ home, clock, say: () => {} });
-    await relay(layout(home).stopSocket)(from(OWNER, 'stop'));
+    await relay({ socketPath: layout(home).stopSocket })(from(OWNER, 'stop'));
     expect(await reply()).toBe(STOPPED_REPLY);
     expect(JSON.parse(readFileSync(layout(home).stop, 'utf8')).stopped).toBe(true);
     // Nothing the relay can be given starts it again.
-    await relay(layout(home).stopSocket)(from(OWNER, 'start'));
+    await relay({ socketPath: layout(home).stopSocket })(from(OWNER, 'start'));
     expect(JSON.parse(readFileSync(layout(home).stop, 'utf8')).stopped).toBe(true);
   });
 
@@ -258,7 +262,7 @@ describe('with the real stop socket', () => {
 
   test('a gate that comes up between two tries is reached', async () => {
     const sent = sendStop(socketPath, { attempts: 3, waitMs: 500, pauseMs: 200 });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await sleep(50);
     const calls = await served();
     expect(await sent).toBe(true);
     expect(calls.stops).toBe(1);
@@ -306,24 +310,25 @@ describe('a gate that misbehaves', () => {
   });
 });
 
-test('a reply that cannot be sent is reported, and nothing is thrown', async () => {
+test('the reply goes to the chat the message came from', async () => {
   await served();
-  const failing = stopInterceptor(
-    {
-      socketPath,
-      isOwner: async () => true,
-      reply: async () => {
-        throw new Error('chat down');
-      },
-      report: (error) => void errors.push(error),
-    },
-    QUICK,
-  );
-  expect(await failing(from(OWNER, 'stop'))).toBe(true);
-  for (let n = 0; n < 500 && errors.length === 0; n++) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  expect(errors).toHaveLength(1);
+  const deliver = vi.fn(async () => {});
+  const message = { ...from(OWNER, 'stop'), threadId: 'a thread', instance: 'a bot' };
+  await relay({ getDeliveryAdapter: () => ({ deliver }) })(message);
+  await vi.waitFor(() => expect(deliver).toHaveBeenCalled(), WAIT);
+  const content = JSON.stringify({ text: STOPPED_REPLY });
+  expect(deliver.mock.calls).toEqual([
+    ['telegram', `telegram:${OWNER}`, 'a thread', 'chat-sdk', content, undefined, 'a bot'],
+  ]);
+});
+
+test.each<[string, RelayHost['getDeliveryAdapter']]>([
+  ['the chat is down', () => ({ deliver: () => Promise.reject(new Error('chat down')) })],
+  ['no channel is up', () => null],
+])('%s: that is reported, and nothing is thrown', async (_, getDeliveryAdapter) => {
+  await served();
+  expect(await relay({ getDeliveryAdapter })(from(OWNER, 'stop'))).toBe(true);
+  await vi.waitFor(() => expect(errors).toHaveLength(1), WAIT);
 });
 
 test("the socket is looked for where the gate's `init` puts it", () => {

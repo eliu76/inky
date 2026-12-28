@@ -1,5 +1,5 @@
 diff --git a/src/router.ts b/src/router.ts
-index fd23ab18..9987486a 100644
+index fd23ab18..4ad88633 100644
 --- a/src/router.ts
 +++ b/src/router.ts
 @@ -40,6 +40,8 @@ import { commandText, slashCommandName } from './slash-command.js';
@@ -11,7 +11,7 @@ index fd23ab18..9987486a 100644
  
  function generateId(): string {
    return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-@@ -312,11 +314,31 @@ function safeParseContent(raw: string): { text?: string; sender?: string; sender
+@@ -312,11 +314,22 @@ function safeParseContent(raw: string): { text?: string; sender?: string; sender
    }
  }
  
@@ -19,16 +19,7 @@ index fd23ab18..9987486a 100644
 +const relayInkyStop = stopInterceptor({
 +  socketPath: stopSocketPath(process.env),
 +  isOwner,
-+  reply: async (event, text) =>
-+    getDeliveryAdapter()!.deliver(
-+      event.channelType,
-+      event.platformId,
-+      event.threadId,
-+      'chat-sdk',
-+      JSON.stringify({ text }),
-+      undefined,
-+      event.instance,
-+    ),
++  getDeliveryAdapter,
 +  report: (err) => log.error('Inky "stop" relay failed', { err }),
 +});
 +

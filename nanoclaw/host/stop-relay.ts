@@ -78,8 +78,18 @@ export type RelayEvent = {
 export type RelayHost = {
   socketPath: string;
   isOwner(userId: string): Promise<boolean>;
-  /** Sends the text to the chat the event came from, past the agent. */
-  reply(event: RelayEvent, text: string): Promise<unknown>;
+  /** NanoClaw's way to send to a chat, past the agent. Null until its channels are up. */
+  getDeliveryAdapter(): {
+    deliver(
+      channelType: string,
+      platformId: string,
+      threadId: string | null,
+      kind: string,
+      content: string,
+      files: undefined,
+      instance?: string,
+    ): Promise<unknown>;
+  } | null;
   report(error: unknown): void;
 };
 
@@ -99,6 +109,20 @@ function read(event: RelayEvent): { text: unknown; userId?: string } {
   return { text: content.text, userId };
 }
 
+/** Sends the text to the chat the event came from. */
+async function reply(host: RelayHost, event: RelayEvent, text: string): Promise<void> {
+  const adapter = host.getDeliveryAdapter()!;
+  await adapter.deliver(
+    event.channelType,
+    event.platformId,
+    event.threadId,
+    'chat-sdk',
+    JSON.stringify({ text }),
+    undefined,
+    event.instance,
+  );
+}
+
 /**
  * For every incoming message, before anything else sees it. True takes the message: only for a
  * "stop" of a NanoClaw owner. It answers at once and relays afterwards, so that a slow or missing
@@ -110,7 +134,7 @@ export function stopInterceptor(host: RelayHost, timing = TIMING) {
     // Others can stop nothing, and their words go on as if this were not here.
     if (!isStop(text) || userId === undefined || !(await host.isOwner(userId))) return false;
     void sendStop(host.socketPath, timing)
-      .then((stopped) => host.reply(event, stopped ? STOPPED_REPLY : FAILED_REPLY))
+      .then((stopped) => reply(host, event, stopped ? STOPPED_REPLY : FAILED_REPLY))
       .catch((error: unknown) => host.report(error));
     return true;
   };

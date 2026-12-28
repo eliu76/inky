@@ -45,7 +45,7 @@ In the folder of this repository:
     pnpm run init
 
 You should see `Inky's folder: ...`, then lines starting `Created`, then
-`Now put your own chat ID, time zone and guests in ...`. The folder is `~/.inky`. Keep that place.
+`Now put your own chat ID, time zone and guests in ...`. The folder is `~/.inky`. Do not move it.
 
 `init` never overwrites a file. If you have an older `~/.inky/config/policy.yaml`, it needs this
 line, or Inky refuses everything:
@@ -59,10 +59,8 @@ one you chat with. They must be different.
 
 1. In Telegram, open `@BotFather` (**check this** is the one with the blue tick), send `/newbot`
    and answer. Pick a name that is hard to guess, and tell it to no one: anyone who finds the bot
-   can send it messages.
+   can send it messages. You should see a message from BotFather with a token.
 2. Copy the token into `~/inky-secrets.env` as `TELEGRAM_BOT_TOKEN`.
-
-You should see a message from BotFather with the token.
 
 ## 3. Find your chat ID
 
@@ -73,8 +71,8 @@ gate's window:
     curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getUpdates"
 
 You should see text with `"from":{"id":` and a number, and `"chat":{"id":` with the same number
-and `"type":"private"`. That number is your chat ID. Also look that `"update_id"` comes first in
-each item: Inky relies on it (**check this** again if it does not).
+and `"type":"private"`. That number is your chat ID. **Check this** too: `"update_id"` comes first
+in each item. Inky relies on it.
 
 Open `~/.inky/config/settings.yaml` (`nano`) and set:
 
@@ -122,10 +120,9 @@ Google changes its pages often. **Check this** whole step against
    address `https://developers.google.com/oauthplayground`.
 5. Open <https://developers.google.com/oauthplayground>. In its settings, tick **Use your own
    OAuth credentials** and enter the client ID and secret. Enter the scope, press **Authorize
-   APIs**, sign in, then **Exchange authorization code for tokens**.
-6. Put the client ID, client secret and refresh token into `~/inky-secrets.env`.
-
-You should see a refresh token on that page. Close the page afterwards.
+   APIs**, sign in, then **Exchange authorization code for tokens**. You should see a refresh token
+   on that page. Inky uses it to reach your calendar.
+6. Put the client ID, client secret and refresh token into `~/inky-secrets.env`. Close the page.
 
 **Never add Google credentials, or Inky's bot token, to NanoClaw's credential gateway** (OneCLI).
 It would add them to the assistant's own requests, a way past the gate.
@@ -175,7 +172,12 @@ Allow the two folders Inky shares (if the file already has entries of yours, add
     mkdir -p ~/.config/nanoclaw
     cp INKY/nanoclaw/mount-allowlist.example.json ~/.config/nanoclaw/mount-allowlist.json
 
-Find your agent's ID with `bin/ncl groups list`, and use it for `ID`:
+If the assistant ever had Inky's tools before the patch, delete its agent group (NanoClaw's name
+for one assistant and its settings) and make a new one now.
+
+Find your agent's ID with `bin/ncl groups list`, and use it for `ID`. The two `add-mount`
+commands let the assistant's container (the closed-off space it runs in) read the two folders.
+`add-mcp-server` gives it Inky's tools:
 
     bin/ncl groups config update --id ID --cli-scope disabled
     bin/ncl groups config add-mount --id ID --host "$HOME/.inky/run" --container inky-run --ro
@@ -193,9 +195,6 @@ Restart:
 
     bash setup/lib/restart.sh
     bin/ncl groups restart --id ID
-
-If the assistant ever had Inky's tools before the patch, delete the agent group and make a new
-one.
 
 ## 8. Check the limits (U4)
 
@@ -240,9 +239,9 @@ bot token.
 
 **U3, the rest.** In the assistant's chat send `stop`. You should see, from the assistant's bot:
 `Inky is stopped. To turn it on again, send "start" in the chat with Inky's own bot.` Inky's bot
-says `Stopped. ...`. The assistant itself does not reply to it. Send `start` there: Inky stays
-stopped. Send `start` to Inky's bot. Then end the gate (Ctrl+C) and send `stop` to the assistant:
-it says `I could not confirm that Inky stopped ...`. Start the gate again.
+says `Stopped. ...`. The assistant itself does not reply. Send `start` in the assistant's chat: Inky
+stays stopped. Send `start` to Inky's bot. Then end the gate (Ctrl+C) and send `stop` to the
+assistant: it says `I could not confirm that Inky stopped ...`. Start the gate again.
 
 **U2.** To the assistant: `find 30 minutes with Sam next week`. It offers times. Pick one.
 
