@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { FAKE_TOKEN, FAKE_USER, FakeTelegramApi, refuse } from '../fakes/telegram-api.ts';
-import { CHAT_FAULTS } from '../src/gate/chat.ts';
+import { CHAT_FAULTS } from '../src/chat/faults.ts';
 import { init, layout, startGate, type GateOptions, type RunningGate } from '../src/main.ts';
 import { STOPPED } from '../src/server/stop-socket.ts';
 
@@ -293,7 +293,7 @@ describe('the chat ID and the faults', () => {
     await until(() => expect(sends().at(-1)!.body['chat_id']).toBe('5'));
   });
 
-  test('lost messages are told on the console in fixed words', async () => {
+  test('a fault is told on the console in fixed words', async () => {
     telegram.next('getUpdates', (response) => refuse(response, 409, `Conflict ${FAKE_TOKEN}`));
     await start();
     await until(() => expect(said).toContain(CHAT_FAULTS.another_poller));
@@ -362,13 +362,10 @@ describe('the token', () => {
     running.child.stderr!.on('data', (data) => (output += data));
     return { running, child: running.child, output: () => output };
   };
-  const useNoCalendar = () => {
-    const { settings } = layout(home);
-    writeFileSync(settings, readFileSync(settings, 'utf8').replace('google', 'none'));
-  };
 
   test('the gate command makes the chat from the environment, and keeps the token', async () => {
-    useNoCalendar();
+    const { settings } = layout(home);
+    writeFileSync(settings, readFileSync(settings, 'utf8').replace('google', 'none'));
     const gate = command(FAKE_TOKEN);
     await vi.waitFor(() => expect(gate.output()).toContain(CHAT_FAULTS.unreachable), {
       timeout: 10_000,

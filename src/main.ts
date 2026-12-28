@@ -28,15 +28,16 @@ import {
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { faultReporter } from './chat/faults.ts';
 import { TelegramChat } from './chat/telegram.ts';
 import { CalendarGuard } from './gate/calendar-guard.ts';
-import { ChatRoute, faultReporter, knownUser } from './gate/chat.ts';
+import { ChatRoute } from './gate/chat.ts';
 import { connectGate, type Connector } from './gate/connect.ts';
 import { countPathBeside, createCount } from './gate/limit.ts';
 import { assistantApi } from './gate/gate.ts';
 import { ActionLog, assertRuntimeLocation, LogError } from './gate/log.ts';
 import { loadPolicy } from './gate/policy.ts';
-import { loadSettings } from './gate/settings.ts';
+import { lastValidUser, loadSettings } from './gate/settings.ts';
 import { createState, StopState } from './gate/stop.ts';
 import { serveAssistant } from './server/mcp.ts';
 import { serveStop, type StopServer } from './server/stop-socket.ts';
@@ -301,16 +302,14 @@ function telegramChat(
   onFault: ReturnType<typeof faultReporter>,
   testPort: number | undefined,
 ) {
-  const chatId = () => knownUser(paths.settings)?.chatId;
+  // Read anew each time. While the file is broken, the last valid one serves.
+  const chatId = () => {
+    const loaded = loadSettings(paths.settings);
+    return (loaded.ok ? loaded.settings.user : lastValidUser(paths.settings))?.chatId;
+  };
   let telegram: TelegramChat;
   try {
-    telegram = new TelegramChat({
-      token,
-      chatId,
-      offsetPath: paths.chatOffset,
-      onFault,
-      testPort,
-    });
+    telegram = new TelegramChat({ token, chatId, offsetPath: paths.chatOffset, onFault, testPort });
   } catch {
     // Without the error, so that nothing of the token can come with it.
     throw new Error(
@@ -349,8 +348,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
 
   try {
     if (!options.chat && telegramToken) {
-      const onFault = faultReporter(clock, say);
-      telegram = telegramChat(telegramToken, paths, onFault, telegramTestPort);
+      telegram = telegramChat(telegramToken, paths, faultReporter(clock, say), telegramTestPort);
     }
     const chat = options.chat ?? telegram?.port;
     const log = reportingLog(new ActionLog(paths.log, clock), clock, say);
@@ -368,12 +366,13 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
     });
     const route =
       chat && new ChatRoute({ gate, port: chat, clock, log, settingsPath: paths.settings });
+    // Left by a gate that did not end cleanly. The lock says that no other gate is using them.
+    for (const socket of [paths.stopSocket, paths.socket]) {
+      if (lstatSync(socket, { throwIfNoEntry: false })) unlinkSync(socket);
+    }
     stopSocket = await serveStop(paths.stopSocket, () =>
       route ? route.stopFromRelay() : gate.stop('relay').saved,
     );
-
-    // Left by a gate that did not end cleanly. The lock says that no other gate is using it.
-    if (lstatSync(paths.socket, { throwIfNoEntry: false })) unlinkSync(paths.socket);
     const server = await serveAssistant(assistantApi(gate), paths.socket);
 
     const policy = loadPolicy(paths.policy);

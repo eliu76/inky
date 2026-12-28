@@ -11,16 +11,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
+import { CHAT_FAULT_MS, CHAT_FAULTS, faultReporter } from '../src/chat/faults.ts';
 import type { Proposal } from '../src/gate/approvals.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
-import {
-  CHAT_FAULT_MS,
-  CHAT_FAULTS,
-  ChatRoute,
-  DELIVERY_TIMEOUT_MS,
-  faultReporter,
-  FORWARDED_NOTICE_MS,
-} from '../src/gate/chat.ts';
+import { ChatRoute, DELIVERY_TIMEOUT_MS, FORWARDED_NOTICE_MS } from '../src/gate/chat.ts';
 import { MAX_MESSAGE_LENGTH, tooLongNotice } from '../src/gate/message.ts';
 import { Gate, type AskRequest, type Prepared } from '../src/gate/gate.ts';
 import { ActionLog, type LogEntry } from '../src/gate/log.ts';

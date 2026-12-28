@@ -1498,7 +1498,8 @@ describe('with the gate', () => {
     api.say('start', { via_bot: { id: 7 } });
     await until(() => expect(api.pending).toHaveLength(0));
     expect(stopped()).toBe(true);
-    expect(api.sent).toHaveLength(before);
+    await until(() => expect(api.sent.at(-1)).toContain('it is forwarded or quoted'));
+    expect(api.sent).toHaveLength(before + 1);
     clock.advance(1000);
     api.say('start');
     await until(() => expect(stopped()).toBe(false));

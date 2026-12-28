@@ -3,7 +3,7 @@
 // read further, kept or shown, so nothing sent here can start, approve or ask. One fixed word is
 // answered once the "stop" holds; without it, the sender is to take it that "stop" did not work.
 
-import { chmodSync, lstatSync, unlinkSync } from 'node:fs';
+import { chmodSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 
 export const STOPPED = 'stopped\n';
@@ -14,7 +14,10 @@ export const STOP_CONNECTION_MS = 5_000;
 
 export type StopServer = { close(): Promise<void> };
 
-/** `stop` puts "stop" in force before it returns, and says false if that may not last. */
+/**
+ * Listens on `socketPath`, which must be free, with access for its owner only. `stop` puts "stop" in
+ * force before it returns, and says false if that may not last.
+ */
 export async function serveStop(socketPath: string, stop: () => boolean): Promise<StopServer> {
   /** Oldest first. */
   const open = new Set<Socket>();
@@ -45,8 +48,6 @@ export async function serveStop(socketPath: string, stop: () => boolean): Promis
       for (const socket of open) socket.destroy();
     });
 
-  // Left by a gate that did not end cleanly. The lock says that no other gate is using it.
-  if (lstatSync(socketPath, { throwIfNoEntry: false })) unlinkSync(socketPath);
   await new Promise<void>((resolve, reject) => {
     // Stays, so that a later error of the server ends nothing.
     server.on('error', reject);
