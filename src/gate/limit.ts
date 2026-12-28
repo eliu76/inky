@@ -9,22 +9,12 @@
 // turning the computer's clock does not shorten it.
 
 import { randomUUID } from 'node:crypto';
-import {
-  closeSync,
-  constants,
-  fchmodSync,
-  fstatSync,
-  fsyncSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { fstatSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { READ, replaceFile, syncFolder, withFile, writeNew } from '../files.ts';
 import type { Clock } from '../types.ts';
-import { assertRuntimeLocation } from './log.ts';
+import { located } from './log.ts';
 
 export const LIMIT_WINDOW_MS = 60 * 60_000;
 
@@ -56,48 +46,19 @@ const count = z.strictObject({
 
 type Count = z.infer<typeof count>;
 
-const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = constants;
-
 /** Where the count is: beside the undo records, in a file of its own. */
 export const countPathBeside = (undoPath: string) => join(dirname(undoPath), 'limit.json');
-
-function withFile<T>(path: string, flags: number, use: (fd: number) => T): T {
-  const fd = openSync(path, flags, 0o600);
-  try {
-    return use(fd);
-  } finally {
-    try {
-      closeSync(fd);
-    } catch {
-      // What had to reach the disk was synced, or an earlier error is on its way.
-    }
-  }
-}
-
-/** Checked again at each use, because a folder can be replaced by a link. */
-function located(path: string): string {
-  assertRuntimeLocation(path);
-  return join(assertRuntimeLocation(dirname(path)), basename(path));
-}
 
 /** `version` is last, so that the file cannot be taken for the undo records by its first bytes. */
 const body = ({ latest, changes, version }: Count) =>
   `${JSON.stringify({ latest, changes, version })}\n`;
 
-function write(path: string, flags: number, text: string): void {
-  withFile(path, flags, (fd) => {
-    fchmodSync(fd, 0o600);
-    writeFileSync(fd, text);
-    fsyncSync(fd);
-  });
-}
-
 /** For first setup only. Throws if there is a file already: a count is never set back by this. */
 export function createCount(path: string, clock: Clock): void {
   const file = located(path);
   const empty: Count = { version: 1, latest: clock.now().getTime(), changes: [] };
-  write(file, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, body(empty));
-  withFile(dirname(file), O_RDONLY, fsyncSync);
+  writeNew(file, body(empty));
+  syncFolder(file);
 }
 
 export class ChangeLimit {
@@ -198,29 +159,17 @@ export class ChangeLimit {
 
   /** Throws if there is no file, or one that is not a count. */
   #read(): Count {
-    const text = withFile(located(this.#path), O_RDONLY | O_NOFOLLOW | O_NONBLOCK, (fd) => {
+    const text = withFile(located(this.#path), READ, (fd) => {
       if (!fstatSync(fd).isFile()) throw new Error('the count is not a regular file');
       return readFileSync(fd, 'utf8');
     });
     return count.parse(JSON.parse(text));
   }
 
-  /** Writes a whole new file beside the old one and renames it into place. */
   #save(value: Count): void {
     const file = located(this.#path);
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    try {
-      write(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, body(value));
-      renameSync(temporary, file);
-    } catch (error) {
-      try {
-        unlinkSync(temporary);
-      } catch {
-        // Never made, or it cannot be removed. It is not read either way.
-      }
-      throw error;
-    }
-    withFile(dirname(file), O_RDONLY, fsyncSync);
+    replaceFile(file, body(value));
+    syncFolder(file);
   }
 
   #giveBack(id: string): void {
