@@ -14,6 +14,7 @@
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { z } from 'zod';
+import { tooManyMarksAt } from '../marks.ts';
 import { parseRfc3339 } from '../time.ts';
 import type { Clock } from '../types.ts';
 import {
@@ -157,29 +158,6 @@ function checked(value: z.infer<typeof event>): CalEvent {
   // An end that says nothing must not make the event take no time.
   if (endTimeUnspecified && !(instantOf(found.end) > instantOf(found.start))) found.end = {};
   return found;
-}
-
-/** Looked at before parsing. Strings are stepped over, so that what a text says does not count. */
-function hasTooManyMarks(text: string): boolean {
-  let marks = 0;
-  for (let at = 0; at < text.length; at++) {
-    const code = text.charCodeAt(at);
-    if (code === 34) {
-      // To the quote that ends the string: one after an even number of backslashes.
-      for (;;) {
-        at = text.indexOf('"', at + 1);
-        // Never closed: parsing fails on it.
-        if (at < 0) return false;
-        let before = at - 1;
-        while (text.charCodeAt(before) === 92) before--;
-        if ((at - before) % 2 === 1) break;
-      }
-      // `,`, `[` and `{`.
-    } else if ((code === 44 || code === 91 || code === 123) && ++marks > MAX_REPLY_MARKS) {
-      return true;
-    }
-  }
-  return false;
 }
 
 const instantOf = (value: { dateTime?: string }) =>
@@ -451,7 +429,7 @@ export class GoogleCalendar implements CalendarConnection {
   ): Promise<z.infer<T>> {
     await nextTurn();
     // After a write, which was answered but not confirmed, the result is unknown all the same.
-    if (hasTooManyMarks(text)) {
+    if (tooManyMarksAt(text, MAX_REPLY_MARKS) >= 0) {
       throw new CalendarError(otherwise === 'unreachable' ? 'too_large' : otherwise);
     }
     try {

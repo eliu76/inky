@@ -35,6 +35,7 @@ import {
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { dirname } from 'node:path';
+import { tooManyMarksAt } from '../marks.ts';
 import type { ChatMessage, ChatPort } from '../types.ts';
 
 const HOST = 'api.telegram.org';
@@ -183,28 +184,6 @@ const isObject = (value: unknown): value is Fields =>
 
 const isCount = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 0;
-
-/** Where a reply has too many marks, or -1. Strings are stepped over: what a text says is free. */
-function tooManyMarksAt(text: string): number {
-  let marks = 0;
-  for (let at = 0; at < text.length; at++) {
-    const code = text.charCodeAt(at);
-    if (code === 34) {
-      // To the quote that ends the string: one after an even number of backslashes.
-      for (;;) {
-        at = text.indexOf('"', at + 1);
-        if (at < 0) return -1;
-        let before = at - 1;
-        while (text.charCodeAt(before) === 92) before--;
-        if ((at - before) % 2 === 1) break;
-      }
-      // `,`, `[` and `{`.
-    } else if ((code === 44 || code === 91 || code === 123) && ++marks > MAX_REPLY_MARKS) {
-      return at;
-    }
-  }
-  return -1;
-}
 
 /** As the gate trims a text before it looks for "stop" (`gate/chat.ts`). */
 const STOP_EDGES = /^[\s\p{P}\p{S}\uFE0F]+|[\s\p{P}\p{S}\uFE0F]+$/gu;
@@ -841,7 +820,7 @@ export class TelegramChat implements ChatPort {
       const body = Buffer.concat(chunks);
       text = body.toString('utf8');
       await new Promise<void>((resolve) => setImmediate(resolve));
-      const excess = tooManyMarksAt(text);
+      const excess = tooManyMarksAt(text, MAX_REPLY_MARKS);
       if (excess >= 0) {
         if (status !== 200) return failed;
         const fit = fitting(text, excess);
