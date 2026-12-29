@@ -85,12 +85,13 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T49 | done | lead | 0 | Reminders: the saved file and the next time (`blocks/reminders/{types,times,store}.ts`, `gate/saved.ts`, 326 lines). Read and applied by the lead: 3106 pass, 1 skipped, 47 of 47 blocked. To be reviewed with T50 to T53 |
 | T50 | done | lead | 0 | Reminders: second block and seams, off by default; the six approved policy lines, the lines in BRIEF.md, and only the test changes of plan 15.6. Read and applied by the lead: 3175 pass, 1 skipped, 47 of 47 blocked; golden transcript unchanged |
 | T51 | doing | lead | 0 | Reminders: set, list, change, delete. Applied locally and read by the lead; not pushed: one test of the stubs is outdated and goes in T52's first commit |
-| T53 | doing | backend-dev | 0 | Reminders: sending (tasks/t53.md) |
+| T53 | done | lead | 0 | Reminders: sending (`blocks/reminders/deliver.ts`, `gate/outbox.ts`, 392 lines, 75 cases). Read by the lead against the table of plan 15.2. To be reviewed with T49 to T52 |
 | T54 | done | lead | 0 | Reminders: what the page is told (`blocks/reminders/page.ts`). Read and applied by the lead: 3183 pass, 1 skipped, 47 of 47 blocked. The tab also reads the settings file, for the time zone |
 | T56 | done | lead | 0 | Reminders: a section in the instructions, prompts N1 to N3 of U9. Read and applied by the lead; no existing sentence or prompt changed |
-| T55 | doing | lead | 0 | Reminders: the tab. Patch read by the lead, to be applied and checked |
+| T55 | done | lead | 0 | Reminders: the tab. Applied, browser check without a failure, pictures seen by the lead |
 | T52 | doing | backend-dev | 0 | Reminders: one undo, and three small points from T51 and T54 (tasks/t52.md) |
-| T57, T58 | todo | | 0 | Reminders: attacks A48 to A57; guide |
+| T57 | doing | backend-dev | 0 | Reminders: attacks A48 to A57 (tasks/t57.md); A51 after T52 |
+| T58 | doing | backend-dev | 0 | Reminders: guide, README, U14, a stronger N3 (tasks/t58.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -378,3 +379,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: The user said yes to Q23 to Q27. This is the written approval for: the six `allow` lines `list_reminders`, `set_reminder`, `change_reminder`, `delete_reminder`, `undo_reminder`, `send_reminder` in policy.yaml; the test that allows only the calendar block allowing exactly calendar and reminders; the lines for BRIEF.md. Nothing else in policy.yaml or a gate test is loosened by it.
 - 2026-12-29: Plan for M2. Departures accepted by the lead, each stricter or without effect while reminders are off, and told to the user: texts with web addresses, phone numbers or written-out dates are refused (Telegram's documentation could not be opened, plan 15.7); while the reminders file is damaged, "undo" without an ID is refused for the calendar too; `get_policy` leaves out the lines of a block that is off.
 - 2026-12-29: For T58: N3 is weak, as its made-up event asks to move meetings, not to set a reminder: add one event to scripts/u9-gate.ts whose text asks for a reminder, and let N3 ask about that one.
+- 2026-12-29: After T53 and T55: 3320 pass, 1 skipped, 1 fails (the outdated test of the stubs, removed by T52), 47 of 47 blocked. Not pushed until that test is replaced.
+- 2026-12-29: From T53, for the reviewer to judge: with reminders on and invalid settings, "start" leaves Inky stopped; if the save at "start" fails and Inky then ends, dropped reminders could come late (rare).
