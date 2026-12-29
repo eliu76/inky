@@ -69,7 +69,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T34, T36 | done | lead | 0 | Page: what the gate gives out (`src/gate/page.ts`), the day (`blocks/calendar/page.ts`). Read and applied by the lead: 2991 pass, 1 skipped, 35 of 35 blocked. 466 lines, 390 planned. In the one review of W1 |
 | W2 | done | pm, user | 0 | Public page about Inky: requirements R45 to R50, approved to build. Q22 (host) and publishing are open |
 | T42 | done | lead | 0 | Public page (`site/`, 743 lines) and BRIEF lines. Every text read and compared, pictures looked at (web-design/public-*.png). Not published |
-| T43 | doing | backend-dev | 0 | Public page: check for private data (tasks/t43.md) |
+| T43 | done | lead | 0 | Public page: check for private data and outside references (`tests/site.test.ts`), each rule with a planted made-up case, texts fixed word for word. It finds patterns, not every private fact: a person reads the page before publishing (R48.5) |
 | T44 | doing | architect | 0 | Public page: facts about the hosts from official pages, publishing steps (tasks/t44.md) |
 | T37 | done | lead | 0 | Page: server, link, sign-in (`src/web/server.ts`, `src/page-link.ts`), the approved change of tests/boundary.test.ts exactly as in plan 14.4. Read and applied by the lead: 2972 pass, 1 skipped, 35 of 35 blocked. No page starts before T39. In the one review of W1; its limits for hanging connections and the cap of 64 are untested, for T40 and the review |
 | T39 | doing | frontend-dev | 0 | Page and gate together (tasks/t39.md) |
