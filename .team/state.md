@@ -97,7 +97,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T61 | done | lead | 0 | Reminders: `change.ts` (498 lines) split by job into carry-out, problems, list and change; 39 lines more in all, accepted for the clearer places. Read and applied by the lead: 3379 pass, 57 of 57 blocked. Last review: tasks/m2-final.md |
 | T62 | done | lead | 0 | Public page: approved text on reminders applied; 3379 pass, 1 skipped (run by the developer), site tests by the lead. The last sentence of the new item repeats the line below it: the user is asked whether it goes |
 | CR | doing | architect | 0 | Calendar reminders: requirements R61 to R68 read by the lead and in spec.md; Q28 to Q30 are with the user; plan running on the recommended answers (tasks/cr-plan.md) |
-| T85 | doing | frontend-dev | 0 | Public page: the repeated sentence goes; approved (tasks/t85.md) |
+| T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
 | EM | doing | pm | 0 | Reading email: the assistant sees nothing of a mail (user, 2026-12-29); draft is reworked (tasks/em-spec2.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
