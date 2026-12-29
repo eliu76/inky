@@ -111,6 +111,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T86 | done | reviewer | 1 | I6: repaired by T87 |
 | T87 | done | reviewer | 0 | I6: second review PASS for R91.1 to R91.5 as far as the code shows; what Telegram shows is unverified until the user's check in step 8. 68 of 68 blocked |
 | T89 | done | lead | 0 | I6: repaired. Small change, read and applied by the lead: 3687 pass, 1 skipped, 68 of 68 blocked |
+| T90 | doing | backend-dev | 0 | Own reminders accept real full dates (tasks/t90.md) |
+| T91 | doing | frontend-dev | 0 | Public page: approved sentence on calendar reminders (tasks/t91.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -420,3 +422,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: From the second review of I6, accepted: some dates, long numbers and "C#" gain a space; "x0:12abc" and circled letters stay whole, no link is expected there.
 - 2026-12-29: Last review of calendar reminders PASS. Accepted as rare, not repaired: a clock one day ahead and then corrected can allow 8 messages that day and none the next; a clock 10 days ahead, then 1 day, then right can silence calendar reminders for two days. Kept: own reminders with "24/12/2026", "2026/2027" or some abbreviations in Hindi are refused, as "24.12.2026" was; for the user to weigh.
 - 2026-12-29: Pull request to `main` with the public page text, calendar reminders and I6 opened with the user's yes. Merging publishes nothing.
+- 2026-12-29: The user approved real full dates in own reminders (loosens R53.2 for these only) and the sentence on calendar reminders for the public page. Both go into the open pull request. Publishing still needs its own yes.

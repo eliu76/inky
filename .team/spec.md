@@ -1516,7 +1516,7 @@ The user tells the assistant "remind me to do the laundry on Sunday at 10", and 
       Text between « and » is what the assistant noted for you, not a question from Inky.
       «Do the laundry»
 
-- **R53.2** The text stays on one line between « and », with hidden characters and line breaks made visible (R28.7). Nothing in it can be tapped, such as a web address. Whether Telegram can show an address that way is **not checked**; if not, texts with one are refused.
+- **R53.2** The text stays on one line between « and », with hidden characters and line breaks made visible (R28.7). Nothing in it can be tapped, such as a web address. Whether Telegram can show an address that way is **not checked**; if not, texts with one are refused. A real full date in digits, such as 24/12/2026, is allowed in the user's own reminders (user, 2026-12-29), but not in titles and places of events (R64.4).
 - **R53.3** The message holds no question and no code. It opens, answers and ends no approval, and an answer to it is treated like any other message (R4.4, R3.9).
 
 **R54. When it comes**
