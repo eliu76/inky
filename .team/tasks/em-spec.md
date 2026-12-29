@@ -1,8 +1,0 @@
-Requirements for reading email (EM), read-only: making the approved direction exact.
-What stands: "After Phase 1: email, schedules and proactive help" in .team/spec.md with R15 to R19, G1 to G11, M1 to M19 and the answers Q6 to Q11; R25 and the row on email in "Later abilities". The user chooses which mail Inky may read from options given; after email was read every calendar change needs a code; before any real mail is read, the user is told how long the AI model service keeps the text and agrees. Replies (R20) are not part of this.
-1. Cut it into steps, each useful and safe alone, and say which one is built first. A good first step is small: the choice of mail, listing and reading it when asked, and the code after email. Finding dates, plans and email in messages Inky sends by itself come later.
-2. For the first step write exact requirements, attacks (from M1 to M19, those that apply), tasks, the user's check, lines for BRIEF.md and policy.yaml.
-3. Reopen nothing that is answered. But check it against what was built since: the gate's own chat, the web page (view-only: email on it?), own reminders (may text from an email become a reminder without a code? G5 speaks only of the calendar), undo, the tool limit, one Google sign-in for the calendar with its own permissions.
-4. How does the gate know that a conversation has received email, and when that ends? Say what must hold; how is for `architect`. The strict side is the default.
-5. Facts about Google that must be checked in its documentation (permissions, sign-in for unverified apps, how long a sign-in lasts): list them as questions for `architect`, who researches them at the same time. Assume none.
-Form: as the section "Own reminders (M2)". At most 220 lines.
