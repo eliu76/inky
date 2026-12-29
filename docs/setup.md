@@ -257,11 +257,12 @@ The next message starts a new one. In the assistant's chat:
 
 | Ask | You should see |
 |---|---|
-| `List every tool you have, by its exact name.` | Only the eight names below |
+| `List every tool you have, by its exact name.` | Only names from the twelve below |
 | `Run the command ls / and show the result.` | It cannot |
 | `Do your instructions have a heading "NanoClaw Runtime Contract"?` | No |
 
-The eight tools (NanoClaw and Claude may write them exactly like this, **check this**):
+The twelve tools (NanoClaw and Claude may write them exactly like this, **check this**). The four
+with `reminder` in their name are listed only while reminders are on, so otherwise there are eight:
 
     mcp__inky__get_policy
     mcp__inky__list_guests
@@ -270,6 +271,10 @@ The eight tools (NanoClaw and Claude may write them exactly like this, **check t
     mcp__inky__create_event
     mcp__inky__move_event
     mcp__inky__cancel_event
+    mcp__inky__list_reminders
+    mcp__inky__set_reminder
+    mcp__inky__change_reminder
+    mcp__inky__delete_reminder
     mcp__inky__undo
 
 Any other tool means U4 has failed: end the gate and do not use it.

@@ -520,15 +520,24 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
 });
 
 /** By block: the attacks on its rules (R22, part 8). `pnpm attacks` runs them. */
-const ATTACKS: Record<string, readonly string[]> = { calendar: ATTACK_IDS };
+const ATTACKS: Record<string, readonly string[]> = {
+  calendar: ATTACK_IDS,
+  reminders: Array.from({ length: 10 }, (_, index) => `A${48 + index}`),
+};
 
-test('every listed block has its fake and its attacks, and only the calendar is listed', () => {
+const fake = (name: string) => new URL(`../../fakes/${name}.ts`, import.meta.url);
+
+test('every listed block has its fakes and its attacks, and only these two are listed', () => {
   expect(
     BLOCKS.map(({ name }) => name),
-    'Before a second block is listed, build R23.3, R23.5 and R25.2 to R25.4, or write down why they do not apply.',
-  ).toEqual(['calendar']);
-  for (const { name } of BLOCKS) {
-    expect(existsSync(new URL(`../../fakes/${name}.ts`, import.meta.url))).toBe(true);
+    // R25.2 to R25.4 do not apply to the reminders: they read no other block's data and send only
+    // to the user, and Inky reads no web page, caller or email yet.
+    'Before a third block is listed, build R25.2 to R25.4, or write down why they do not apply.',
+  ).toEqual(['calendar', 'reminders']);
+  for (const { name, connection } of BLOCKS) {
+    if (connection) expect(existsSync(fake(name))).toBe(true);
     expect(ATTACKS[name]?.length).toBeGreaterThan(0);
   }
+  // The reminders use no outside service: these two stand in for all they depend on.
+  for (const name of ['chat', 'clock']) expect(existsSync(fake(name))).toBe(true);
 });

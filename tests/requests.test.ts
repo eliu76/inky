@@ -15,6 +15,10 @@ const valid: Record<keyof typeof schemas, object> = {
   create_event: { ...create, description: 'd', location: 'l' },
   move_event: { eventId: 'abc123', start, end },
   cancel_event: { eventId: 'abc123' },
+  list_reminders: {},
+  set_reminder: { text: 'Water the plants', repeat: 'daily' },
+  change_reminder: { reminderId: 'abc123' },
+  delete_reminder: { reminderId: 'abc123' },
   undo: { actionId: 'action-1' },
 };
 
