@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CalendarError, type CalEvent } from '../src/calendar/types.ts';
-import { shipped } from './support/gate-folder.ts';
+import { readLog, shipped } from './support/gate-folder.ts';
 import { at, calendarGate, LATER, type CalendarGate } from './support/calendar-gate.ts';
 
 const CHANGED = 'The event was changed just before, so nothing was changed.';
@@ -204,6 +204,18 @@ describe('a calendar that gives its own IDs', () => {
     g = calendarGate({ ownIds: true });
   });
 
+  const results = (action: string) =>
+    readLog(g.folder).filter((entry) => entry.action === action && entry.decision === 'result');
+
+  test('the log of an approved undo of a cancel names the ID of the copy', async () => {
+    g.seed('mine', { attendees: [{ email: 'sam@example.com' }] });
+    await g.handle('cancel_event', { eventId: 'mine' });
+    await g.yes();
+    await g.handle('undo', {});
+    await g.yes();
+    expect(results('undo_cancel')).toMatchObject([{ eventId: g.calendar.events()[1]!.id }]);
+  });
+
   test('the answer and the record take the ID from the reply, and undo uses it', async () => {
     const made = await g.create();
     const [event] = g.calendar.events();
@@ -211,6 +223,13 @@ describe('a calendar that gives its own IDs', () => {
     expect(g.records()).toMatchObject([{ eventId: event!.id, state: 'done' }]);
     expect(await g.handle('undo', {})).toMatchObject({ status: 'ok' });
     expect(g.stored(event!.id).status).toBe('cancelled');
+  });
+
+  test('the log of an approved create names the ID the calendar gave', async () => {
+    await g.create({ guests: ['Sam'] });
+    await g.yes();
+    const [event] = g.calendar.events();
+    expect(results('create_event').map((entry) => entry.eventId)).toEqual([event!.id]);
   });
 
   test('so does the copy that undoes a cancel', async () => {

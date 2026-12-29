@@ -28,7 +28,7 @@ import {
 import { CalendarGuard, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import { ChangeLimit, countPathBeside, type Limited } from './limit.ts';
-import { entryAbout, type ActionLog, type LogEntry } from './log.ts';
+import { entryAbout, resultAbout, type ActionLog, type LogEntry } from './log.ts';
 import { MAX_MESSAGE_LENGTH, type Context, type Words } from './message.ts';
 import { openBlocks } from './open-blocks.ts';
 import type { LogWords } from './page-log.ts';
@@ -1113,7 +1113,13 @@ export class Gate implements GateApi {
       if (done === null) return { outcome: 'not_run', actionId, reason: 'approval_ended' };
       const { outcome, response } = done;
       const result = 'reason' in response ? response.reason : response.status;
-      const logged = this.#tryWrite({ ...entryFor(approval, 'result', response.status), result });
+      const about = resultAbout(approval, response);
+      const logged = this.#tryWrite({
+        ...about,
+        decision: 'result',
+        rule: response.status,
+        result,
+      });
       return { outcome, actionId, response, logged };
     } finally {
       this.#approvals.finish(code);

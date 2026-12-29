@@ -17,7 +17,7 @@ import {
 import { basename, dirname, isAbsolute, join, parse, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withFile } from '../files.ts';
-import type { Clock } from '../types.ts';
+import type { Clock, GateResponse } from '../types.ts';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -125,6 +125,13 @@ export function entryAbout(approval: {
     // A block that changes a thing with an identifier puts it here. `write` checks it.
     eventId: proposal.eventId as string | undefined,
   };
+}
+
+/** `entryAbout` once the action has ended, with the ID the answer gives: a new thing has its own. */
+export function resultAbout(approval: Parameters<typeof entryAbout>[0], response: GateResponse) {
+  const about = entryAbout(approval);
+  const made = response.status === 'ok' ? response.result.eventId : undefined;
+  return typeof made === 'string' ? { ...about, eventId: made } : about;
 }
 
 const required = ['action', 'decision', 'rule', 'actionId'] as const;
