@@ -65,6 +65,8 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 | Buy anything | Ask me every time, with item, total and seller |
 | Subscriptions, money transfers, contracts, passwords | Refuse |
 | Send me the morning summary | Allow once a day, at the time I set, never from 21:00 to 07:00 |
+| Set, change or delete my own reminders | Allow, with undo, and tell me. Ask me for times from 21:00 to 07:00 |
+| Send me a reminder I set | Allow, at the time I set |
 
 - The default for anything not listed is **refuse**.
 - Rules live in one file, `policy.yaml`. The assistant can read it and can never change it.
@@ -103,6 +105,13 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 - [ ] Published only after my yes, for each version
 
 **Done when** it is online, I have read every word of it, and the check for private data passes.
+
+### Phase 1e: My own reminders
+
+- [ ] Reminders I ask for, once or repeating, off until I switch them on
+- [ ] A missed one comes late and says so. "stop" switches them off
+
+**Done when** for 14 days every reminder came once, at its time or marked as late, and all attacks on it fail.
 
 ### Phase 2: Calling businesses for me
 
