@@ -76,7 +76,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T39 | done | lead | 0 | Page and gate joined, `scripts/page-check.ts`. Read by the lead, who also ran the browser check: all 23 points ok, no request to another computer (web-design/built-wide-light.png). 3036 pass, 1 skipped, 38 of 38 blocked |
 | T40a | done | lead | 0 | Tests for rules of the page that no test held; no fault found in the code. 3033 pass, 1 skipped, 38 of 38 blocked; the new tests three times more without a failure |
 | T40 | doing | backend-dev | 0 | Page: attacks A39 to A47 and the permitted visit (tasks/t40.md) |
-| T41 | doing | backend-dev | 0 | Page: guide and U12 (tasks/t41.md) |
+| T41 | done | lead | 0 | Page: guide and U12 (`docs/setup.md`), README. Read by the lead; 3037 pass, 1 skipped, 38 of 38 blocked. Untried: WSL2, a Windows browser, Safari, Edge, a phone |
+| T46 | todo | frontend-dev | 0 | Page: a link in an open tab, the words after "start", "Inky's folder", and what the review finds (tasks/t46.md). After the review |
 | W1 review, part 2 | doing | reviewer | 0 | T38, T39, T39a, and the public page T42, T43, T45 |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
