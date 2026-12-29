@@ -101,16 +101,16 @@ async function twice(): Promise<void> {
   await tick();
 }
 
-async function pass(minutes: number): Promise<void> {
-  for (let n = 0; n < minutes; n++) {
-    clock.advance(MINUTE);
+async function pass(minutes: number, step = 1): Promise<void> {
+  for (let left = minutes; left > 0; left -= step) {
+    clock.advance(Math.min(step, left) * MINUTE);
     await twice();
   }
 }
 
 /** Up to this time of the computer's clock. */
-async function to(time: string, date = DAY): Promise<void> {
-  await pass((Date.parse(at(time, date)) - clock.now().getTime()) / MINUTE);
+async function to(time: string, date = DAY, step = 1): Promise<void> {
+  await pass((Date.parse(at(time, date)) - clock.now().getTime()) / MINUTE, step);
   await twice();
 }
 
@@ -315,15 +315,16 @@ describe('few (R66.1, R66.2)', () => {
     ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00'].forEach((time, n) => add(`e${n}`, time));
     add('next', '10:00', '2026-12-29');
     await start();
-    await to('15:00');
+    // In steps of 10 minutes: each is long enough for a look, and each reminder lasts 30.
+    await to('15:00', DAY, 10);
     expect(heard()).toEqual(['e0', 'e1', 'e2', 'e3', 'e4']);
     expect(chat.sent.filter((text) => text.includes(LAST))).toEqual([chat.sent[4]]);
     const used = looks();
-    await to('20:00');
+    await to('20:00', DAY, 10);
     expect(looks()).toBe(used);
     await restart();
     await jump('07:00', '2026-12-29');
-    await to('10:00', '2026-12-29');
+    await to('10:00', '2026-12-29', 10);
     expect(heard().at(-1)).toBe('next');
     expect(chat.sent.at(-1)).not.toContain(LAST);
     expect(saved()).toMatchObject({ day: '2026-12-29', count: 1 });
@@ -440,6 +441,8 @@ describe('night and lateness (R63.2, R63.3)', () => {
     add('dawn', '06:50', '2026-12-29');
     clock.setWallClock(at('20:30'));
     await start();
+    // Through the night in steps: each reminder lasts 30 minutes.
+    await to('06:50', '2026-12-29', 10);
     await to('06:59', '2026-12-29');
     expect(heard()).toEqual([]);
     await to('07:00', '2026-12-29');
