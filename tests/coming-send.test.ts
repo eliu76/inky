@@ -615,6 +615,17 @@ describe('the saved file (R66.3, R68.3)', () => {
     expect(saved().sent).toEqual([]);
   });
 
+  test('old entries are erased also while stopped, without a look (R68.3)', async () => {
+    add('a', '10:00');
+    await start();
+    await to('09:30');
+    await chat.asUser('stop');
+    const looked = looks();
+    await jump('09:00', '2026-12-31');
+    expect(saved().sent).toEqual([]);
+    expect(looks()).toBe(looked);
+  });
+
   test('is excluded from version control', () => {
     const root = fileURLToPath(new URL('..', import.meta.url));
     const args = ['check-ignore', '--no-index', 'state/event-reminders.json'];

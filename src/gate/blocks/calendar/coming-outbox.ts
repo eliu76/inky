@@ -202,7 +202,10 @@ export function comingOutbox(parts: OpenParts): Outbox {
         return [];
       }
     },
-    drop: () => {},
+    // Nothing is to be dropped: `startedAt` does that. But a read erases what is old (R68.3).
+    drop(now, zone) {
+      store.read(localDate(now, zone));
+    },
     note: () => undefined,
   };
 }
