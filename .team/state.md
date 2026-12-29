@@ -112,7 +112,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T89 | done | lead | 0 | I6: repaired. Small change, read and applied by the lead: 3687 pass, 1 skipped, 68 of 68 blocked |
 | T90 | done | lead | 0 | Own reminders accept real full dates; titles and places as strict as before. Small change, read and applied by the lead: 3735 pass, 1 skipped, 68 of 68 blocked. A time right after the date without a word between them is still refused |
 | T91 | done | lead | 0 | Public page: approved sentence on calendar reminders applied; site tests and pictures by the lead |
-| EM | doing | pm, architect | 0 | Reading email: facts read on Google's pages (email-facts.md). Now `pm` reworks the draft (tasks/em-draft.md) and `architect` studies the calendar under the same rule (tasks/cal-mcp.md) |
+| EM | blocked | the user | 0 | Reading email: draft reworked (email-draft.md, Q38 to Q40) and calendar under Google's rule (calendar-mcp.md). Read by the lead, waiting for the user's answers; then `architect` plans |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
