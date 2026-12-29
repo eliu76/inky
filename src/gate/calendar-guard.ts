@@ -14,6 +14,9 @@ import type { StopState } from './stop.ts';
 
 /** Thrown instead of sending a request: that request did not go out. */
 export class StoppedError extends Error {
+  /** Set if an earlier request of the same change went out and certainly changed nothing. */
+  nothingDone?: boolean;
+
   constructor() {
     super('stopped');
     this.name = 'StoppedError';

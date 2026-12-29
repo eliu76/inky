@@ -45,6 +45,9 @@ export type NewEvent = Pick<
 
 export type SendUpdates = 'all' | 'none';
 
+/** `confirmed` is true only after the user's "yes" to this very change. */
+export type WriteOptions = { sendUpdates: SendUpdates; confirmed?: boolean };
+
 export type ListQuery = { timeMin: string; timeMax: string; pageToken?: string };
 export type ListPage = { events: CalEvent[]; nextPageToken?: string };
 export type TimeChange = { start: string; end: string; timeZone: string };
@@ -59,13 +62,13 @@ export interface CalendarConnection {
   readonly calendarId: string;
   listEvents(query: ListQuery): Promise<ListPage>;
   getEvent(id: string): Promise<CalEvent | null>;
-  insertEvent(event: NewEvent, options: { sendUpdates: SendUpdates }): Promise<CalEvent>;
+  insertEvent(event: NewEvent, options: WriteOptions): Promise<CalEvent>;
   patchEventTime(
     id: string,
     time: TimeChange,
-    options: { ifMatch: string; sendUpdates: SendUpdates },
+    options: WriteOptions & { ifMatch: string },
   ): Promise<CalEvent>;
-  deleteEvent(id: string, options: { ifMatch: string; sendUpdates: SendUpdates }): Promise<void>;
+  deleteEvent(id: string, options: WriteOptions & { ifMatch: string }): Promise<void>;
   /** Ends what is being sent and sends nothing more. For the end of the gate. */
   close?(): void;
 }
@@ -84,6 +87,7 @@ export type CalendarErrorKind =
   | 'not_found'
   | 'conflict'
   | 'duplicate'
+  | 'needs_approval'
   | 'unknown_result';
 
 export class CalendarError extends Error {

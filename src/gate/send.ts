@@ -67,6 +67,7 @@ const failures: Record<Failure, true> = {
   not_found: true,
   conflict: true,
   duplicate: true,
+  needs_approval: true,
   unknown_result: true,
   not_connected: true,
   stopped: true,
