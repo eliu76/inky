@@ -100,10 +100,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T64 | done | lead | 0 | Calendar reminders: which events, what text (`calendar/{coming,coming-text}.ts`, 109 lines). Read and applied by the lead: 3442 pass, 1 skipped, 57 of 57 blocked. |
 | T63 | done | lead | 0 | Calendar reminders: setting, look, the approved policy line and lines of BRIEF.md. Read and applied by the lead: 3470 pass, 1 skipped, 57 of 57 blocked. The count of looks a day goes to T67 |
 | T67 | rework | backend-dev | 1 | Calendar reminders: sending once. Review FAIL: a failed look waits 5 minutes, so a reminder can be lost after waking; the setup counts as a "start". Repairs in T71 |
-| T69 | rework | backend-dev | 0 | Calendar reminders: attacks written (t69.patch, not applied): 65 of 67 blocked. A59: phone numbers with rare dashes, domains in scripts with combining marks. A62: clock set back two days and then right brings one again. Repairs in T72 |
+| T69 | done | lead | 1 | Calendar reminders: attacks A58 to A67 applied; 66 of 67 blocked, A63 fails for a wrong reason (T88) |
 | T70 | done | lead | 0 | Calendar reminders: guide, README, U15, warning about I6. Read and applied by the lead. Proposal for the public page, for the user: "Inky can also tell you shortly before an event in your calendar starts, off until you switch it on." |
 | T71 | done | lead | 0 | Calendar reminders: the findings of the review repaired. Read and applied by the lead; to be judged in the last review |
-| T72 | doing | backend-dev | 0 | Calendar reminders: A59 and A62 (tasks/t72.md) |
+| T72 | done | lead | 0 | Calendar reminders: A59 and A62 blocked; a record dated ahead is put aside, not lost. Read and applied by the lead; to be judged in the last review |
+| T88 | doing | backend-dev | 0 | A63: the harness counts a rightful erasure as damage; slow (tasks/t88.md) |
 | T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
 | EM | blocked | the user | 0 | Reading email: a separate reader (an AI model that cannot act) may read the mail the user chooses (answer A); `.team/email-draft.md` is to be reworked for it. Waits for Google's own pages (network settings) and for I6 |
 | I6 | doing | lead | 0 | No way out through the assistant's messages: R91 approved; T86, then attack A68 and a review |
@@ -413,3 +414,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: The user said yes to all: the repair of I6 (addresses in the assistant's messages arrive broken, real ones too); email answer A (an AI model may read the mail the user chooses to find dates and bills, through a separate reader that cannot act, after the user has seen how long the AI company keeps the text); one pull request for the public page's text and calendar reminders once the review passes; the four hosts are to be allowed, the user asked how.
 - 2026-12-29: Review of calendar reminders: R61, R62, R64 to R67 PASS, 194 simulated days without a doubled, late or nightly one; FAIL for R63.2 (two ways to lose one) and R68.3 (entries outlive 3 days while stopped). The lead settles R65.1: after a failed look the next comes after a minute. Unverified: whether an organizer can preset a guest's answer to "accepted".
 - 2026-12-29: From the review of T86, accepted as rare: the call line inside a comment still counts for `confirm`; whoever can edit NanoClaw's files can do worse. "p.m." and "R&D" look a little different (told to the user).
+- 2026-12-29: A63: the closing check of the harness expects the record unchanged after 24 hours, but R68.3 erases old entries. No message was sent. The check is corrected, the rule stays.
