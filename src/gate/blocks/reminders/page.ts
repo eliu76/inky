@@ -5,8 +5,7 @@ import type { PagePart } from '../../block.ts';
 import { shown } from '../../message.ts';
 import { loadSettings } from '../../settings.ts';
 import type { ReminderParts } from './operations.ts';
-import { latestUpTo, nextAfter, repeatInWords, whenInWords } from './times.ts';
-import type { Reminder } from './types.ts';
+import { comingAt, repeatInWords, whenInWords } from './times.ts';
 
 export const page: PagePart<never> = {
   names: new Map([
@@ -33,15 +32,6 @@ export const page: PagePart<never> = {
   tab: { title: 'Reminders' },
 };
 
-/** The next time it comes or, for a single one whose time has passed unsent, the time it was due. */
-function upcoming({ schedule, used }: Reminder, now: number, zone: string) {
-  let next = nextAfter(schedule, now, zone);
-  // A change of time zone can leave the next one on a date that was used already.
-  if (next && used !== undefined && next.date <= used) next = nextAfter(schedule, next.at, zone);
-  if (next) return { word: 'next', at: next.at };
-  return { word: 'due', at: latestUpTo(schedule, now, zone)!.at };
-}
-
 /** Throws, so that the page says "could not be read", if the reminders or the zone cannot be. */
 export function tabLines({ store, config, clock }: ReminderParts, stopped: boolean): string[] {
   const saved = store.last();
@@ -51,10 +41,11 @@ export function tabLines({ store, config, clock }: ReminderParts, stopped: boole
   const now = clock.now().getTime();
   const lines = saved.reminders
     .filter(({ ended }) => !ended)
-    .map((one) => ({ one, ...upcoming(one, now, zone) }))
+    .map((one) => ({ one, at: comingAt(one.schedule, now, zone, one.used) }))
     .sort((a, b) => a.at - b.at)
-    .map(({ one, word, at }) => {
-      const when = `${word} ${whenInWords(at, zone)}`;
+    .map(({ one, at }) => {
+      // Only a single one can have a time that has passed, while it waits to be sent.
+      const when = `${at > now ? 'next' : 'due'} ${whenInWords(at, zone)}`;
       return `${repeatInWords(one.schedule)}, ${when}: ${shown(one.text)}`;
     });
   return [
