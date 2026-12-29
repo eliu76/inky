@@ -679,6 +679,8 @@ describe('cannot read (R65.4)', () => {
     await to('12:00');
     expect(heard()).toEqual([CANNOT]);
     expect(saved()).toMatchObject({ count: 1, unreadSaid: true });
+    // A failed look is waited out for a minute, which a set clock does not shorten.
+    clock.advance(MINUTE);
     await jump('09:00', '2026-12-29');
     await to('09:30', '2026-12-29');
     expect(heard()).toEqual([CANNOT, CANNOT]);
