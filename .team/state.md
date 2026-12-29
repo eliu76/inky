@@ -100,9 +100,10 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T64 | done | lead | 0 | Calendar reminders: which events, what text (`calendar/{coming,coming-text}.ts`, 109 lines). Read and applied by the lead: 3442 pass, 1 skipped, 57 of 57 blocked. |
 | T63 | done | lead | 0 | Calendar reminders: setting, look, the approved policy line and lines of BRIEF.md. Read and applied by the lead: 3470 pass, 1 skipped, 57 of 57 blocked. The count of looks a day goes to T67 |
 | T67 | rework | backend-dev | 1 | Calendar reminders: sending once. Review FAIL: a failed look waits 5 minutes, so a reminder can be lost after waking; the setup counts as a "start". Repairs in T71 |
-| T69 | doing | backend-dev | 0 | Calendar reminders: attacks A58 to A67 (tasks/t69.md) |
+| T69 | rework | backend-dev | 0 | Calendar reminders: attacks written (t69.patch, not applied): 65 of 67 blocked. A59: phone numbers with rare dashes, domains in scripts with combining marks. A62: clock set back two days and then right brings one again. Repairs in T72 |
 | T70 | done | lead | 0 | Calendar reminders: guide, README, U15, warning about I6. Read and applied by the lead. Proposal for the public page, for the user: "Inky can also tell you shortly before an event in your calendar starts, off until you switch it on." |
 | T71 | doing | backend-dev | 0 | Calendar reminders: what the review found (tasks/t71.md) |
+| T72 | todo | backend-dev | 0 | Calendar reminders: A59 and A62 (tasks/t72.md). After T71, same files |
 | T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
 | EM | blocked | the user | 0 | Reading email: a separate reader (an AI model that cannot act) may read the mail the user chooses (answer A); `.team/email-draft.md` is to be reworked for it. Waits for Google's own pages (network settings) and for I6 |
 | I6 | doing | lead | 0 | No way out through the assistant's messages: R91 approved; T86, then attack A68 and a review |
