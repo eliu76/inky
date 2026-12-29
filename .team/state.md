@@ -99,8 +99,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | CR | doing | lead | 0 | Calendar reminders: R61 to R68 approved, plan section 16 read by the lead. Rounds: T64+T63; T67; T69+T70; one review over T63 and T67, then a last one |
 | T64 | done | lead | 0 | Calendar reminders: which events, what text (`calendar/{coming,coming-text}.ts`, 109 lines). Read and applied by the lead: 3442 pass, 1 skipped, 57 of 57 blocked. |
 | T63 | done | lead | 0 | Calendar reminders: setting, look, the approved policy line and lines of BRIEF.md. Read and applied by the lead: 3470 pass, 1 skipped, 57 of 57 blocked. The count of looks a day goes to T67 |
-| T67 | doing | backend-dev | 0 | Calendar reminders: sending once, the row on the page (tasks/t67.md) |
-| T69, T70 | todo | | 0 | Calendar reminders: attacks A58 to A67; guide |
+| T67 | review | reviewer | 0 | Calendar reminders: sending once (`calendar/{coming-outbox,coming-store}.ts`, 307 lines). Read and applied by the lead: 3525 pass, 1 skipped, 1 fails (checks the old stub; T69 removes it), 57 of 57 blocked, as run by the developer. Review: tasks/cr-review.md |
+| T69 | doing | backend-dev | 0 | Calendar reminders: attacks A58 to A67 (tasks/t69.md) |
+| T70 | doing | backend-dev | 0 | Calendar reminders: guide, README, U15, warning about I6 (tasks/t70.md) |
 | T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
 | EM | blocked | the user | 0 | Reading email: requirements reworked (`.team/email-draft.md`, R71 to R74, not approved). Waits for Google's own pages, and for whether the AI model service may read chosen mail in the step that is useful |
 | I6 | blocked | the user | 0 | Private words can leave through a web address in the assistant's own messages: `.team/link-leak.md`. Open in `main` as far as the code shows; never tried with real Telegram. Repair proposed: our NanoClaw patch breaks every address, and `confirm` checks that it is there. Needs a yes, as real links in the assistant's messages then arrive broken |
