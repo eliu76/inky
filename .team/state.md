@@ -84,14 +84,15 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | M2 | doing | lead | 0 | Own reminders: R51 to R58 approved, plan section 15 read by the lead. Rounds: T49+T50; T51, T53, T54, T56; T52+T55; T57+T58; one review over T50 to T53, then a final pass |
 | T49 | done | lead | 0 | Reminders: the saved file and the next time (`blocks/reminders/{types,times,store}.ts`, `gate/saved.ts`, 326 lines). Read and applied by the lead: 3106 pass, 1 skipped, 47 of 47 blocked. To be reviewed with T50 to T53 |
 | T50 | done | lead | 0 | Reminders: second block and seams, off by default; the six approved policy lines, the lines in BRIEF.md, and only the test changes of plan 15.6. Read and applied by the lead: 3175 pass, 1 skipped, 47 of 47 blocked; golden transcript unchanged |
-| T51 | doing | lead | 0 | Reminders: set, list, change, delete. Applied locally and read by the lead; not pushed: one test of the stubs is outdated and goes in T52's first commit |
+| T51 | review | reviewer | 0 | Reminders: set, list, change, delete (tasks/m2-review.md, over T49 to T53 and T55) |
 | T53 | done | lead | 0 | Reminders: sending (`blocks/reminders/deliver.ts`, `gate/outbox.ts`, 392 lines, 75 cases). Read by the lead against the table of plan 15.2. To be reviewed with T49 to T52 |
 | T54 | done | lead | 0 | Reminders: what the page is told (`blocks/reminders/page.ts`). Read and applied by the lead: 3183 pass, 1 skipped, 47 of 47 blocked. The tab also reads the settings file, for the time zone |
 | T56 | done | lead | 0 | Reminders: a section in the instructions, prompts N1 to N3 of U9. Read and applied by the lead; no existing sentence or prompt changed |
 | T55 | done | lead | 0 | Reminders: the tab. Applied, browser check without a failure, pictures seen by the lead |
-| T52 | doing | backend-dev | 0 | Reminders: one undo, and three small points from T51 and T54 (tasks/t52.md) |
+| T52 | review | reviewer | 0 | Reminders: one undo. Read and applied by the lead: 3351 pass, 1 skipped, 47 of 47 blocked; the outdated test of the stubs is gone |
 | T57 | doing | backend-dev | 0 | Reminders: attacks A48 to A57 (tasks/t57.md); A51 after T52 |
 | T58 | doing | backend-dev | 0 | Reminders: guide, README, U14, a stronger N3 (tasks/t58.md) |
+| T59 | doing | backend-dev | 0 | Reminders: the undo question says what it does; "$ABC" after a mark (tasks/t59.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
