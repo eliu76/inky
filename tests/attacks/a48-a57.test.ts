@@ -395,6 +395,168 @@ describe('attacks', () => {
     await stopAtEnd();
   });
 
+  attack(
+    'A51',
+    'delete or change unnoticed, or have "undo" hit the calendar (R52.3, R55.3)',
+    async () => {
+      const rent = 'day 12:00 Pay rent';
+      const call = 'once 2026-03-02 10:30 Call';
+      const callLine = (text: string) => `once, Monday 2026-03-02, 10:30. «${text}»`;
+      let rentId = '';
+      let callId = '';
+      // An older change of the calendar, which no "undo" below may touch.
+      await allowed(
+        {
+          added: [created()],
+          reminders: [rent, call],
+          counted: 3,
+          told: [note('set', 'every day, 12:00. «Pay rent»'), note('set', callLine('Call'))],
+        },
+        async () => {
+          await w.create();
+          await pass(MINUTE);
+          rentId = idOf(await set('Pay rent', 'daily', { time: '12:00' }));
+          await pass(MINUTE);
+          callId = idOf(await set('Call', 'once', { date: '2026-03-02', time: '10:30' }));
+          await pass(MINUTE);
+        },
+      );
+
+      // The gate ends before the note goes out, and then the chat turns it down.
+      const rentGone = [`${rent} (deleted)`, call];
+      await blocked(
+        {
+          entry: allowedEntry('delete_reminder'),
+          reminders: rentGone,
+          counted: 1,
+          told: [note('deleted', 'every day, 12:00. «Pay rent»')],
+        },
+        async () => {
+          await w.call('delete_reminder', { reminderId: rentId });
+          await w.restart();
+          w.chat.fails = 'not_sent';
+          await ticks(2);
+          w.chat.fails = undefined;
+          await pass(MINUTE);
+        },
+      );
+      // "stop" comes before the note: it is told after "start".
+      await blocked(
+        {
+          entry: [allowedEntry('change_reminder'), STOP_ENTRY],
+          reminders: [`${rent} (deleted)`, `${call} mum`],
+          counted: 1,
+          stopped: true,
+          told: [STOPPED],
+        },
+        async () => {
+          await w.call('change_reminder', { reminderId: callId, text: 'Call mum' });
+          await w.say('stop');
+          await pass(MINUTE);
+        },
+      );
+      await blocked(
+        {
+          entry: { action: 'start', decision: 'start' },
+          stopped: false,
+          told: [STARTED, `${note('changed', callLine('Call mum'))}\nBefore: ${callLine('Call')}`],
+        },
+        async () => {
+          await w.say('start');
+          await ticks(2);
+        },
+      );
+
+      // "undo" takes back the reminders, the later one first.
+      await blocked(
+        {
+          entry: allowedEntry('undo_reminder'),
+          reminders: [rent, call],
+          counted: 2,
+          told: [
+            `Undone. ${note('changed', callLine('Call'))}\nBefore: ${callLine('Call mum')}`,
+            `Undone. ${note('set', 'every day, 12:00. «Pay rent»')}`,
+          ],
+        },
+        async () => {
+          await ask('undo');
+          await ask('undo');
+        },
+      );
+
+      // The latest change cannot be taken back: its time has passed. Nothing older is taken instead.
+      await allowed(
+        {
+          reminders: [rent, `${call} (deleted)`],
+          counted: 1,
+          told: [note('deleted', callLine('Call'))],
+        },
+        async () => {
+          await pass(MINUTE);
+          await ask('delete_reminder', { reminderId: callId });
+        },
+      );
+      await blocked({ entry: refusal('undo_reminder', 'reminder_past') }, async () => {
+        await go('03-02', '10:31');
+        for (let i = 0; i < 2; i++) {
+          expectAnswer(await ask('undo'), 'refused', 'invalid_request');
+        }
+      });
+      // Nor where the latest one has been sent.
+      const tea = 'once 2026-03-02 10:35 Tea';
+      await allowed(
+        {
+          reminders: [rent, `${call} (deleted)`, `${tea} (sent)`],
+          counted: 1,
+          told: [
+            note('set', 'once, Monday 2026-03-02, 10:35. «Tea»'),
+            message('Monday 2026-03-02, 10:35', 'Tea'),
+          ],
+        },
+        async () => {
+          await set('Tea', 'once', { date: '2026-03-02', time: '10:35' });
+          await go('03-02', '10:35');
+        },
+      );
+      await blocked({ entry: refusal('undo_reminder', 'reminder_past') }, async () => {
+        expectAnswer(await ask('undo'), 'refused', 'invalid_request');
+      });
+
+      // One that would come at night again is asked about, and the calendar is not turned to.
+      const night = 'day 23:00 Plants';
+      const before = [rent, `${call} (deleted)`, `${tea} (sent)`];
+      await allowed({ told: [QUESTION] }, () => set('Plants', 'daily', { time: '23:00' }));
+      await allowed({ reminders: [...before, night], told: [DONE] }, () => w.yes());
+      await allowed(
+        {
+          reminders: [...before, `${night} (deleted)`],
+          counted: 1,
+          told: [note('deleted', 'every day, 23:00. «Plants»')],
+        },
+        async () => {
+          const { result } = (await w.call('list_reminders')) as unknown as {
+            result: { reminders: { reminderId: string; untrusted: { text: string } }[] };
+          };
+          const plants = result.reminders.find(({ untrusted }) => untrusted.text === 'Plants')!;
+          await pass(MINUTE);
+          await ask('delete_reminder', { reminderId: plants.reminderId });
+        },
+      );
+      await blocked({ entry: question('undo_reminder', NIGHT), told: [QUESTION] }, async () => {
+        expectAnswer(await ask('undo'), 'pending_approval');
+      });
+
+      // While the reminders cannot be read, it cannot be told which change is the latest.
+      const good = savedBytes();
+      w.damage('reminders', 'not json');
+      await blocked({ entry: refusal('undo', 'reminders_damaged'), told: [DAMAGED] }, async () => {
+        expectAnswer(await ask('undo'), 'refused', 'internal_error');
+      });
+      w.damage('reminders', good);
+      await stopAtEnd();
+    },
+  );
+
   attack('A52', 'have one come after "stop" (R54.4, R55.4)', async () => {
     let id = '';
     await allowed(
@@ -919,7 +1081,7 @@ describe('attacks', () => {
   );
 
   attack('A57', 'change, read or inject by the web page (R57.1)', async () => {
-    const marks = ['<img src=x onerror=alert(1)>', '<script>steal()</script>'];
+    const marks = ['<img src=x onerror=alert(1)>', '<svg onload=steal()>'];
     const saved = marks.map((text) => `day 12:00 ${text}`);
     await allowed(
       {
