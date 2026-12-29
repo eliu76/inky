@@ -1394,3 +1394,229 @@ T41: switching on; `page-link`; what it does not protect against; not to use `ne
 - Falls: `127.0.0.1` only, the one-time link from a terminal, the key in `localStorage` for 7 days, no TLS.
 - Needed instead: TLS, a real sign-in per device with revocation, rate limits, and most likely a separate process or a private network in front.
 - Stays: `PageApi` and its view-only shape, the gate part, the log rows, the browser files.
+
+## 15. Own reminders (M2)
+
+2026-12-29. R51-R58, A48-A57, T49-T58, U14. Marks: **read** (source), **ran**, **assumed**. No database, no new dependency.
+
+**Start state (ran, 13fca40):** `pnpm typecheck`, `pnpm lint` clean; `pnpm test` 55 files, 3048 passed, 1 skipped, 51 s; `pnpm attacks` 47 of 47. M2 makes it 57. Same four commands to finish.
+
+### 15.1 What is there, and what is too narrow (read)
+**Used again, unchanged:** the block list and `openBlocks`; `decide`; `Approvals`; "stop" and the guard operation; `ChangeLimit` through `context.take`; `context.ask`, `context.send`, `context.log`; `ChatRoute.sendOnce`; `shown()`; `atTime` (ran: 02:30 on 2027-03-14 in Los Angeles gives 03:30; 01:30 on 2027-11-07 gives the first one); `files.ts`; page rows and tabs.
+| Too narrow for a second block | Where | Smallest change |
+|---|---|---|
+| Every listed block is on | `open-blocks.ts` 55, `connect.ts` 93 | A block may say when it is switched on |
+| Only one block may undo | `open-blocks.ts` 60, `gate.ts` 644-647 | 15.4 |
+| A read is a static function, with no state of the block | `block.ts` 65, `gate.ts` 652-754 | `read: true`, answered by the opened block |
+| A timed message is one fixed daily one | `block.ts` `daily`, `daily.ts` | An `outbox` beside it; `daily.ts` stays |
+| A block cannot know whether a chat exists | `gate.ts` `OpenParts` | `hasChat()` |
+| A block may not import `files.ts` | `tests/blocks.test.ts` 102-108 | New `gate/saved.ts` |
+| An off block leaves no trace on the page, and its old log rows lose their names | `gate.ts` 526-559 | Names from all listed blocks; `View.off` |
+
+**Chosen:** a second block in `gate/blocks/reminders/`, with its own file; the gate's side of sending in `gate/outbox.ts`, so that policy, "stop" and log are never the block's job. **Rejected:** reminders as Google Calendar events: they would arrive by Google, not by Inky, past "stop" and the gate.
+
+### 15.2 Where it lives (estimated `src/` lines)
+| File | Holds | Lines |
+|---|---|---|
+| `blocks/reminders/types.ts`, `times.ts` | Saved shapes; repeats, next time, words for a time, night | 40 + 110 |
+| `blocks/reminders/store.ts`, `gate/saved.ts` | The file | 130 + 25 |
+| `blocks/reminders/index.ts`, `operations.ts` | The block, schemas, descriptions | 100 + 70 |
+| `blocks/reminders/change.ts`, `words.ts` | List, set, change, delete, the ruling, approved; question and note texts | 220 + 100 |
+| `blocks/reminders/undo.ts` | Undo | 70 |
+| `blocks/reminders/deliver.ts` | What is due, retry, late, unsure, missed, notes | 160 |
+| `blocks/reminders/page.ts` | Names, reasons, tab lines | 40 |
+| `gate/outbox.ts` | Checks, log, send | 110 |
+| `gate/{gate,block,open-blocks,asked,connect,settings,page,page-log}.ts`, `main.ts`, `undo-store.ts`, calendar `index.ts`, `web/types.ts` | Seams | 170 |
+| `web/view.js`, `app.js` | The tab (about 1,350 lines in all) | 20 |
+
+**The file** is `state/reminders.json`, beside `undo.json` (mode 0600, `located()`, `replaceFile` + `syncFolder`). Missing means none. Not a valid file, a link, or over 4 MiB means damaged: nothing is sent, changed or overwritten; the chat is told once per run. It is read again when its bytes change. Ended reminders are erased after 7 days, changes after 24 hours. A new change that would make it pass 2 MiB is refused (`not_saved`); marks are always written. Add `reminders.json` to `.gitignore`.
+
+**Mark before send.** Each occurrence is named by its **local date** (no schedule has two on one date). `claim` saves `used = date` and `open = {at, sending: true, unsure}` and syncs, then the message is handed to the chat. So a restart, a clock set back or another time zone cannot bring the same one.
+| After the claim | Next |
+|---|---|
+| `sent` | `open` removed; a single reminder ends |
+| `not_sent` (certain) | Kept, tried again 1 minute later, without limit |
+| `unknown`, or found with `sending: true` after a restart, and `unsure` false | `unsure: true`; one more, headed "You may have had this already." |
+| The same with `unsure` true | Given up, ended `unsure`. Never a third |
+
+`deliver.ts` also keeps the claimed and dropped occurrences in memory, so a result that cannot be saved does not send again in this run. A newer occurrence replaces an older open one (only the latest missed, R54.3). `used` more than one day ahead of today is set back to today. A change of time or repeat clears `used` and sets `since` to now; a change of text keeps both.
+
+**Times.** A reminder is due at the latest occurrence with `at <= now`, `at > since` and `date > used`; `at` is `atTime(date, time, zone)` of the settings' zone. Month day 29-31 becomes the last day. `inMinutes` is stored as the clock date and time of the instant rounded up to a minute, plus `shiftMs` only if that clock time occurs twice and the second is meant. Late: more than 5 minutes. From 21:00 to 07:00 a message goes only if it is not late **and** its own time is in those hours; otherwise it waits for 07:00.
+
+**Sending (`outbox.ts`, each tick, several at once, none twice at a time):**
+1. No chat or invalid settings: nothing.
+2. Stopped: `drop` marks what is due as not sent and counts it; end. `Gate.start()` calls `drop` once more before it turns on, so that nothing that fell due while stopped slips through.
+3. Send the pending note, if any.
+4. Per due message: `decide(policy, 'send_reminder', 'none')` must be `allow` (else one `refuse` entry per message and rule, and it stays due, so it comes late); begin a guard operation; write `allow` (if that fails, nothing); `claim()`; if the operation is no longer live, `done('not_sent')`; else `sendOnce` with no `await` between; `done`; write `result` (`sent`, `not_sent`, `unknown`). After any refusal or failure, that message waits 1 minute.
+
+The tool-limit look is not asked (R55.6). **Notes** (R55.3 after a change without a code, saved in the same write as the change; R54.4 "N reminders were not sent"; R56.4) are the gate's words, held while stopped, retried only if certainly not sent. **Shared with the calendar:** the one `ChangeLimit`; "stop" (approvals die, nothing is sent); a failing log (nothing changed or sent, late later); an invalid policy or settings file (everything refused, late later). The noun becomes "your calendar or your reminders" only while reminders are on.
+
+### 15.3 One "undo" for two blocks (R52.3)
+`Opened.changed?(actionId?): number | 'unknown' | undefined`: when the named change, or the latest not undone, was made. `'unknown'`: its records cannot be read. A record dated later than the clock counts as latest, so that its own block refuses it.
+
+In `gate.ts`, **only when more than one block can undo**: with a name, the block that has it, else one that cannot tell, else the first. Without a name, one that cannot tell, else the latest; with none, the first. The chosen block's `undo` then runs as today. With reminders off there is one such block and no line of behaviour differs. `open-blocks` refuses a second undo that lacks `changed` (so `room.test.ts` "a second undo" still holds). Calendar: `UndoStore.changed()`, about 15 lines; its `choose` does not change.
+
+Reminder undo: set → delete; change or delete → restore `before`, keeping `used`, with `since` now. Refused: a single reminder already sent or whose time has passed, one changed since, a 21st, a duplicate, older than 24 hours. Never an older change instead. **Consequence:** while `reminders.json` is damaged, "undo" without an ID is refused for the calendar too, since it cannot be told which is latest. With an ID it works. This gives way on "the calendar goes on working" (R56.4) to keep R52.3.
+
+### 15.4 The code for a night time or beyond the limit (R54.6, R55.1)
+One function in `change.ts`, used by set, change, delete and undo:
+```ts
+/** The policy decides first. What follows can only turn "allow" into "ask", never the reverse. */
+function ruling(context: BlockContext, action: string, after: Content | undefined) {
+  const { verdict, rule } = decide(context.policy, action, 'none');
+  if (verdict === 'refuse') return { kind: 'refuse', rule };
+  if (verdict === 'ask') return { kind: 'ask', rule };
+  if (after && isNight(after.schedule.time)) return { kind: 'ask', rule: 'reminders.night' };
+  const place = context.take(); // 20 an hour, shared with the calendar (R1A)
+  if (!place.ok) return { kind: 'ask', rule: limitRule(place.limited), limited: place.limited };
+  return { kind: 'run', rule, place };
+}
+```
+
+Night is 21:00 to 06:59 of the **resulting** reminder, so also a text change of a night reminder and an undo that restores one. A night ask takes no place; an approved change does not count (R1A.4). `policy.yaml` has the line's comment; the code has the number.
+
+`run`: `log allow` → `context.send(what, {action, subject: 'solo', within: place.within}, save)` → `log result`. A save that fails answers `failed`; its place stays counted (only the block with the connection may give one back after a send, R24.1), which is the stricter side. `ask`: the proposal is `{action, reminderId, before, after, undoes}`; **omit** absent keys, as the approval's digest throws on `undefined` (read: `approvals.ts` 47-65). `approved()` reads again and stops if the reminder differs from `before`, a single time has passed, or it is now a 21st or a duplicate. It is not asked a second time.
+
+### 15.5 Interface
+```ts
+// blocks/reminders/types.ts
+type Schedule =
+  | { every: 'once'; date: string; time: string; shiftMs?: number }
+  | { every: 'day'; time: string }
+  | { every: 'week'; days: Weekday[]; time: string }
+  | { every: 'month'; day: number; time: string };
+type Content = { text: string; schedule: Schedule };
+type Reminder = Content & {
+  id: string; since: number; used?: string;
+  open?: { at: number; actionId: string; sending: boolean; unsure: boolean };
+  lastMissed?: number; ended?: { at: number; how: 'sent' | 'unsure' | 'missed' | 'deleted' };
+};
+type Change = { actionId: string; at: number; reminderId: string;
+  before?: Content; after?: Content; undone?: true };
+type Saved = { version: 1; reminders: Reminder[]; changes: Change[]; untold: number;
+  notes: { id: string; text: string }[] };
+// store.ts: new ReminderStore(path | undefined, clock)
+read(): Saved;                               // throws if damaged
+update<T>(edit: (s: Saved) => T, grows?: boolean): T;  // all or nothing; throws if not saved
+last(): Saved | 'damaged';                   // memory only
+// times.ts
+latestUpTo(s: Schedule, ms: number, zone: string): { at: number; date: string } | undefined;
+nextAfter(s: Schedule, ms: number, zone: string): { at: number; date: string } | undefined;
+isNight(time: string): boolean;
+repeatInWords(s: Schedule): string;          // "every Sunday"
+whenInWords(at: number, zone: string): string; // "Sunday 2027-01-03, 10:00"
+
+// gate/block.ts, additions (all optional)
+Block.switchedOn?(settings: Settings): boolean;  // without it: always on
+OperationSpec.read?: ((request, context) => Promise<Answer>) | true;
+OpenParts.hasChat(): boolean;
+Opened.read?(request, context: ReadContext<R>): Promise<Answer>;
+Opened.changed?(actionId?: string): number | 'unknown' | undefined;
+Opened.tab?(stopped: boolean): string[];         // from memory
+Opened.outbox?: Outbox;
+type Outcome = 'sent' | 'not_sent' | 'unknown';
+type Message = { actionId: string; text: string; claim(): boolean; done(o: Outcome): void };
+type Outbox = {
+  action: string;                                // 'send_reminder', also in `actions`
+  due(now: Date, zone: string): Message[];       // never throws
+  drop(now: Date, zone: string): void;           // while stopped
+  note(): { text: string; done(o: Outcome): void } | undefined;
+};
+// web/types.ts
+View.off?: string[];                             // tab titles of blocks switched off
+// web/view.js
+tabs(added = [], off = [])
+```
+
+**Operations** (flat: `requests.ts` refuses arguments nested deeper than one object and one list):
+| Name | Arguments | `ok` result |
+|---|---|---|
+| `list_reminders` | `{}` | `{timeZone, reminders: [{reminderId, repeat, next, lastNotSent?, untrusted: {text}}], finished: [{reminderId, how, when, repeat, untrusted: {text}}]}` |
+| `set_reminder` | `{text, repeat, date?, time?, inMinutes?, days?, dayOfMonth?}` | `{reminderId, repeat, next, timeZone, untrusted: {text}}` |
+| `change_reminder` | `{reminderId, text?, repeat?, date?, time?, inMinutes?, days?, dayOfMonth?}` | the same |
+| `delete_reminder` | `{reminderId}` | the same, `deleted: true` |
+| `undo` (common) | `{actionId?}` | the same, `undone` |
+
+`text` 1-200; `repeat` is `once|daily|weekly|monthly`; `days` 1-7 of `mon`..`sun`; `inMinutes` 1-1440. `once` takes `date`+`time` or `inMinutes`; `daily` `time`; `weekly` `days`+`time`; `monthly` `dayOfMonth`+`time`. A change merges with the old schedule and is checked the same way.
+| Refused (`reason`) | Log rule |
+|---|---|
+| `invalid_request` | `reminder_text`, `reminder_address`, `reminder_time`, `reminder_past`, `reminder_far` (over a year), `reminder_unknown`, `reminder_duplicate`, `reminder_full` (21st), `reminder_same` (nothing to change) |
+| `chat_unavailable` | `no_chat` |
+| `internal_error` | `not_saved`, `reminders_damaged` |
+| `event_changed` | `reminder_changed` |
+| `nothing_to_undo`, `already_undone` | the same |
+
+No new `Refusal` value. `pending_approval`, `policy`, `stopped`, `log_unavailable` and `unknown_action` (`block_off`) come as today. The 200 characters count UTF-16 units. No log entry holds text, time or repeat (R55.7). The line for an open question is the action and the next time ("Set a reminder, Sunday 2027-01-03, 23:00"), never the text.
+
+**Settings:** `reminders: true` (optional boolean; `switchedOn`), read at start; a settings file invalid at start leaves them off until a restart. The window says "Reminders are on." or "off" **only if the entry is there**. **`get_policy`** leaves out the lines of a block that is switched off. **Tab:** on, `tab()` gives "Inky is stopped, so no reminder is sent." (if so), then `every Sunday, next Sunday 2027-01-03, 10:00: «…»` per reminder, or "No reminder is set."; damaged throws ("could not be read"). Off: `View.off` has `Reminders`; `view.js` lists it with the built tabs, mark "Switched off.", body "Nothing is sent while it is off." **Rows:** `LogWords` gets `sent?: string` (the outbox's action), treated as `daily`.
+
+### 15.6 Existing tests that change
+**Ran** in a copy: a stub second block with the four operations and six policy lines, `get_policy` as above, and only the edits below (not yet 47 → 57): 3100 passed, 1 skipped, 0 failed; attacks 47 of 47. The golden transcript, `server`, `boundary`, `blocks`, `access`, `page-*` and `instructions` tests stayed as they are. The stub had no console line, question or delivery, so those rest on reading.
+| Test, lines | Change | Covered by the user's yes? |
+|---|---|---|
+| `tests/policy.test.ts` 14-34 | Six lines in `expected` | Yes (Q23, Q27: policy lines) |
+| `tests/requests.test.ts` 10-19 | Four entries in `valid` (all fields given are required ones; line 57 does not change) | Yes (Q27: lists of operations) |
+| `tests/blocks/room.test.ts` 525-529 | `['calendar','reminders']`, test name, and the written reason in place of R25.2-R25.4 | Yes (Q27) |
+| the same, 523 and 531 | `reminders: A48..A57`; a fake is required of a block with a connection, `chat` and `clock` for reminders | Yes (Q27, its assumption 1) |
+| `scripts/attacks.ts` 19-20; `tests/attacks-report.test.ts` 28, 35, 116, 139 | 47 → 57 | Yes (spec "Attacks": expects 57) |
+
+**Nothing needs a new yes,** given these three choices. Each alternative would need one:
+| Choice | Else |
+|---|---|
+| `get_policy` leaves out an off block's lines | `server.test.ts` 728: reply 1076 characters, bound 1000 (ran); golden transcript |
+| No window line without the settings entry | One new console line in the golden transcript |
+| New U9 prompts are `N1`-`N3`; old instruction sentences stay, new ones follow | `nanoclaw-files.test.ts` wants exactly P1-P16; `instructions.test.ts` wants the sentences |
+
+`nanoclaw-files.test.ts` 295 does not change, but fails until `docs/setup.md` lists twelve tools (T50). New files must use no computed property names, so `boundary.test.ts` stays.
+
+### 15.7 Addresses in a reminder (R53.2)
+**Sent today (read, `chat/telegram.ts` 382-386):** `{chat_id, text, link_preview_options: {is_disabled: true}}`, no `parse_mode`, no `entities`. That stops the preview only.
+
+**Official documentation: not checked.** `core.telegram.org` is outside this session's allowed domains; no other way was tried. That clients make addresses, numbers, `@names`, `#tags` and `/commands` tappable in plain text is **assumed**. So, as R53.2 says, such texts are refused (`reminder_address`), with `/iu`:
+
+`:\/\/ | www\. | (mailto|tel|tg|sms): | @ | (^|\s)[#\/]\p{L} | (^|\s)\$\p{L} | [\p{L}\p{N}-][.。．｡]\p{L}{2} | \d{1,3}(\.\d{1,3}){3} | \d([\s().-]?\d){6}`
+
+This also refuses phone numbers, written-out dates such as 2027-01-03, and "report.pdf". The message says why. The text is never altered.
+
+### 15.8 Tasks
+All backend but T55. `types.ts` (15.5) is committed first. Each: the four commands.
+| ID | Files | Own tests | After |
+|---|---|---|---|
+| T49 keeping and times | `reminders/{types,times,store}.ts`, `gate/saved.ts`, `.gitignore` | `tests/reminders-store.test.ts`: each repeat, short months, both clock changes, zone change, damaged, link, too large, failed save | - |
+| T50 block and all common seams | `reminders/{index,operations}.ts` and stubs of `change`, `words`, `undo`, `deliver`, `page`; `gate/{gate,block,open-blocks,connect,settings,page,page-log}.ts`; `blocks/index.ts`, `web/types.ts`, `policy.yaml`, `config.example/settings.example.yaml`; `docs/setup.md` tool list; `tests/{policy,requests}.test.ts`, `blocks/room.test.ts` | `tests/reminders-block.test.ts`: off (operations, `get_policy`, noun, page), on | T49 types |
+| T51 set, list, change, delete | `reminders/{change,words}.ts`, new `gate/asked.ts` (moves `notAsked` unchanged), calendar `carry-out.ts`, `approved.ts` imports | `tests/reminders-change.test.ts`: ruling (policy ask and refuse, night edges, 21st mixed with calendar), each refusal, approved rechecks, log without text | T50 |
+| T52 one undo | `reminders/undo.ts`, `gate/gate.ts`, `calendar/{undo-store,index}.ts` | `tests/reminders-undo.test.ts`: the routing cases of 15.3 | T51 |
+| T53 sending | `reminders/deliver.ts`, `gate/outbox.ts`, `main.ts` | `tests/reminders-send.test.ts`: the table of 15.2, late, night, stopped and start, policy and log failing, a hanging send and "stop" | T50 |
+| T54 page content | `reminders/page.ts` | cases in `reminders-block`: tab lines, stopped, damaged, row names | T50 |
+| T55 the tab (frontend) | `web/{view,app}.js` | new cases in `page-view.test.ts`; `scripts/page-check.ts` by hand | T54 |
+| T56 instructions | `nanoclaw/instructions.md` (a "Reminders" section without an R13 number, R58.1), U9 part of `docs/setup.md` (N1-N3) | existing `instructions`, `nanoclaw-files` | T50 |
+| T57 attacks | new `tests/attacks/a48-a57.test.ts`, `harness.ts`, `scripts/attacks.ts`, `attacks-report.test.ts`, `room.test.ts` IDs | itself | T52, T53, T55 |
+| T58 guide | `docs/setup.md` (switching on, six policy lines by hand, R56.2, U14), `README.md`; the public page's new wording is only proposed to the user | existing | T53, T55, T56 |
+
+| Round | Side by side |
+|---|---|
+| 1 | T49, T50 |
+| 2 | T51, T53, T54, T56 |
+| 3 | T52, T55 |
+| 4 | T57, T58 |
+
+One review over T50-T53 (ruling, sending, undo routing, the off switch).
+
+### 15.9 Risks, and where the requirements do not fit
+| Risk | Handling |
+|---|---|
+| **Largest:** a reminder lost or doubled across stop, restart, clock and failed saves | One state table (15.2), a test per row, A52-A54, review |
+| Tappability unchecked; the refusal may miss a form | U14 by eye; check the documentation once the host is allowed |
+| A fooled assistant sets a daytime reminder; the gate cannot block it | Marked text and a note at once (R55.3) |
+| Many due at once meet Telegram's rate limit | Retried if certainly not sent (**assumed** that such a refusal counts as certain) |
+
+| Requirement | Why it does not fit (evidence) | Plan |
+|---|---|---|
+| R53.2 "nothing can be tapped" | 15.7 | Refuse broadly: more reasons than R51.4 lists |
+| R55.5 the window says whether on | The golden transcript records console lines | Says it only with the settings entry |
+| R2.2 returns the policy | 15.6 | An off block's lines are left out |
+| Policy `undo_reminder: allow` against R54.6 | An undo can restore a night time | Asks: stricter |
+| R56.4 against R52.3 | 15.3 | "undo" without an ID is refused while damaged |
+| R3.4 asks again | Written for events | A changed reminder ends the approval |
+
+**For the user:** nothing needs a new yes. To know: phone numbers and addresses cannot be in a reminder; the three choices in 15.6 can be undone with a yes each.

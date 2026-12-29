@@ -81,7 +81,10 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T47 | done | lead | 0 | Public page: the private page now stands under "What is built"; docs/publish.md follows |
 | Final pass | done | reviewer | 0 | The whole branch at 8c294a0: PASS for the merge. 3048 pass, 1 skipped, 47 of 47 blocked three times in a row, 32 browser checks; summary, page, tool-limit check, "stop", unwritable log and restart tried at the same time ("stop" 5 ms) |
 | T48 | done | lead | 0 | Last small corrections after the final pass. Read and applied by the lead: 3048 pass, 1 skipped, 47 of 47 blocked |
-| M2 | doing | architect | 0 | Own reminders: R51 to R58 approved (Q23 to Q27: yes). The technical plan is being written, section 15 of plan.md (tasks/m2-plan.md) |
+| M2 | doing | lead | 0 | Own reminders: R51 to R58 approved, plan section 15 read by the lead. Rounds: T49+T50; T51, T53, T54, T56; T52+T55; T57+T58; one review over T50 to T53, then a final pass |
+| T49 | doing | backend-dev | 0 | Reminders: keeping them, repeats, next time (tasks/t49.md) |
+| T50 | doing | backend-dev | 0 | Reminders: the second block, seams, policy lines, off by default (tasks/t50.md) |
+| T51 to T58 | todo | | 0 | Reminders: plan 15.8 |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -367,3 +370,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: The user said yes to: a pull request for this branch, own reminders as the next ability (a plan to approve first), and short summaries in place of their quoted messages in `.team/`. The approvals keep their dates and what they cover; the earlier texts stay in the history.
 - 2026-12-29: Pull request 1 is open for this branch; the merge is the user's. The plan for own reminders (M2) is read by the lead and put to the user.
 - 2026-12-29: The user said yes to Q23 to Q27. This is the written approval for: the six `allow` lines `list_reminders`, `set_reminder`, `change_reminder`, `delete_reminder`, `undo_reminder`, `send_reminder` in policy.yaml; the test that allows only the calendar block allowing exactly calendar and reminders; the lines for BRIEF.md. Nothing else in policy.yaml or a gate test is loosened by it.
+- 2026-12-29: Plan for M2. Departures accepted by the lead, each stricter or without effect while reminders are off, and told to the user: texts with web addresses, phone numbers or written-out dates are refused (Telegram's documentation could not be opened, plan 15.7); while the reminders file is damaged, "undo" without an ID is refused for the calendar too; `get_policy` leaves out the lines of a block that is off.
