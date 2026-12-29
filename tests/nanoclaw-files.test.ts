@@ -47,7 +47,7 @@ const code = (lines: string[]) => lines.filter((line) => line !== '' && !line.st
 // NanoClaw is not here, so a wrong context line cannot be seen by applying. These are the patches
 // as last proven with `git apply` on the pinned commit. After a change, prove it again first.
 test.each([
-  ['limit-tools.patch', 'a88565f80c75d0725b87fdc21df8d6cead2e5eb0bdff65a03a188197e1e01846'],
+  ['limit-tools.patch', '35f6eda49178771c3f63f898914b8a2c88520eaedaef4eff7de7cecb973822a5'],
   ['stop-relay.patch', 'd73ac44dea4caec5de72271c0e4942abbbee1d2b4e21d742b8ae106d117ec8f6'],
 ])('%s is as it was when it last applied', (patch, digest) => {
   const found = createHash('sha256').update(file(`nanoclaw/patches/${patch}`));
@@ -58,8 +58,27 @@ describe('limit-tools.patch', () => {
   const files = read('limit-tools.patch');
   const claude = files.get('container/agent-runner/src/providers/claude.ts')!;
 
-  test('changes the one file that starts the model', () => {
-    expect([...files.keys()]).toEqual(['container/agent-runner/src/providers/claude.ts']);
+  test('changes the file that starts the model and the way of a message, and no other', () => {
+    expect([...files.keys()]).toEqual([
+      'container/agent-runner/src/db/messages-out.ts',
+      'container/agent-runner/src/poll-loop.ts',
+      'container/agent-runner/src/providers/claude.ts',
+    ]);
+  });
+
+  test('takes addresses out of every message, and lets a repeat be known', () => {
+    const out = files.get('container/agent-runner/src/db/messages-out.ts')!;
+    expect(out.removed).toEqual(['content: decorateContent(msg),']);
+    expect(out.added).toContain(
+      "content: msg.kind === 'system' ? decorateContent(msg) : withoutAddresses(msg.content),",
+    );
+    const loop = files.get('container/agent-runner/src/poll-loop.ts')!;
+    expect(code(loop.added)).toEqual([
+      "import { getUndeliveredMessages, noAddresses, writeMessageOut, type MessageOutRow } from './db/messages-out.js';",
+      'const content = JSON.stringify({ text: noAddresses(body) });',
+      "return content.operation === undefined && typeof content.text === 'string' && content.text.trim() === noAddresses(body);",
+    ]);
+    expect(loop.removed).toHaveLength(3);
   });
 
   test('takes away every tool but those of added servers, and no more', () => {

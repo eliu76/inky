@@ -23,15 +23,21 @@ import { codeFingerprint } from '../src/tool-limit/fingerprint.ts';
 import { writeRecord } from '../src/tool-limit/record.ts';
 import type { Verdict } from '../src/tool-limit/types.ts';
 
-const added = readFileSync(
+const patch = readFileSync(
   new URL('../nanoclaw/patches/limit-tools.patch', import.meta.url),
   'utf8',
-)
-  .split('\n')
-  .filter((line) => /^\+(?!\+\+)/.test(line))
-  .map((line) => line.slice(1));
-/** A stand-in for the patched file: all that the patch adds. */
+);
+/** All that the patch adds to a file of NanoClaw's: here a stand-in for the patched file. */
+const addedTo = (file: string) =>
+  patch
+    .split(/^diff --git /m)
+    .find((part) => part.startsWith(`a/container/agent-runner/src/${file} `))!
+    .split('\n')
+    .filter((line) => /^\+(?!\+\+)/.test(line))
+    .map((line) => line.slice(1));
+const added = addedTo('providers/claude.ts');
 const limited = added.join('\n');
+const guarded = addedTo('db/messages-out.ts').join('\n');
 
 const IN_PLACE: Verdict = { result: 'in_place' };
 const LOST: Verdict = { result: 'lost', reason: 'code_no_limit' };
@@ -65,6 +71,7 @@ beforeEach(() => {
   recordPath = join(root, 'nanoclaw.json');
   put('index.ts', 'start();\n');
   put('providers/claude.ts', limited);
+  put('db/messages-out.ts', guarded);
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -113,6 +120,42 @@ test.each(['tools: [],', 'strictMcpConfig: true,', 'settingSources: [],'])(
     expect(await look()).toEqual(LOST);
   },
 );
+
+const call =
+  "content: msg.kind === 'system' ? decorateContent(msg) : withoutAddresses(msg.content),";
+
+test.each([
+  ['the call taken out', () => guarded.replace(call, 'content: decorateContent(msg),')],
+  ['the call commented out', () => guarded.replace(call, `// ${call}`)],
+  ['the function emptied', () => guarded.replace(/return \([^]*?\n {2}\);/, 'return text;')],
+  ['a return put in front', () => guarded.replace('  return (', '  return text;\n  return (')],
+  ['one rule taken out', () => guarded.replace(".replace(/</g, '‹')", '')],
+  [
+    'the caller emptied',
+    () => guarded.replace('return JSON.stringify(', 'return content || JSON.stringify('),
+  ],
+  ['the whole patch taken out', () => 'export function writeMessageOut() {}\n'],
+])('with %s the limit is lost', async (_, changed) => {
+  expect(changed()).not.toBe(guarded);
+  await confirm();
+
+  put('db/messages-out.ts', changed());
+  expect(await look()).toEqual(LOST);
+
+  // Also where the folder cannot be read in full.
+  symlinkSync(join(code, 'index.ts'), join(code, 'extra'));
+  expect(await look()).toEqual(LOST);
+  rmSync(join(code, 'db'), { recursive: true });
+  expect(await look()).toEqual(LOST);
+});
+
+test('a messages file that cannot be read says nothing about the limit', async () => {
+  await confirm();
+  rmSync(join(code, 'db'), { recursive: true });
+  put('messages-out.ts', 'x\n', join(root, 'other'));
+  symlinkSync(join(root, 'other'), join(code, 'db'));
+  expect(await look()).toEqual(unknown('code_unreadable'));
+});
 
 test('what cannot be read in full is never in place', async () => {
   await confirm();

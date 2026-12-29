@@ -27,6 +27,15 @@ import { confirm } from '../src/tool-limit/confirm.ts';
 import { REASONS } from '../src/tool-limit/types.ts';
 
 const LIMITED = 'tools: [],\nstrictMcpConfig: true,\nsettingSources: [],\n';
+/** Stands for the patched db/messages-out.ts: among all that the patch adds is what goes there. */
+const GUARDED = readFileSync(
+  new URL('../nanoclaw/patches/limit-tools.patch', import.meta.url),
+  'utf8',
+)
+  .split('\n')
+  .filter((line) => /^\+(?!\+\+)/.test(line))
+  .map((line) => line.slice(1))
+  .join('\n');
 
 let root: string;
 let nanoclaw: string;
@@ -42,6 +51,8 @@ beforeEach(() => {
   recordPath = join(root, 'nanoclaw.json');
   mkdirSync(join(code, 'providers'), { recursive: true });
   writeFileSync(join(code, 'providers/claude.ts'), LIMITED);
+  mkdirSync(join(code, 'db'));
+  writeFileSync(join(code, 'db/messages-out.ts'), GUARDED);
   said = [];
   asked = [];
 });
