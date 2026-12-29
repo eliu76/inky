@@ -92,8 +92,8 @@ In the gate's window:
 
     pnpm run gate
 
-You should see `No calendar is connected: ...`, `The morning summary is off.` and
-`The gate is running.` Leave the window open. Closing it ends Inky.
+You should see `No calendar is connected: ...`, `The morning summary is off.`, `The web page is off.`
+and `The gate is running.` Leave the window open. Closing it ends Inky.
 
 The window also says `NanoClaw is not confirmed, so the assistant's requests are refused. Do step 8
 of docs/setup.md, then run: pnpm run confirm`. That is as it should be: you confirm after step 8,

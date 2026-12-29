@@ -14,5 +14,8 @@ stop.json
 undo.json
 limit.json
 telegram.json
+summary.json
+nanoclaw.json
+page-link
 settings.yaml
 *.sock

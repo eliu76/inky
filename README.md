@@ -1,7 +1,7 @@
 # Inky
 
 Inky is a personal assistant that you message from your phone. A gate of fixed rules stands
-between it and every outside action: it allows the action, asks you first, or refuses it.
+between it and your accounts: it allows an action there, asks you first, or refuses it.
 The plan is to have it schedule meetings, phone businesses and buy things.
 
 ## Where it stands
@@ -20,3 +20,5 @@ NanoClaw, Telegram, Google Calendar and a real model have not been tried with it
 - [docs/publish.md](docs/publish.md): how to put the public page online, and take it off again.
 - [BRIEF.md](BRIEF.md): the goal, the rules of the gate and the phases.
 - [tests/](tests/): the tests. `pnpm test` runs them, `pnpm attacks` tries to get past the gate.
+- [scripts/page-check.ts](scripts/page-check.ts): checks the web page in a real browser, run by hand:
+  `PAGE_CHECK_PLAYWRIGHT=/path/to/node_modules/playwright/index.mjs node scripts/page-check.ts`.
