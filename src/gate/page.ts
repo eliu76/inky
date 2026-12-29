@@ -138,6 +138,7 @@ export function pageApi(parts: {
 
     // Also those still being sent, whose rows would otherwise say "no longer open".
     const open = new Set(asked?.map(({ actionId }) => actionId));
+    const off = gate.offTabs();
     return {
       now: now.getTime(),
       timeZone,
@@ -151,6 +152,7 @@ export function pageApi(parts: {
       }),
       actions: actions(gate.pageWords(), now, timeZone, open),
       tabs: gate.tabs(),
+      ...(off.length > 0 ? { off } : {}),
     };
   }
 

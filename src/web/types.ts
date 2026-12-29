@@ -47,5 +47,6 @@ export type View = {
   day: Day;
   actions: Part<{ rows: Row[]; older: boolean; damaged: number }>;
   tabs: { title: string; lines: string[] | null }[]; // from blocks only; null: "could not be read"
+  off?: string[]; // the tab titles of blocks that are switched off
 };
 export type PageApi = Readonly<{ view(opened: boolean): View }>; // synchronous, never waits, never throws

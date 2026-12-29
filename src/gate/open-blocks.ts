@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import type { OpenParts, Opened } from './block.ts';
 import type { AnyBlock, Connection, Reader, Writer } from './blocks/index.ts';
+import type { Settings } from './settings.ts';
 
 const said = (text: unknown) => typeof text === 'string' && text.trim() !== '';
 const list = (all: unknown) => Array.isArray(all) && all.every(said);
@@ -17,6 +18,8 @@ export function openBlocks(
   how: {
     /** The names of the blocks that are on. Without it, all are. */
     on?: readonly string[];
+    /** Those of the start. Without them, a block that must be switched on is off. */
+    settings?: Settings;
     /** The names of operations that the gate has for itself. */
     own: readonly string[];
     connection?: Connection;
@@ -27,6 +30,8 @@ export function openBlocks(
   const opened = new Map<AnyBlock, Opened<Reader, Writer>>();
   /** By operation of a block that is off or incomplete: the rule its refusal is logged with. */
   const refused = new Map<string, string>();
+  const off: AnyBlock[] = [];
+  const undoers = () => [...opened.values()].filter(({ undo }) => undo).length;
   for (const block of listed) {
     const others = [...opened.keys()];
     const names = [...how.own, ...others.flatMap(({ operations }) => [...operations.keys()])];
@@ -53,11 +58,13 @@ export function openBlocks(
       ['refuses', () => readable(block.refuses)],
       ['misdirects', () => readable(block.misdirects)],
       ['off', () => how.on?.includes(block.name) !== false],
+      ['off', () => !block.switchedOn || (how.settings && block.switchedOn(how.settings))],
       ['connection', () => !block.connection || !others.some((other) => other.connection)],
       ['connection', () => readable(how.connection && block.connection?.id(how.connection))],
       ['open', () => opened.set(block, block.open(how.parts(block)))],
-      // Until there is a shared index of what can be undone, only one block may undo.
-      ['undo', () => [...opened.values()].filter(({ undo }) => undo).length <= 1],
+      ['outbox', () => sendsOnOwnLines(block, opened.get(block)!)],
+      // Beside another that can undo, it must say when its changes were made.
+      ['undo', () => !opened.get(block)!.undo || opened.get(block)!.changed || undoers() <= 1],
     ];
     const failed = checks.find(([, passes]) => {
       try {
@@ -75,12 +82,19 @@ export function openBlocks(
     } catch {
       // Without its names, a call of one is refused as any unknown one.
     }
-    if (part === 'off') continue;
+    if (part === 'off') {
+      off.push(block);
+      continue;
+    }
     const name = part === 'name' ? 'without a name' : block.name;
     how.say(`The block ${name} is incomplete (${part}), so all it offers is refused.`);
   }
-  return { opened, refused };
+  return { opened, refused, off };
 }
+
+/** So is what the gate sends for a block. */
+const sendsOnOwnLines = ({ actions }: AnyBlock, { outbox }: Opened<Reader, Writer>) =>
+  !outbox || actions.includes(outbox.action);
 
 /** So is what is sent each day. */
 const dailyOnOwnLines = ({ daily, actions }: AnyBlock) =>

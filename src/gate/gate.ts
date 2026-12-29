@@ -15,6 +15,7 @@ import {
   type BlockContext,
   type OperationSpec,
   type Opened,
+  type Outbox,
   type Source,
 } from './block.ts';
 import {
@@ -235,7 +236,11 @@ export class Gate implements GateApi {
   #lateResult?: (what: string, response: GateResponse) => void;
   #clock: Clock;
   #config?: ConfigPaths;
+  /** Those that are on. */
   #blocks: readonly AnyBlock[];
+  #listed: readonly AnyBlock[];
+  /** Those that are switched off. */
+  #off: readonly AnyBlock[];
   #opened: ReadonlyMap<AnyBlock, Opened<Reader, Writer>>;
   #operations: Operations;
   /** By operation of a block that is off or incomplete: the rule its refusal is logged with. */
@@ -292,8 +297,12 @@ export class Gate implements GateApi {
     this.#toolLimit = parts.toolLimit;
     this.#approvals = new Approvals(clock);
     this.#connection = parts.calendar;
-    const { opened, refused } = openBlocks(parts.blocks ?? BLOCKS, {
+    this.#listed = parts.blocks ?? BLOCKS;
+    // Once: a block is switched on or off from the next start.
+    const atStart = config && loadSettings(config.settingsPath);
+    const { opened, refused, off } = openBlocks(this.#listed, {
       on: parts.on,
+      settings: atStart?.ok ? atStart.settings : undefined,
       // With what the gate has for itself.
       own: ['get_policy', 'undo', REFUSED_MESSAGE],
       connection: this.#connection,
@@ -310,11 +319,13 @@ export class Gate implements GateApi {
         connected: this.#connection && block.connection?.id(this.#connection),
         ask: (request, context) => this.#askInChat(block, request, context),
         limited: this.#limited,
+        hasChat: () => this.#chat !== undefined,
         tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
       }),
       say: parts.say ?? console.error,
     });
     this.#refused = refused;
+    this.#off = off;
     this.#opened = opened;
     this.#blocks = [...opened.keys()];
     this.#owner = this.#blocks.find((block) => block.connection);
@@ -368,6 +379,11 @@ export class Gate implements GateApi {
         return message(own ? this.#source(operation) : undefined, day);
       },
     };
+  }
+
+  /** What is sent at its own time, if a block has such messages. */
+  outbox(): Outbox | undefined {
+    return [...this.#opened.values()].find(({ outbox }) => outbox)?.outbox;
   }
 
   /** What the blocks change, as the gate's own sentences name it. */
@@ -522,9 +538,12 @@ export class Gate implements GateApi {
     }
   }
 
-  /** What the blocks that are on say of their log entries. One that fails says nothing. */
+  /**
+   * What the blocks say of their log entries, also those that are off, whose old entries are still
+   * there. One that fails says nothing.
+   */
   pageWords(): LogWords {
-    const parts = this.#blocks.flatMap((block) => {
+    const parts = this.#listed.flatMap((block) => {
       try {
         const { names, reasons } = block.page!;
         return [{ names: [...names], reasons: [...reasons] }];
@@ -537,6 +556,7 @@ export class Gate implements GateApi {
       reasons: new Map(parts.flatMap(({ reasons }) => reasons)),
       noun: this.noun,
       daily: this.#blocks.find((block) => block.daily)?.daily?.action,
+      sent: this.outbox()?.action,
     };
   }
 
@@ -547,11 +567,25 @@ export class Gate implements GateApi {
         const tab = block.page?.tab;
         if (!tab) return [];
         const { title } = tab;
+        const opened = this.#opened.get(block)!;
         try {
-          return [{ title, lines: [...tab.lines()] }];
+          const lines = opened.tab ? opened.tab(this.stopped) : tab.lines!();
+          return [{ title, lines: [...lines] }];
         } catch {
           return [{ title, lines: null }];
         }
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  /** The titles of the tabs of the blocks that are switched off. */
+  offTabs(): string[] {
+    return this.#off.flatMap((block) => {
+      try {
+        const title = block.page?.tab?.title;
+        return title === undefined ? [] : [title];
       } catch {
         return [];
       }
@@ -650,6 +684,7 @@ export class Gate implements GateApi {
       if (unfit) return refuse(unfit.reason, unfit.reason, `${unfit.message} ${NOT_DONE}`);
 
       const { read } = spec;
+      const opened = this.#opened.get(block)!;
       if (!read) {
         // Begun before the first `await`, so that any later "stop" ends it (R5.4).
         const operation = this.#guard.operation();
@@ -723,7 +758,6 @@ export class Gate implements GateApi {
           },
           limited: this.#limited,
         };
-        const opened = this.#opened.get(block)!;
         try {
           return undoes
             ? await opened.undo!((request.args as { actionId?: string }).actionId, context)
@@ -751,7 +785,8 @@ export class Gate implements GateApi {
       let answer: Answer;
       try {
         const source = block === this.#owner ? this.#source() : undefined;
-        answer = await read(request, { actionId, clock: this.#clock, settings, source });
+        const context = { actionId, clock: this.#clock, settings, source };
+        answer = await (read === true ? opened.read!(request, context) : read(request, context));
       } catch {
         const reason = 'internal_error';
         answer = {
@@ -788,7 +823,11 @@ export class Gate implements GateApi {
     if (!this.#tryWrite({ ...entry, decision: 'allow', rule: 'local' })) {
       return refuse('log_unavailable');
     }
-    const actions = structuredClone(Object.fromEntries(policy.actions));
+    // Without the lines of a block that is switched off: they permit nothing now.
+    const unused = new Set(this.#off.flatMap((block) => block.actions));
+    const actions = structuredClone(
+      Object.fromEntries([...policy.actions].filter(([action]) => !unused.has(action))),
+    );
     const limits = { changes_without_code_per_hour: policy.changesWithoutCodePerHour };
     return { status: 'ok', actionId: entry.actionId, result: { actions, limits } };
   }
@@ -864,6 +903,9 @@ export class Gate implements GateApi {
       return { outcome: 'log_unavailable' };
     }
     if (!wasStopped) return { outcome: 'already_on' };
+    // What fell due while stopped is not sent now.
+    const loaded = this.#config && loadSettings(this.#config.settingsPath);
+    if (loaded?.ok) this.outbox()?.drop(this.#clock.now(), loaded.settings.timezone);
     const result = state.start();
     if (result.started) return { outcome: 'started' };
     this.#tryWrite({ ...entry, decision: 'refuse', rule: 'not_saved' });

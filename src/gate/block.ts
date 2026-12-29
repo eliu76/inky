@@ -60,10 +60,15 @@ export type OperationSpec<R = unknown> = Readonly<{
   local?(settings: Settings): Record<string, unknown>;
   /**
    * Set for a read. The gate has decided and logged before it calls this, and logs the answer.
-   * An error it throws is refused as a fault of Inky.
+   * An error it throws is refused as a fault of Inky. `true`: the opened block's `read` answers.
    */
-  read?(request: OperationRequest, context: ReadContext<R>): Promise<Answer>;
+  read?: StaticRead<R> | true;
 }>;
+
+/** Typed as a method, so that a block's function may take only its own requests. */
+type StaticRead<R> = {
+  read(request: OperationRequest, context: ReadContext<R>): Promise<Answer>;
+}['read'];
 
 /** What one request that may change something needs from the gate. */
 export type BlockContext<R, W> = ReadContext<R> & {
@@ -102,6 +107,8 @@ export type OpenParts = {
   undoPath?: string;
   ask: BlockContext<never, never>['ask'];
   limited: ReadonlyMap<string, Limited>;
+  /** Whether a chat is connected. It may be connected after the block is opened. */
+  hasChat(): boolean;
   /** Told to the assistant with its next response: it has no other way to learn it. */
   tellAssistant(conversation: string | undefined, text: string): void;
 };
@@ -113,6 +120,39 @@ export type Opened<R, W> = {
   undo?(actionId: string | undefined, context: BlockContext<R, W>): Promise<GateResponse>;
   /** After "yes": checks again and only reads. The gate sends. */
   approved(approved: Approved, reader: R): Promise<Prepared>;
+  /** For the operations whose `read` is `true`. */
+  read?(request: OperationRequest, context: ReadContext<R>): Promise<Answer>;
+  /**
+   * When the change named, or the latest one not undone, was made. `unknown`: its records cannot
+   * be read. Needed of a block that can undo if another can too.
+   */
+  changed?(actionId?: string): number | 'unknown' | undefined;
+  /** The lines of the block's tab, from memory. Throws rather than give part of them. */
+  tab?(stopped: boolean): string[];
+  outbox?: Outbox;
+};
+
+/** `unknown`: the message may have arrived. */
+export type Outcome = 'sent' | 'not_sent' | 'unknown';
+
+export type Message = {
+  actionId: string;
+  text: string;
+  /** Saves that it is being sent. If false, it must not be. */
+  claim(): boolean;
+  done(outcome: Outcome): void;
+};
+
+/** Messages a block has the gate send the user, each at its own time. */
+export type Outbox = {
+  /** The policy line that permits them; also in `actions`. */
+  action: string;
+  /** Never throws. */
+  due(now: Date, zone: string): Message[];
+  /** While stopped: what is due is not to be sent later either. Never throws. */
+  drop(now: Date, zone: string): void;
+  /** The gate's own words that wait to be sent. */
+  note(): { text: string; done(outcome: Outcome): void } | undefined;
 };
 
 /** Thrown by a read for the web page, with what the log is to say of it. */
@@ -141,8 +181,11 @@ export type PagePart<R> = Readonly<{
       day: { date: string; timeZone: string },
     ): Promise<{ events: DayEvent[]; more: number }>;
   }>;
-  /** Text only, from memory: no connection and no file. */
-  tab?: Readonly<{ title: string; lines(): string[] }>;
+  /**
+   * Text only, from memory: no connection and no file. Without `lines`, the opened block's `tab`
+   * gives them. The title also names the tab of a block that is switched off.
+   */
+  tab?: Readonly<{ title: string; lines?(): string[] }>;
 }>;
 
 /** `C` is the connection to the block's service, `R` and `W` what of it reads and writes. */
@@ -150,6 +193,8 @@ export type Block<C, R, W> = Readonly<{
   name: string;
   /** What the block changes, as shared sentences name it. */
   noun: string;
+  /** Without it, the block is always on. Read once, when Inky starts. */
+  switchedOn?(settings: Settings): boolean;
   /** In the order they are listed to the assistant. */
   operations: ReadonlyMap<string, OperationSpec<R>>;
   /** The lines it needs in `policy.yaml`. It cannot add one. */
