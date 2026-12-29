@@ -99,7 +99,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | CR | doing | lead | 0 | Calendar reminders: R61 to R68 approved, plan section 16 read by the lead. Rounds: T64+T63; T67; T69+T70; one review over T63 and T67, then a last one |
 | T64 | done | lead | 0 | Calendar reminders: which events, what text (`calendar/{coming,coming-text}.ts`, 109 lines). Read and applied by the lead: 3442 pass, 1 skipped, 57 of 57 blocked. |
 | T63 | done | lead | 0 | Calendar reminders: setting, look, the approved policy line and lines of BRIEF.md. Read and applied by the lead: 3470 pass, 1 skipped, 57 of 57 blocked. The count of looks a day goes to T67 |
-| T67 | rework | backend-dev | 1 | Calendar reminders: sending once. Review FAIL: a failed look waits 5 minutes, so a reminder can be lost after waking; the setup counts as a "start". Repairs in T71 |
+| T67 | review | reviewer | 1 | Calendar reminders: sending once; repaired by T71 and T72. Last review of all calendar reminders: tasks/cr-final.md |
 | T69 | done | lead | 1 | Calendar reminders: attacks A58 to A67 applied; 66 of 67 blocked, A63 fails for a wrong reason (T88) |
 | T70 | done | lead | 0 | Calendar reminders: guide, README, U15, warning about I6. Read and applied by the lead. Proposal for the public page, for the user: "Inky can also tell you shortly before an event in your calendar starts, off until you switch it on." |
 | T71 | done | lead | 0 | Calendar reminders: the findings of the review repaired. Read and applied by the lead; to be judged in the last review |
