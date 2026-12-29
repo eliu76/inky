@@ -59,7 +59,10 @@ type Rule =
   | 'reminder_far'
   | 'reminder_full'
   | 'reminder_duplicate'
-  | 'reminder_changed';
+  | 'reminder_changed'
+  | 'nothing_to_undo'
+  | 'already_undone'
+  | 'internal_error';
 
 const REFUSALS = new Map<Rule, readonly [Refusal, string]>([
   ['no_chat', ['chat_unavailable', 'No chat is connected, so no reminder could reach the user.']],
@@ -92,6 +95,15 @@ const REFUSALS = new Map<Rule, readonly [Refusal, string]>([
   ],
   ['reminder_duplicate', ['invalid_request', 'The same reminder is set already.']],
   ['reminder_changed', ['event_changed', 'The reminder was changed, sent or deleted meanwhile.']],
+  ['nothing_to_undo', ['nothing_to_undo', 'There is nothing to undo.']],
+  ['already_undone', ['already_undone', 'That change was already undone.']],
+  [
+    'internal_error',
+    [
+      'internal_error',
+      "That change is dated later than the computer's clock now reads, so Inky does not undo it. Check the clock.",
+    ],
+  ],
 ]);
 
 const refusal = (actionId: string, rule: Rule) => {
@@ -99,16 +111,20 @@ const refusal = (actionId: string, rule: Rule) => {
   return { status: 'refused' as const, actionId, reason, message: `${message} ${UNCHANGED}` };
 };
 
-function refuse(context: BlockContext<never, never>, action: string, rule: Rule): GateResponse {
+export function refuse(
+  context: BlockContext<never, never>,
+  action: string,
+  rule: Rule,
+): GateResponse {
   context.log({ action, decision: 'refuse', rule });
   return refusal(context.actionId, rule);
 }
 
-const standing = (saved: Saved, id: string): Reminder | undefined =>
+export const standing = (saved: Saved, id: string): Reminder | undefined =>
   saved.reminders.find((one) => one.id === id && !one.ended);
 
 /** The same for two that say and do the same. */
-const key = (content: Content | undefined) =>
+export const key = (content: Content | undefined) =>
   content && JSON.stringify([content.text, Object.entries(content.schedule).sort()]);
 
 /** Why the reminders as they are now do not take this change. */
@@ -123,6 +139,8 @@ function unfit(
   if (undoes && !saved.changes.some((one) => one.actionId === undoes && !one.undone)) {
     return 'reminder_changed';
   }
+  const due = found?.schedule.every === 'once' && comingAt(found.schedule, now, zone) <= now;
+  if (undoes && due) return 'reminder_past';
   if (!after) return undefined;
   const { schedule } = after;
   if (schedule.every === 'once') {
@@ -339,16 +357,21 @@ const notSaved = (actionId: string): GateResponse => ({
   message: 'The reminders could not be saved. List them to see what is saved now.',
 });
 
+/** The date used already, which an undo keeps: the next time comes after it. */
+const usedBy = (saved: Saved, { reminderId, undoes }: ReminderProposal) =>
+  undoes ? saved.reminders.find((one) => one.id === reminderId)?.used : undefined;
+
 /** What the assistant is told of a change that was saved. */
 function done(
   actionId: string,
   { reminderId, before, after, undoes }: ReminderProposal,
   now: number,
   zone: string,
+  used: string | undefined,
 ): GateResponse {
   const content = (after ?? before)!;
   const result = {
-    ...about(reminderId, content, comingAt(content.schedule, now, zone), zone),
+    ...about(reminderId, content, comingAt(content.schedule, now, zone, used), zone),
     timeZone: zone,
     ...(after ? {} : { deleted: true }),
     ...(undoes ? { undone: true } : {}),
@@ -378,7 +401,8 @@ export async function carryOut(
   const why = unfit(saved, proposal, now, zone);
   if (why) return refuse(context, action, why);
 
-  const nextOf = ({ schedule }: Content) => whenInWords(comingAt(schedule, now, zone), zone);
+  const used = usedBy(saved, proposal);
+  const nextOf = ({ schedule }: Content) => whenInWords(comingAt(schedule, now, zone, used), zone);
   const next = nextOf((after ?? before)!);
   const oldNext = before && after ? nextOf(before) : undefined;
   const what = words.summary(proposal, { next }, zone);
@@ -419,7 +443,7 @@ export async function carryOut(
     return { status: 'refused', actionId, reason: 'log_unavailable', message };
   }
   const note = noteText(proposal, next, oldNext);
-  const reply = done(actionId, proposal, now, zone);
+  const reply = done(actionId, proposal, now, zone, used);
   let failed = false;
   const { within } = place;
   const response = await context.send(what, { action, subject: 'solo', within }, async () => {
@@ -463,7 +487,9 @@ export async function approveChange(
       return { ...response, message: `${response.message} Its approval is used up.` };
     },
     send: async () => {
-      const reply = done(actionId, approved, parts.clock.now().getTime(), zone);
+      const now = parts.clock.now().getTime();
+      const used = usedBy(parts.store.read(), approved);
+      const reply = done(actionId, approved, now, zone, used);
       return save(parts, approved, actionId) ? reply : notSaved(actionId);
     },
   };
