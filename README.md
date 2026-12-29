@@ -8,6 +8,8 @@ The plan is to have it schedule meetings, phone businesses and buy things.
 
 Phase 1 is built: the calendar, approvals and "stop". Calls and purchases are not.
 A morning summary of today's events is built too, off until you set a time.
+So are your own reminders: you ask the assistant, and Inky's own bot sends them, once or repeating.
+They are off until you switch them on.
 So is a web page that shows Inky's state, your day, open questions and recent actions. It only shows,
 opens only on the computer Inky runs on, and is off until you switch it on.
 
