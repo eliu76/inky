@@ -37,7 +37,8 @@ const TAPPABLE = new RegExp(
     'www\\.',
     '(mailto|tel|tg|sms):',
     '@',
-    '(^|\\s)[#\\/]\\p{L}',
+    // After anything but a word, so also after a bracket or a quote.
+    '(?<![\\p{L}\\p{N}]\\p{M}*)[#\\/]\\p{L}',
     '(^|\\s)\\$\\p{L}',
     '[\\p{L}\\p{N}-][.。．｡]\\p{L}{2}',
     '\\d{1,3}(\\.\\d{1,3}){3}',
