@@ -1,0 +1,4 @@
+Task ID: CM4, as written in .team/plan.md 17.5 with 17.2 and 17.3.
+Start: a clone of the branch (it holds CM5), then `git am -3` in this order: scratchpad cm1/cm1.patch, cm1/cm1-signin.patch, cm2/cm2.patch (under /tmp/claude-0/s/910826812961/scratchpad). They are not on the branch yet. Your patch holds only your own commits on top. A review of them runs; small changes to them may follow.
+The adapter is not switched on: gate/connect.ts does not change. Google's tool pages as read are in scratchpad cal-mcp.
+Also, from CM5, each with a test: page-log.ts (or where its words live) has none for `needs_approval`; the chat text for "confidential" says Inky "does not know the value", though it does: say what is true, that the copy is private because Google's new service has no such value. Nothing else in src/gate/.
