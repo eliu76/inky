@@ -17,8 +17,8 @@ Updated 2026-12-29. Kept by the lead, updated when a milestone moves. Details: `
 | 7 | Final review and report | done | Every requirement has a PASS with evidence |
 | 9 | Morning summary | done, with fakes | Reviewed; the user sees it arrive on time |
 | 10 | Safety check: Inky notices a lost tool limit (I2) | done, with fakes | Reviewed, three attacks blocked, guide written; the user confirms it with U11 |
-| 11 | Web page, view-only (W1) | parts built, being joined | Joined, nine attacks blocked, reviewed, guide written |
-| 12 | Public page about Inky (W2) | built, not online | Texts approved, built, checked; published only after a separate yes |
+| 11 | Web page, view-only (W1) | joined and working with fakes; attacks, guide and last review running | Joined, nine attacks blocked, reviewed, guide written |
+| 12 | Public page about Inky (W2) | built, publishing prepared, not online | Texts approved, built, checked; published only after a separate yes |
 | 8 | Your check with real accounts | yours | U1 to U9 in `docs/setup.md` |
 
 ## Goals now

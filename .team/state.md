@@ -71,11 +71,13 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T42 | done | lead | 0 | Public page (`site/`, 743 lines) and BRIEF lines. Every text read and compared, pictures looked at (web-design/public-*.png). Not published |
 | T43 | done | lead | 0 | Public page: check for private data and outside references (`tests/site.test.ts`), each rule with a planted made-up case, texts fixed word for word. It finds patterns, not every private fact: a person reads the page before publishing (R48.5) |
 | T44 | done | lead | 0 | Public page: hosts and publishing steps (public-page/hosts.md, publish.md). GitHub and Cloudflare from their documentation repositories; Netlify, the octopus story and the steps themselves unchecked |
-| T45 | doing | backend-dev | 0 | Public page: publishing workflow (by hand, only `site/`), `docs/publish.md`, one corrected sentence (tasks/t45.md) |
+| T45 | done | lead | 0 | Public page: publishing workflow by hand from `main`, only `site/`, held by a test; `docs/publish.md`; the corrected sentence. 3037 pass, 1 skipped, 38 of 38 blocked. The workflow has never run |
 | T37 | done | lead | 0 | Page: server, link, sign-in (`src/web/server.ts`, `src/page-link.ts`), the approved change of tests/boundary.test.ts exactly as in plan 14.4. Read and applied by the lead: 2972 pass, 1 skipped, 35 of 35 blocked. No page starts before T39. In the one review of W1; its limits for hanging connections and the cap of 64 are untested, for T40 and the review |
-| T39 | doing | frontend-dev | 0 | Page and gate together (tasks/t39.md) |
+| T39 | done | lead | 0 | Page and gate joined, `scripts/page-check.ts`. Read by the lead, who also ran the browser check: all 23 points ok, no request to another computer (web-design/built-wide-light.png). 3036 pass, 1 skipped, 38 of 38 blocked |
 | T40a | done | lead | 0 | Tests for rules of the page that no test held; no fault found in the code. 3033 pass, 1 skipped, 38 of 38 blocked; the new tests three times more without a failure |
-| T40, T41 | todo | | 0 | Page: attacks A39 to A47; guide and U12 |
+| T40 | doing | backend-dev | 0 | Page: attacks A39 to A47 and the permitted visit (tasks/t40.md) |
+| T41 | doing | backend-dev | 0 | Page: guide and U12 (tasks/t41.md) |
+| W1 review, part 2 | doing | reviewer | 0 | T38, T39, T39a, and the public page T42, T43, T45 |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
 T1 to T15 are defined in `spec.md`; file lists are in `plan.md` section 6.
@@ -352,3 +354,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: The safety check (I2) is done with fakes: T28a to T33. The user confirms it with U11.
 - 2026-12-29: T44 found that GitHub's simple setting can publish only the whole repository or `docs/`, so a workflow started by hand is needed. It also found that the approved introduction ("a gate of fixed rules between it and everything it does") says too much: chat replies do not pass the gate. Put to the user, with a proposal; the line "Being built" changes when W1 is done.
 - 2026-12-29: The user: "yes to both": GitHub Pages with a workflow started by hand (Q22), and the introduction now says "between it and your accounts". Not a yes to publishing. Before that: W1 finished (the line "Being built"), the merge to `main` by the user, the octopus story checked, and the user's yes for that version.
+- 2026-12-29: T39 changed one expectation in tests/page-server.test.ts, as R40.1 asks for a line when the page is off (T39b). After a lost connection the rows still say "Waiting for your answer": accepted, as the band above says that what is below may be out of date.
