@@ -35,6 +35,18 @@ export type Sending = {
 export const unknownResult = (noun: string) =>
   `The action was sent but its result is unknown. Check ${noun}.`;
 
+/**
+ * The writer of an approved write: the connection is told that the user said "yes" to this very
+ * change. The gate alone knows that, so it is said here and by no block.
+ */
+const confirming = (writer: Writer): Writer => ({
+  ...writer,
+  insertEvent: (event, options) => writer.insertEvent(event, { ...options, confirmed: true }),
+  patchEventTime: (id, time, options) =>
+    writer.patchEventTime(id, time, { ...options, confirmed: true }),
+  deleteEvent: (id, options) => writer.deleteEvent(id, { ...options, confirmed: true }),
+});
+
 export type Done = { outcome: 'ran' | 'not_sent'; response: GateResponse };
 
 /**
@@ -242,14 +254,17 @@ export async function sendNow(
   }
   const before = gate.guard.requests;
   const { writer, close } = gate.writer();
+  const given = look.approved ? confirming(writer) : writer;
   try {
-    const response = sentResponse.parse(await operation.run(() => send(writer)));
+    const response = sentResponse.parse(await operation.run(() => send(given)));
     if (response.actionId !== actionId) throw new Error('another action');
     return { outcome: 'ran', response };
   } catch (error) {
-    // Nothing changed only if the guard refused and has let nothing at all out meanwhile. A
-    // request of other work counts too: in doubt, the result is unknown.
-    const unsent = error instanceof StoppedError && gate.guard.requests === before;
+    // Nothing changed only if the guard refused, and either has let nothing at all out meanwhile
+    // or the connection knows that what went out changed nothing. A request of other work counts
+    // too: in doubt, the result is unknown.
+    const unsent =
+      error instanceof StoppedError && (error.nothingDone || gate.guard.requests === before);
     const message = unsent ? STOPPED_UNSENT : unknownResult(gate.noun);
     return {
       outcome: unsent ? 'not_sent' : 'ran',

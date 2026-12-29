@@ -82,8 +82,9 @@ export const withNote = (response: GateResponse, note: string): GateResponse => 
 
 /**
  * Call right before a write. The result tells of its answer, or of its error, whether the write
- * certainly was not sent: only if the guard has let no request out since. A connection asks the
- * guard immediately before each request. Of the errors, only a `StoppedError` can say so.
+ * certainly changed nothing: if the guard has let no request out since. A connection asks the
+ * guard immediately before each request. Of the errors, only a `StoppedError` can say so, and one
+ * marked `nothingDone` does, whatever went out before it.
  */
 export function unsentSince(requests: () => number) {
   const before = requests();
@@ -91,7 +92,8 @@ export function unsentSince(requests: () => number) {
   return {
     answered: (response: GateResponse): boolean =>
       noneOut() && response.status === 'failed' && response.reason !== 'unknown_result',
-    threw: (error: unknown): boolean => error instanceof StoppedError && noneOut(),
+    threw: (error: unknown): boolean =>
+      error instanceof StoppedError && (error.nothingDone === true || noneOut()),
   };
 }
 
@@ -129,7 +131,7 @@ export async function performRecorded(
     // For example access that could not be renewed: the write itself was never let out.
     if (unsent.answered(response)) notSent?.();
   } catch (error) {
-    // The guard refused the write itself, so it never went out. Anything else is in doubt.
+    // The guard refused the write itself, so nothing was changed. Anything else is in doubt.
     const nothing = unsent.threw(error);
     record?.({ sent: nothing ? 'nothing' : 'unknown' });
     if (nothing) notSent?.();

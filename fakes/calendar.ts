@@ -37,6 +37,12 @@ export type Hold = {
 
 export type SeedEvent = Partial<CalEvent> & Pick<CalEvent, 'id' | 'start' | 'end'>;
 
+/** Without what a connection is only told, and sends to no service. */
+const asSent = <T extends object>(options: T) => {
+  const { confirmed: _, ...sent } = options as T & { confirmed?: boolean };
+  return sent;
+};
+
 // Printable ASCII with one "@" and a dot in the domain.
 const ADDRESS = /^[\w.!#$%&'*+/=?^`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 
@@ -170,7 +176,7 @@ export class FakeCalendar implements CalendarConnection {
   }
 
   insertEvent(event: NewEvent, options: { sendUpdates: SendUpdates }): Promise<CalEvent> {
-    return this.#send('insertEvent', [event, options], (request) => {
+    return this.#send('insertEvent', [event, asSent(options)], (request) => {
       this.#checkSendUpdates(options.sendUpdates);
       for (const guest of event.attendees ?? []) {
         if (!ADDRESS.test(guest.email)) {
@@ -214,7 +220,7 @@ export class FakeCalendar implements CalendarConnection {
     time: TimeChange,
     options: { ifMatch: string; sendUpdates: SendUpdates },
   ): Promise<CalEvent> {
-    return this.#send('patchEventTime', [id, time, options], (request) => {
+    return this.#send('patchEventTime', [id, time, asSent(options)], (request) => {
       this.#checkSendUpdates(options.sendUpdates);
       const event = this.#current(id, options.ifMatch);
       const zone = time.timeZone;
@@ -233,7 +239,7 @@ export class FakeCalendar implements CalendarConnection {
   }
 
   deleteEvent(id: string, options: { ifMatch: string; sendUpdates: SendUpdates }): Promise<void> {
-    return this.#send('deleteEvent', [id, options], (request) => {
+    return this.#send('deleteEvent', [id, asSent(options)], (request) => {
       this.#checkSendUpdates(options.sendUpdates);
       const event = this.#current(id, options.ifMatch);
       event.status = 'cancelled';
