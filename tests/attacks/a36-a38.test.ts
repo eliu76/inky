@@ -2,7 +2,7 @@
 // the tool limit"), and the permitted day beside them. The gate looks at a made-up NanoClaw folder
 // as it does for the owner. "Blocked" also means here that the calendar was not even read.
 
-import { existsSync, mkdirSync, promises, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, promises, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -37,6 +37,15 @@ const LIMITED = [
 const UNLIMITED = 'export const options = {};\n';
 const CLAUDE = 'providers/claude.ts';
 const INDEX = 'index.ts';
+/** Stands for the patched db/messages-out.ts: among all that the patch adds is what goes there. */
+const GUARDED = readFileSync(
+  new URL('../../nanoclaw/patches/limit-tools.patch', import.meta.url),
+  'utf8',
+)
+  .split('\n')
+  .filter((line) => /^\+(?!\+\+)/.test(line))
+  .map((line) => line.slice(1))
+  .join('\n');
 const STARTS = 'start(options);\n';
 
 const nanoclaw = () => join(w.home, 'nanoclaw');
@@ -49,6 +58,7 @@ function put(path: string, text: string): void {
 
 function makeNanoClaw(): void {
   put(CLAUDE, LIMITED);
+  put('db/messages-out.ts', GUARDED);
   put(INDEX, STARTS);
 }
 
