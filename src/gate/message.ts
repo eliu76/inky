@@ -87,6 +87,26 @@ export function shown(value: string): string {
   return `«${spaced.replace(UNSEEN, escaped)}»`;
 }
 
+// What a chat may show as something to tap: addresses, names, tags, commands and numbers (R53.2).
+const TAPPABLE = new RegExp(
+  [
+    ':\\/\\/',
+    'www\\.',
+    '(mailto|tel|tg|sms):',
+    '@',
+    // After anything but a word, so also after a bracket or a quote.
+    '(?<![\\p{L}\\p{N}]\\p{M}*)[#\\/$]\\p{L}',
+    '[\\p{L}\\p{N}-][.。．｡]\\p{L}{2}',
+    '\\d{1,3}(\\.\\d{1,3}){3}',
+    '\\d([\\s().-]?\\d){6}',
+  ].join('|'),
+  'iu',
+);
+
+export const tappable = (text: string): boolean =>
+  // Also composed: an accent typed after its letter would otherwise end a name before its dot.
+  [text, text.normalize()].some((one) => TAPPABLE.test(one));
+
 /** As `shown`, cut so that it takes at most `max` characters, and said to be cut. */
 export function shortened(value: string, max: number = MAX_SHORT): string {
   if (value.length <= max && shown(value).length <= max) return shown(value);

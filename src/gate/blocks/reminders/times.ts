@@ -4,6 +4,8 @@
 import { addDays, atTime, localDate, toLocal, weekdayOf, type Weekday } from '../../../time.ts';
 import type { Schedule } from './types.ts';
 
+export { isNight } from '../../../time.ts';
+
 type Occurrence = { at: number; date: string };
 
 export const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
@@ -106,9 +108,6 @@ export function comingAt(schedule: Schedule, ms: number, zone: string, used?: st
   while (isUsed(used, next.date, ms, zone)) next = nextAfter(schedule, next.at, zone)!;
   return next.at;
 }
-
-/** From 21:00 to 07:00. */
-export const isNight = (time: string): boolean => time >= '21:00' || time < '07:00';
 
 export function repeatInWords(schedule: Schedule): string {
   if (schedule.every === 'once') return 'once';
