@@ -80,7 +80,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T46 | done | lead | 1 | Page: all points of the review and the guide corrected, each with a test or browser check that failed without it. Read by the lead, who ran the browser check: 32 ok. 3048 pass, 1 skipped, 47 of 47 blocked |
 | T47 | done | lead | 0 | Public page: the private page now stands under "What is built"; docs/publish.md follows |
 | Final pass | done | reviewer | 0 | The whole branch at 8c294a0: PASS for the merge. 3048 pass, 1 skipped, 47 of 47 blocked three times in a row, 32 browser checks; summary, page, tool-limit check, "stop", unwritable log and restart tried at the same time ("stop" 5 ms) |
-| T48 | doing | backend-dev | 0 | Last small corrections: a line missing in step 4 of the guide, README wording, .gitignore, leftovers |
+| T48 | done | lead | 0 | Last small corrections after the final pass. Read and applied by the lead: 3048 pass, 1 skipped, 47 of 47 blocked |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
