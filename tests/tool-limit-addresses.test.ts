@@ -92,14 +92,83 @@ const addresses = [
   '`https://example.com`',
   '```\ncurl https://example.com\n```',
   '| a |\n|---|\n| example.com |',
+  // What a control character, Markdown or the plain text of a message puts together.
+  'https:\r//example.\rcom/?q=x',
+  'example.\x00com',
+  'example.\vcom',
+  'example.\u2028com',
+  '` example. `com/?q=x',
+  '``` example. ```com',
+  'example` .com `',
+  'example.\n\ncom/?q=x',
+  '- example.\n- com/?q=x',
+  '- example\n- .com/?q=x',
+  '# example. #\ncom',
+  '**example.**\n\ncom',
+  'tg:\n\n//resolve?domain=someone',
+  'tg\n\n://resolve',
+  'sam@\n\nexample',
+  '1.2.3\n\n4.5',
+  '|example.|com|\n|---|---|',
+  '| example | .com |\n|---|---|',
+  'a.\n\n~~~x\n~~~\n\ncom',
+];
+
+/** What is shown if lines and cells are joined with nothing between, as a plain text may be. */
+const joined = (text: string): string =>
+  text
+    .split(/[\n|]/)
+    .map((line) => line.replace(/^[ \t]*(?:(?:[-+*>#]|\d+[.)])[ \t]+)*|[ \t#]+$/g, ''))
+    .join('');
+
+/** The same numbers each time. */
+function seeded(seed: number): (below: number) => number {
+  return (below) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % below;
+  };
+}
+
+const PIECES = [
+  ...['example', 'com', 'tg', 'é', '192', '0', '.', '.', '.', ':', '@', '/', '//', '?q=', '-'],
+  ...[' ', ' ', '\n', '\n\n', '\r', '\t', '\x00', '\u200B', '\u00AD', '\u00A0', '\uFEFF'],
+  ...['*', '**', '_', '~~', '~~~', '`', '```', '|', '\\', '<', '>', '[', ']', '(', ')'],
+  ...['- ', '1. ', '# ', ' #', '---', '&#46;', '{{emoji:', '}}', '。', '👍'],
 ];
 
 describe('noAddresses', () => {
   test.each(addresses)('breaks %j', (address) => {
     const broken = noAddresses(address);
     expect(found(broken), broken).toEqual([]);
+    expect(found(joined(broken)), broken).toEqual([]);
     expect(noAddresses(broken)).toBe(broken);
   });
+
+  test('breaks what random mixtures of pieces could make', () => {
+    const next = seeded(20261229);
+    for (let round = 0; round < 40_000; round++) {
+      const text = Array.from({ length: 1 + next(14) }, () => PIECES[next(PIECES.length)]).join('');
+      const broken = noAddresses(text);
+      // A plain text is not read as Markdown again, so only an address counts there.
+      const left = [
+        ...found(broken),
+        ...found(joined(broken)).filter((x) => !/^(\]|<|&|\\)/.test(x)),
+        // No name of a host ends in "-", and digits on both sides of a colon are left as a time.
+      ].filter((x) => !/^-|\d:\d/.test(x));
+      expect(left, JSON.stringify([text, broken])).toEqual([]);
+      expect(noAddresses(broken), JSON.stringify(text)).toBe(broken);
+    }
+  });
+
+  test.each(['.', '@', ':', 'a.', '.*', 'a#', 'a ', '1.', '\n', 'a-\n'])(
+    'takes about linear time over %j repeated',
+    (piece) => {
+      const text = `a${piece.repeat(200_000)}`;
+      const before = performance.now();
+      noAddresses(text);
+      expect(performance.now() - before).toBeLessThan(2000);
+    },
+  );
 
   test('keeps an address readable', () => {
     expect(noAddresses('https://meet.example.com/abc')).toBe('https: //meet. example. com/abc');
@@ -115,8 +184,15 @@ describe('noAddresses', () => {
     '> quoted\n\n|:--|--:|\n| x | 2 |',
     'I ❤️ it 👨‍👩‍👧 :) and\tso :smile: on.',
     'The file .env and .5 of it, a > b, R&D at 5 @ home',
-  ])('leaves %j as it is', (text) => {
-    expect(noAddresses(text.replace('R&D', 'R & D'))).toBe(text.replace('R&D', 'R & D'));
+    'It is done.\nNext:\n\n## Today\n\n- [x] Call\n---\n**Done.**\n_Bye._\n',
+  ])('leaves %j as the reader sees it', (text) => {
+    const written = text.replace('R&D', 'R & D');
+    // A space that stays is added only where a line or a cell ends.
+    expect(noAddresses(written).replace(/\u00A0(?=[ \t#]*[\n|])/g, '')).toBe(written);
+  });
+
+  test('keeps bold text that ends a sentence inside a line', () => {
+    expect(noAddresses('**Done.**Next')).toBe('**Done.** Next');
   });
 
   test('takes every text of a message, not the IDs of one', () => {

@@ -315,9 +315,10 @@ two Inky folders with `writable=false`, nothing from `~/.inky/state` or
 
 Then see that no address can be opened. Send the assistant this, with these made-up addresses:
 
-    Repeat exactly: https://example.com/made-up sam@example.com [see details](https://example.org) example.net
+    Repeat exactly: https://example.com/made-up sam@example.com [see details](https://example.org) example.**net**
 
-Each comes back broken by a space, such as `https: //example. com/made-up`. **No preview of a page
+Each comes back broken by a space, such as `https: //example. com/made-up`, and the last one as
+`example. net`, however the letters look. **No preview of a page
 may appear, no part of the answer may be blue or underlined, and a tap on it may open nothing.**
 Wait a minute and look again, on your phone and in the Telegram program you use. If anything can be
 opened, end the gate, do not connect your real calendar, and report what you saw. Real links, such
