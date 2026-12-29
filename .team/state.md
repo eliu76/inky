@@ -83,8 +83,12 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T48 | done | lead | 0 | Last small corrections after the final pass. Read and applied by the lead: 3048 pass, 1 skipped, 47 of 47 blocked |
 | M2 | doing | lead | 0 | Own reminders: R51 to R58 approved, plan section 15 read by the lead. Rounds: T49+T50; T51, T53, T54, T56; T52+T55; T57+T58; one review over T50 to T53, then a final pass |
 | T49 | done | lead | 0 | Reminders: the saved file and the next time (`blocks/reminders/{types,times,store}.ts`, `gate/saved.ts`, 326 lines). Read and applied by the lead: 3106 pass, 1 skipped, 47 of 47 blocked. To be reviewed with T50 to T53 |
-| T50 | doing | backend-dev | 0 | Reminders: the second block, seams, policy lines, off by default (tasks/t50.md) |
-| T51 to T58 | todo | | 0 | Reminders: plan 15.8 |
+| T50 | done | lead | 0 | Reminders: second block and seams, off by default; the six approved policy lines, the lines in BRIEF.md, and only the test changes of plan 15.6. Read and applied by the lead: 3175 pass, 1 skipped, 47 of 47 blocked; golden transcript unchanged |
+| T51 | doing | backend-dev | 0 | Reminders: set, list, change, delete (tasks/t51.md) |
+| T53 | doing | backend-dev | 0 | Reminders: sending (tasks/t53.md) |
+| T54 | doing | backend-dev | 0 | Reminders: what the page is told (tasks/t54.md) |
+| T56 | doing | backend-dev | 0 | Reminders: instructions and U9 (tasks/t56.md) |
+| T52, T55, T57, T58 | todo | | 0 | Reminders: one undo; the tab; attacks A48 to A57; guide |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
