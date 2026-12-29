@@ -605,8 +605,13 @@ it holds anything that a chat might make tappable:
 - a dot before two letters and after anything but a space or a dot, as in `example.com`, `i❤.ws`,
   `report.pdf` or a missing space in `eggs.Then`;
 - a long number: seven or more digits, also with single spaces, dots, brackets, dashes or minus
-  signs of any kind, or slashes between them (a phone number, or a date such as 2027-01-03), or four
-  numbers joined by dots.
+  signs of any kind, or slashes between them (such as a phone number), or four numbers joined by
+  dots.
+
+A full date is allowed, such as 24/12/2026, 12/24/2026 or 2026-12-24: a date that exists, with the
+year from 2000 to 2099 in four digits, and `/`, `.` or `-`, the same one both times. It is refused
+if another digit is joined to it in one of the ways above, such as `+1 24/12/2026` or two dates
+with only a space between them.
 
 ### When a reminder does not come on time
 
@@ -761,10 +766,11 @@ dentist` still sets a reminder of your own at a fixed time, which does not move 
 ### A title that is not shown
 
 Other people can write titles and places. If one holds something a chat might make tappable (the
-list under "What a text may not hold" above, such as a web address, `@`, a file name, a phone number
-or a date such as 2027-01-03), also written with look-alike or hidden characters, the message says
-`(title not shown, see your calendar)` or `(place not shown, see your calendar)` instead. The event
-is still announced. A long title or place is cut and marked `(shortened)`.
+list under "What a text may not hold" above, such as a web address, `@`, a file name or a phone
+number), also written with look-alike or hidden characters, the message says
+`(title not shown, see your calendar)` or `(place not shown, see your calendar)` instead. The full
+dates allowed in your own reminders are not allowed here: a title with 24/12/2026 is not shown. The
+event is still announced. A long title or place is cut and marked `(shortened)`.
 
 ### What is seen and kept
 

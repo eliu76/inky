@@ -3,6 +3,7 @@
 // between « and », with anything unseen made visible. So such a value cannot start a line, end
 // early or pass for the gate's own words. What a question says of its action is its block's.
 
+import { isDate } from '../time.ts';
 import type { Approval, FrozenProposal } from './approvals.ts';
 import type { Limited } from './limit.ts';
 
@@ -100,15 +101,41 @@ const TAPPABLE = new RegExp(
     // The marks of the first letter after it, as in "भा", do not part it from the second.
     '[^\\s.。．｡][.。．｡]\\p{L}\\p{M}*\\p{L}',
     '\\d{1,3}(\\.\\d{1,3}){3}',
-    // With any dash or slash between the digits.
-    '\\d([\\s().\\p{Pd}\\u2212\\/\\u2044\\u2215\\uFF0F]?\\d){6}',
   ].join('|'),
   'iu',
 );
 
-export const tappable = (text: string): boolean =>
+/** Seven or more digits, each whole, with any dash or slash between them. */
+const LONG_NUMBERS = /\d(?:[\s().\p{Pd}\u2212\/\u2044\u2215\uFF0F]?\d){6,}/gu;
+
+/** Day and month, in either order, then the year, or year, month and day. One sign, twice. */
+const YEAR_LAST = /^(\d\d?)([/.-])(\d\d?)\2(20\d\d)$/;
+const YEAR_FIRST = /^(20\d\d)([/.-])(\d\d?)\2(\d\d?)$/;
+
+const exists = (year: string, month: string, day: string) =>
+  isDate(`${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`);
+
+function isFullDate(number: string): boolean {
+  const last = YEAR_LAST.exec(number);
+  if (last) {
+    const [, first, , second, year] = last;
+    return exists(year!, second!, first!) || exists(year!, first!, second!);
+  }
+  const [, year, , month, day] = YEAR_FIRST.exec(number) ?? [];
+  return year !== undefined && exists(year, month!, day!);
+}
+
+function holdsTappable(text: string, allowed: (number: string) => boolean): boolean {
   // Also composed: an accent typed after its letter would otherwise end a name before its dot.
-  [text, text.normalize()].some((one) => TAPPABLE.test(one));
+  return [text, text.normalize()].some(
+    (one) => TAPPABLE.test(one) || (one.match(LONG_NUMBERS) ?? []).some((n) => !allowed(n)),
+  );
+}
+
+export const tappable = (text: string): boolean => holdsTappable(text, () => false);
+
+/** As `tappable`, but a long number may be a full date: for the user's own reminders (R53.2). */
+export const tappableInReminder = (text: string): boolean => holdsTappable(text, isFullDate);
 
 /** As `shown`, cut so that it takes at most `max` characters, and said to be cut. */
 export function shortened(value: string, max: number = MAX_SHORT): string {

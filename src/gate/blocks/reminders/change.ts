@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { isDate } from '../../../time.ts';
 import type { GateResponse } from '../../../types.ts';
 import type { BlockContext } from '../../block.ts';
-import { tappable } from '../../message.ts';
+import { tappableInReminder } from '../../message.ts';
 import { carryOut, key, standing } from './carry-out.ts';
 import type { ChangeRequest, ReminderParts, ReminderProposal } from './operations.ts';
 import { MAX_TEXT, refuse, type Rule } from './problems.ts';
@@ -82,7 +82,7 @@ function proposed(
   const schedule = scheduleOf(when, before?.schedule, now, zone);
   if (!schedule) return 'reminder_time';
   if (text === undefined || !text.trim() || text.length > MAX_TEXT) return 'reminder_text';
-  if (tappable(text)) return 'reminder_address';
+  if (tappableInReminder(text)) return 'reminder_address';
   const after = { text, schedule };
   if (key(after) === key(before)) return 'reminder_same';
   return { action, reminderId, ...(before ? { before } : {}), after };

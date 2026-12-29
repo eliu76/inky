@@ -92,6 +92,14 @@ describe('the text', () => {
     expect(lines(one(value, value))).toEqual([`10:00: ${NO_TITLE}, at ${NO_PLACE}`]);
   });
 
+  // Own reminders may hold these; what others write may not.
+  test.each(['24/12/2026', '24.12.2026', '12-24-2026', '2026-12-24', '２４/１２/２０２６'])(
+    'a date is hidden too: %j',
+    (date) => {
+      expect(lines(one(`Rent ${date}`, date))).toEqual([`10:00: ${NO_TITLE}, at ${NO_PLACE}`]);
+    },
+  );
+
   test('only the one that holds it is replaced', () => {
     expect(lines(one('call 5550100', 'Room 2'))).toEqual([`10:00: ${NO_TITLE}, at «Room 2»`]);
     expect(lines(one('Lunch', 'example.com'))).toEqual([`10:00: «Lunch», at ${NO_PLACE}`]);
