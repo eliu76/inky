@@ -1639,7 +1639,7 @@ Under "Phases", after Phase 1d:
 
 ## Calendar reminders (CR)
 
-**Status: requirements, waiting for the user's approval (Q28 to Q30). Nothing is built.** Task ID: CR. This is the second half of R14, made exact. R14.1, R14.2 (no AI model), R14.5 and G8 to G10 apply and are not repeated; Q30 proposes one change to R14.3 and G9. "Decision" marks a choice made here by `pm`, which the user can change.
+**Status: approved by the user on 2026-12-29, with Q28 to Q30 all answered as recommended.** Task ID: CR. This is the second half of R14, made exact. R14.1, R14.2 (no AI model), R14.5 and G8 to G10 apply and are not repeated; Q30 proposes one change to R14.3 and G9. "Decision" marks a choice made here by `pm`, which the user can change.
 
 ### Goal
 
@@ -1768,7 +1768,7 @@ All are backend; the page needs no new display. Each brings its own few tests, w
 | T69 | Attacks A58 to A67 and the permitted day | A58-A67 | T67, T68 |
 | T70 | Guide (switching on, policy line by hand, when none comes, locked phone, Google's own reminders, U15), README, and new text for the public page, proposed to the user (R45.3) | R68.3, U15 | T67 |
 
-### Questions for the user (open)
+### Questions for the user (all answered as recommended, 2026-12-29)
 
 - **Q28.** May the line above go into the rules file and into the tests that list all rules, and may the lines above go into `BRIEF.md`? **Recommended: yes.** Without the line the gate refuses every event reminder.
 - **Q29.** Should invitations you have not answered get a reminder? **Recommended: no.** Anyone who knows your address may be able to put one into your calendar, and could so send you messages through Inky. They still show in the morning summary. The other choice: yes, and a stranger could use up the 5 a day.
