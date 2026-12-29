@@ -17,6 +17,8 @@ afterEach(() => g.remove());
 /** What happens between the first read and the second. */
 const between = (change: () => void) => g.calendar.afterNextRead(change);
 
+const UNREACHABLE = 'Your calendar could not be reached. Nothing was changed.';
+
 type Kind = 'move' | 'cancel' | 'undo of a create' | 'undo of a move';
 type Ready = { id: string; request: () => ReturnType<CalendarGate['handle']> };
 
@@ -49,41 +51,48 @@ async function ready(kind: Kind, asked: boolean): Promise<Ready> {
 
 const KINDS: Kind[] = ['move', 'cancel', 'undo of a create', 'undo of a move'];
 
-const CHANGES: [string, (id: string) => void][] = [
-  ['changed', (id) => void g.calendar.externalEdit(id, { summary: 'Edited meanwhile' })],
-  ['gone', (id) => void g.calendar.externalEdit(id, { status: 'cancelled' })],
-  ['unreadable', () => void (g.calendar.getEvent = () => unreachable())],
+const CHANGES: [string, (id: string) => void, string, string][] = [
+  [
+    'changed',
+    (id) => void g.calendar.externalEdit(id, { summary: 'Edited meanwhile' }),
+    'conflict',
+    CHANGED,
+  ],
+  ['gone', (id) => void g.calendar.externalEdit(id, { status: 'cancelled' }), 'conflict', CHANGED],
+  [
+    'unreadable',
+    () => void (g.calendar.getEvent = () => unreachable()),
+    'unreachable',
+    UNREACHABLE,
+  ],
 ];
 const unreachable = () => Promise.reject(new CalendarError('unreachable'));
 
 describe.each(KINDS)('%s', (kind) => {
   test.each(CHANGES)(
     'without a code, an event %s meanwhile: nothing is sent',
-    async (_, change) => {
+    async (_, change, reason, message) => {
       const { id, request } = await ready(kind, false);
       const sent = g.writes().length;
       const counted = g.counted().length;
       const get = g.calendar.getEvent;
       between(() => change(id));
-      expect(await request()).toMatchObject({
-        status: 'failed',
-        reason: 'conflict',
-        message: CHANGED,
-      });
+      expect(await request()).toMatchObject({ status: 'failed', reason, message });
       expect(g.writes()).toHaveLength(sent);
       expect(g.counted()).toHaveLength(counted);
       g.calendar.getEvent = get;
     },
   );
 
-  test.each(CHANGES)('after "yes", an event %s meanwhile: nothing is sent', async (_, change) => {
+  test.each(CHANGES)('after "yes", an event %s meanwhile: nothing is sent', async (...row) => {
+    const [, change, , message] = row;
     const { id, request } = await ready(kind, true);
     expect(await request()).toMatchObject({ status: 'pending_approval' });
     const sent = g.writes().length;
     between(() => change(id));
     await g.yes();
     expect(g.writes()).toHaveLength(sent);
-    expect(g.chat.sent.at(-1)).toContain(CHANGED);
+    expect(g.chat.sent.at(-1)).toContain(message);
     expect(g.chat.sent.at(-1)).toContain('Its approval is used up.');
   });
 });
@@ -97,6 +106,35 @@ describe('what else the second look holds to', () => {
     expect(await request()).toMatchObject({ reason: 'conflict' });
     g.calendar.externalEdit(id, { summary: 'Review' });
     expect(await request()).toMatchObject({ status: 'ok' });
+  });
+
+  test.each([
+    ['auth_expired', 'Access to your calendar has expired. It has to be connected again.'],
+    ['try_again', 'Your calendar did not take the request just now.'],
+  ] as const)('a second look that fails with %s says so', async (kind, words) => {
+    g.seed('mine');
+    between(() => {
+      g.calendar.getEvent = () => Promise.reject(new CalendarError(kind));
+    });
+    expect(await move()).toMatchObject({
+      status: 'failed',
+      reason: kind,
+      message: expect.stringContaining(`${words} Nothing was changed.`),
+    });
+    expect(g.writes()).toEqual([]);
+    expect(g.counted()).toEqual([]);
+  });
+
+  test('a "stop" while the second look fails is what is said', async () => {
+    g.seed('mine');
+    between(() => {
+      g.calendar.getEvent = () => {
+        g.gate.stop('user');
+        return unreachable();
+      };
+    });
+    expect(await move()).toMatchObject({ status: 'failed', reason: 'stopped' });
+    expect(g.writes()).toEqual([]);
   });
 
   /** Runs `during` while the second read of the next request is on its way. */

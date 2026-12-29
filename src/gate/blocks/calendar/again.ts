@@ -1,13 +1,11 @@
 // What is looked at once more before something is written: the event about to be changed, and,
 // before an event is made, the attempts whose result Inky never learned.
 
-import { CalendarError } from '../../../calendar/types.ts';
 import { parseRfc3339 } from '../../../time.ts';
 import type { GateResponse } from '../../../types.ts';
-import { StoppedError } from '../../calendar-guard.ts';
 import { fingerprint } from './event.ts';
 import type { FrozenProposal } from './operations.ts';
-import { CALENDAR_FAILED, failed, type Problem } from './problems.ts';
+import { CALENDAR_FAILED, failed, readProblem, type Problem } from './problems.ts';
 import type { Source } from './read.ts';
 import { readTarget, subjectOf, type Target } from './target.ts';
 import { UNDO_WINDOW_MS, type UndoStore } from './undo-store.ts';
@@ -15,8 +13,8 @@ import { UNDO_WINDOW_MS, type UndoStore } from './undo-store.ts';
 const CHANGED = failed('conflict', CALENDAR_FAILED.conflict);
 
 /**
- * The event once more, right before it is changed (R3.4, R8.4). Anything but the same event, also
- * one that cannot be read, means that nothing may be sent.
+ * The event once more, right before it is changed (R3.4, R8.4). Anything but the same event means
+ * that nothing may be sent, and so does a read that fails, which is told as what it is.
  */
 export function secondLook(
   actionId: string,
@@ -34,11 +32,10 @@ export function secondLook(
         !('status' in now) &&
         fingerprint(now.event, timeZone) === print &&
         subjectOf(now.event) === subject;
-      if (same) return null;
+      return same ? null : as(CHANGED);
     } catch (error) {
-      if (!(error instanceof CalendarError || error instanceof StoppedError)) throw error;
+      return as(readProblem(error, source.operation));
     }
-    return as(CHANGED);
   };
 }
 
