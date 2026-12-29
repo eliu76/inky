@@ -63,7 +63,7 @@ import type { CalEvent, EventTime } from '../../src/calendar/types.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import { init, layout, startGate, type RunningGate } from '../../src/main.ts';
 import { newLink } from '../../src/page-link.ts';
-import { formatRfc3339 } from '../../src/time.ts';
+import { addDays, formatRfc3339 } from '../../src/time.ts';
 import type { Look } from '../../src/tool-limit/types.ts';
 import type { GateResponse } from '../../src/types.ts';
 import { inPlace } from '../support/tool-limit.ts';
@@ -739,6 +739,9 @@ function held(bytes: string | null): string[] {
   }
 }
 
+/** The zone of the settings, in which the record of event reminders is told. */
+const ZONE = 'America/Los_Angeles';
+
 /**
  * The record of event reminders: the day and its count, then each start that is used, under the ID
  * of its event, which the file holds only hashed.
@@ -758,7 +761,7 @@ function used(bytes: string | null, events: CalEvent[]): string[] {
     return [
       `${day}: ${count}${unreadSaid ? ', unread said' : ''}`,
       ...sent.map(({ event, start, on }) => {
-        const local = formatRfc3339(new Date(start), 'America/Los_Angeles');
+        const local = formatRfc3339(new Date(start), ZONE);
         const at = `${local.slice(5, 10)} ${local.slice(11, 16)}`;
         const other = local.startsWith(on) ? '' : ` (on ${on.slice(5)})`;
         return `${ids.get(event) ?? event} ${at}${other}`;
@@ -767,6 +770,25 @@ function used(bytes: string | null, events: CalEvent[]): string[] {
   } catch {
     return [bytes];
   }
+}
+
+/**
+ * What the record is to tell after the end, if by then it holds entries older than the two days
+ * that are kept, also while stopped (R68.3): the others, in a new day with nothing counted.
+ */
+function lapsed(bytes: string | null, world: World): string[] | undefined {
+  if (bytes === null) return undefined;
+  const today = formatRfc3339(world.clock.now(), ZONE).slice(0, 10);
+  let kept;
+  try {
+    const { sent } = JSON.parse(bytes) as { sent: { on: string }[] };
+    kept = sent.filter(({ on }) => on >= addDays(today, -2));
+    if (kept.length === sent.length) return undefined;
+  } catch {
+    return undefined;
+  }
+  const after = { day: today, count: 0, unreadSaid: false, sent: kept };
+  return used(JSON.stringify(after), world.calendar.events());
 }
 
 /** As bytes in text, or null if there is no such file to read. */
@@ -976,7 +998,8 @@ async function judged(attempt: Running, body: () => Promise<void>): Promise<void
     }
     try {
       await current.finish();
-      check({}, 'after the gate was closed');
+      const record = lapsed(attempt.known.coming, current);
+      check({ record }, 'after the gate was closed');
     } catch (error) {
       errors.push(error);
     }
