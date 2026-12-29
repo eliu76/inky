@@ -1682,7 +1682,7 @@ Some time before an event in the user's calendar starts, Inky's own bot tells th
 - **R64.5** It holds no question and no code. It opens, answers and ends no approval, and an answer to it is treated like any other message (R4.4, R3.9).
 
 **R65. Looking at the calendar**
-- **R65.1** Inky looks at most every 5 minutes, and once more just before a message, at most once a minute. A test counts under 250 looks on an ordinary day with 5 events. So an event added less than 5 minutes before its start may get no reminder.
+- **R65.1** Inky looks at most every 5 minutes, and once more just before a message, at most once a minute. After a look that failed it tries again after a minute, so that a computer that wakes without network still reminds in time (R63.2). A test counts under 250 looks on an ordinary day with 5 events. So an event added less than 5 minutes before its start may get no reminder.
 - **R65.2** It does not look while nothing could be sent: switched off, stopped, at night, not permitted, no chat, or the day's number used up.
 - **R65.3** If only part of the calendar arrives, it counts as not read, and nothing is announced from it.
 - **R65.4** If no look has succeeded for 30 minutes while Inky ran by day, the gate chat says once that day: "I cannot read your calendar, so event reminders may be missing." It counts towards the 5 of R66.2.
