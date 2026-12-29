@@ -8,7 +8,7 @@ import type { FrozenProposal } from './operations.ts';
 import { CALENDAR_FAILED, failed, readProblem, type Problem } from './problems.ts';
 import type { Source } from './read.ts';
 import { readTarget, subjectOf, type Target } from './target.ts';
-import { UNDO_WINDOW_MS, type UndoStore } from './undo-store.ts';
+import { attemptedAt, UNDO_WINDOW_MS, type UndoStore } from './undo-store.ts';
 
 const CHANGED = failed('conflict', CALENDAR_FAILED.conflict);
 
@@ -63,7 +63,7 @@ export function mayBeMade(
       asked !== undefined &&
       one.calendarId === calendarId &&
       // Not "at least 0": a clock set back must not let it go unasked.
-      now.getTime() - one.at < UNDO_WINDOW_MS &&
+      now.getTime() - attemptedAt({ ...one, asked }) < UNDO_WINDOW_MS &&
       sameness(asked.title, asked.start, asked.end, asked.guests) === wanted,
   );
 }

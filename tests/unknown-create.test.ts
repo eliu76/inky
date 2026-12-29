@@ -157,6 +157,94 @@ describe('the same event again', () => {
   });
 });
 
+describe('an event that an undo of a cancel may have made', () => {
+  // Of a later day, so that the start is not in the past by then.
+  const day = { start: '2026-03-20T14:00:00-07:00', end: '2026-03-20T14:30:00-07:00' };
+  const same = { title: 'Review', ...day };
+
+  /** A cancelled event, whose undo makes it again. */
+  async function cancelled(guests: string[] = []): Promise<void> {
+    g.seed('mine', {
+      start: { dateTime: day.start },
+      end: { dateTime: day.end },
+      ...(guests.length ? { attendees: guests.map((email) => ({ email })) } : {}),
+    });
+    await g.handle('cancel_event', { eventId: 'mine' });
+    await g.yes();
+  }
+
+  async function lostUndo(): Promise<void> {
+    g.calendar.lostReply('insertEvent');
+    expect(await g.handle('undo', {})).toMatchObject({ reason: 'unknown_result' });
+  }
+
+  test('is asked about when the same is to be created', async () => {
+    await cancelled();
+    await lostUndo();
+    await asked(same);
+  });
+
+  test('also after "yes", with guests, and after a restart', async () => {
+    await cancelled(['sam@example.com']);
+    g.calendar.lostReply('insertEvent');
+    await g.handle('undo', {});
+    await g.yes();
+    g.boot();
+    await asked({ ...same, guests: ['sam@example.com'] });
+  });
+
+  test('after the gate ended while the undo was being sent', async () => {
+    await cancelled();
+    const hold = g.calendar.holdReply('insertEvent');
+    void g.handle('undo', {});
+    await hold.received;
+    g.boot();
+    await asked(same);
+  });
+
+  test('not while the undo is still on its way', async () => {
+    await cancelled();
+    const hold = g.calendar.holdReply('insertEvent');
+    const undoing = g.handle('undo', {});
+    await hold.received;
+    await made(same);
+    hold.release();
+    expect(await undoing).toMatchObject({ status: 'ok' });
+  });
+
+  test('not once it is known to be made, or known not to be', async () => {
+    await cancelled();
+    const insert = g.calendar.insertEvent.bind(g.calendar);
+    g.calendar.insertEvent = () => Promise.reject(new CalendarError('unreachable'));
+    expect(await g.handle('undo', {})).toMatchObject({ reason: 'unreachable' });
+    g.calendar.insertEvent = insert;
+    await made(same);
+    await g.handle('undo', {});
+    expect(await g.handle('undo', {})).toMatchObject({ status: 'ok' });
+    await made(same);
+    for (const record of g.records()) expect(record).not.toHaveProperty('asked');
+  });
+
+  test('not for another title', async () => {
+    await cancelled();
+    await lostUndo();
+    await made({ ...same, title: 'Another' });
+  });
+
+  test('for 24 hours from the undo, though the cancel is older', async () => {
+    await cancelled();
+    g.clock.advance(23 * HOUR);
+    await lostUndo();
+    g.clock.advance(2 * HOUR);
+    // Saving drops what is old, and must keep this.
+    await made({ ...day, title: 'Another' });
+    g.boot();
+    await asked(same);
+    g.clock.advance(22 * HOUR);
+    await made(same);
+  });
+});
+
 describe('a "yes" to a question that did not say so', () => {
   const invite = () => g.create({ guests: ['Sam'] });
 

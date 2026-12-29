@@ -186,10 +186,12 @@ async function performUndo(
       store.release(original);
       notSent?.();
     }
+    store.settled(original);
     throw error;
   }
   // As for a change: the claim stays taken until this is saved.
   await ownTurn();
+  store.settled(original);
   if (response.status !== 'ok') {
     if (response.status === 'failed' && response.reason !== 'unknown_result') {
       store.release(original);
