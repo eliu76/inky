@@ -86,9 +86,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T50 | done | lead | 0 | Reminders: second block and seams, off by default; the six approved policy lines, the lines in BRIEF.md, and only the test changes of plan 15.6. Read and applied by the lead: 3175 pass, 1 skipped, 47 of 47 blocked; golden transcript unchanged |
 | T51 | doing | backend-dev | 0 | Reminders: set, list, change, delete (tasks/t51.md) |
 | T53 | doing | backend-dev | 0 | Reminders: sending (tasks/t53.md) |
-| T54 | doing | backend-dev | 0 | Reminders: what the page is told (tasks/t54.md) |
+| T54 | done | lead | 0 | Reminders: what the page is told (`blocks/reminders/page.ts`). Read and applied by the lead: 3183 pass, 1 skipped, 47 of 47 blocked. The tab also reads the settings file, for the time zone |
 | T56 | done | lead | 0 | Reminders: a section in the instructions, prompts N1 to N3 of U9. Read and applied by the lead; no existing sentence or prompt changed |
-| T52, T55, T57, T58 | todo | | 0 | Reminders: one undo; the tab; attacks A48 to A57; guide |
+| T55 | doing | frontend-dev | 0 | Reminders: the tab (tasks/t55.md) |
+| T52 | todo | backend-dev | 0 | Reminders: one undo (tasks/t52.md). After T51 |
+| T57, T58 | todo | | 0 | Reminders: attacks A48 to A57; guide |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
