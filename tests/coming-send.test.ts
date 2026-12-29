@@ -601,6 +601,85 @@ describe('the saved file (R66.3, R68.3)', () => {
     expect(heard()).toEqual(['b']);
   });
 
+  test('a clock set back by days and right again forgets nothing that was used', async () => {
+    window();
+    add('a', '12:00');
+    await start();
+    await to('11:30');
+    await jump('11:31', '2026-12-26');
+    await jump('11:32');
+    await restart();
+    await to('11:59');
+    expect(heard()).toEqual(['a']);
+    expect(saved()).toMatchObject({ day: DAY, count: 1, sent: [{ on: DAY }] });
+  });
+
+  test('a clock that was set brings a look at once', async () => {
+    await start();
+    await twice();
+    const looked = looks();
+    await jump('09:03');
+    expect(looks()).toBe(looked + 1);
+  });
+
+  test("nor does it begin the day's count anew", async () => {
+    window();
+    writeFileSync(path(), record({ count: 5, unreadSaid: true }));
+    add('a', '10:00');
+    await start();
+    await jump('09:00', '2026-12-26');
+    await jump('09:01', '2026-12-20');
+    await jump('09:02');
+    expect(saved()).toMatchObject({ day: DAY, count: 5, unreadSaid: true });
+    await to('10:00');
+    expect(heard()).toEqual([]);
+  });
+
+  test('a clock that was far ahead silences until the next day, and no longer', async () => {
+    window();
+    const far = '2027-03-01';
+    add('b', '10:00', '2026-12-29');
+    add('far', '10:00', far);
+    clock.setWallClock(at('09:30', far));
+    writeFileSync(path(), record({ day: far }));
+    await start();
+    await twice();
+    expect(heard()).toEqual(['far']);
+    await jump('09:00');
+    await to('10:00');
+    await jump('09:00', '2026-12-29');
+    await to('10:00', '2026-12-29');
+    expect(heard()).toEqual(['far', 'b']);
+    // What was used there counts again on its date.
+    await jump('09:30', far);
+    await twice();
+    expect(heard()).toEqual(['far', 'b']);
+    expect(saved()).toMatchObject({ day: far, count: 1 });
+  });
+
+  test('what was used comes back on the next day, its count only on its own date', async () => {
+    window();
+    const later = '2026-12-31';
+    add('a', '10:00', later);
+    const event = createHash('sha256').update('a').digest('hex');
+    const sent = [{ event, start: Date.parse(at('10:00', later)), on: later }];
+    writeFileSync(path(), record({ day: later, count: 4, sent }));
+    await start();
+    await twice();
+    expect(saved()).toMatchObject({ day: DAY, count: 5, sent: [] });
+    await jump('09:00', '2026-12-29');
+    expect(saved()).toMatchObject({ day: '2026-12-29', count: 0, sent });
+    add('b', '10:00', '2026-12-29');
+    await to('09:30', '2026-12-29');
+    expect(saved()).toMatchObject({ day: '2026-12-29', count: 1 });
+    add('c', '10:10', later);
+    await jump('09:40', later);
+    await twice();
+    expect(heard()).toEqual(['b', 'c']);
+    expect(chat.sent.at(-1)).toContain(LAST);
+    expect(saved()).toMatchObject({ day: later, count: 5 });
+  });
+
   test('that cannot be replaced: nothing is sent, and said once', async () => {
     const said = window();
     add('a', '10:00');

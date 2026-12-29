@@ -100,13 +100,14 @@ export function comingOutbox(parts: OpenParts): Outbox {
   /**
    * Night, "stop", the switch off and a time in which Inky did not run count as no time without a
    * look. Asked before a look begins and before anything is due. True while nothing may be sent.
+   * After such a time, or once the clock was set, the next look waits for nothing.
    */
   function resting(now: Date, zone: string): boolean {
     const startedAt = parts.startedAt();
     const off = minutesSet() === undefined || startedAt === undefined || night(now, zone);
-    if (off || (asked && (age(asked.at) > GAP_MS || asked.startedAt !== startedAt))) {
-      unread = undefined;
-    }
+    const broken = asked && (age(asked.at) > GAP_MS || asked.startedAt !== startedAt);
+    if (off || broken) unread = undefined;
+    if (broken) tried = undefined;
     asked = { at: stamp(), startedAt };
     return off;
   }

@@ -773,7 +773,8 @@ phone).
 
 Inky keeps in `~/.inky/state/event-reminders.json` which events had a reminder (a fingerprint of the
 event, not its title or place, and its start) and how many messages went today. While the gate runs,
-also while stopped, it erases an entry after at most 3 days. The log holds no title, place,
+also while stopped, it erases an entry after at most 3 days (one made while the computer's clock was
+ahead stays until that date is past). The log holds no title, place,
 event time or number of events. The web page lists each message as `Event reminder`, without a title. If that file is
 damaged, the gate's window says that no event reminder is sent today; it goes on by itself the next
 day.
