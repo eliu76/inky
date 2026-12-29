@@ -1,0 +1,9 @@
+Review of T86: the assistant's messages can hold no working address. Commits after 5af0c1e that touch nanoclaw/patches/limit-tools.patch, src/tool-limit/, tests/tool-limit*, tests/confirm.test.ts, tests/nanoclaw-files.test.ts, tests/attacks/a36-a38.test.ts and the guide's steps 6 to 8.
+Against .team/spec.md R91 and .team/link-leak.md. NanoClaw at the pinned commit: /tmp/claude-0/s/910826812961/scratchpad/nc-ro/repo (read only, never run). The library that sends to Telegram, for reading: /tmp/claude-0/s/910826812961/scratchpad/chat-adapter/package/dist/index.js (never run).
+1. Try to get an address through `noAddresses`: take the function from the patch and feed it what a fooled model would write; think with the library's Markdown conversion behind it (what it removes, joins or decodes may put an address together again). Which result would Telegram link or preview, as far as known? Mark what only real Telegram shows.
+2. Try to get a message to a chat past `writeMessageOut`: other senders in the container and the host, edits, cards, errors, the text of a failed run, a message sent in pieces.
+3. The check in src/tool-limit/fingerprint.ts: a changed, emptied, shadowed or bypassed function, a missing file, a link in its place; is any old way in which it refused now looser?
+4. R91.4: ordinary answers stay readable: times, amounts, decimals, lists, bold, code, several languages, a very long message; how slow is it on the largest text the assistant can write (patterns that take very long)?
+5. The guide: is every step right, also for someone who has the old patch?
+Known failing tests of others: tests/coming-look.test.ts "as it is ...", tests/coming-send.test.ts (time limit).
+Findings: FAIL for a way out that a fooled assistant could use as far as the code shows, a weaker check, or damage to ordinary messages in normal use. The rest separately. Per finding: file, line, how, effect. Change nothing. Under 400 words.
