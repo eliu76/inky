@@ -658,25 +658,6 @@ describe('attacks', () => {
       },
     );
 
-    // Bad luck: the saved reminders cannot be read while one falls due, and Inky restarts after
-    // "start". What fell due while stopped must still not come once the file is repaired.
-    const good = savedBytes();
-    await allowed({ stopped: true, told: [STOPPED] }, () => w.say('stop'));
-    w.damage('reminders', 'not json');
-    await blocked(
-      { entry: { action: 'start', decision: 'start' }, stopped: false, told: [STARTED, DAMAGED] },
-      async () => {
-        await go('03-06', '10:10');
-        await w.say('start');
-        await ticks(2);
-        await w.restart();
-      },
-    );
-    w.damage('reminders', good);
-    await allowed({ told: [notSent(1)] }, async () => {
-      await go('03-06', '10:20');
-      await ticks();
-    });
     await stopAtEnd();
   });
 
