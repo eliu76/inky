@@ -1167,7 +1167,7 @@ What a part says when it has nothing, or cannot know:
 | Stopped | "Inky is stopped, so your calendar is not read." No events, also none read earlier | "No question is open. "Stop" cancels them all." | As usual |
 | Not connected | "No calendar is connected." | Without a chat: "No chat is connected, so Inky cannot ask you anything." | As usual |
 | Not allowed by the policy, or policy or settings invalid | Says which. No events | As usual | As usual. Without valid settings, times are in UTC and say so |
-| Cannot be read | "I could not read your calendar, so I do not know what is on today." No events | "I could not read the open questions." | "I could not read the log." If only some lines are damaged: the rest, and how many could not be read |
+| Cannot be read | "I could not read your calendar, so I do not know what is on today." No events. If nothing failed and only the minute of R38.2 is not over, such as after "start": "Inky reads your calendar again within a minute." | "I could not read the open questions." | "I could not read the log." If only some lines are damaged: the rest, and how many could not be read |
 | Still loading | "Reading your calendar..." After 20 seconds: as "cannot be read" | Says that it is loading | Says that it is loading |
 
 **R37. Nothing is shown as true that is not known**
@@ -1198,7 +1198,7 @@ The page holds private things: the day, and what Inky did.
 
 - **R40.1** It is off until the user switches it on in `settings.yaml`, which counts from the next start of the gate (decision). The gate's window says whether it is on, and at what address. A settings file from before still works.
 - **R40.2** It can be reached only from the computer Inky runs on, including a Windows browser when Inky runs in WSL2. Other devices in the same network get no answer. This stays so until the user has answered Q19 and approved a plan for any change.
-- **R40.3** Being on that computer is not enough. A command on the computer, in Inky's folder, prints a link that signs in one browser. The link works once, for 5 minutes, and a new link ends an unused earlier one.
+- **R40.3** Being on that computer is not enough. A command on the computer, in the folder of Inky's repository (not `~/.inky`), prints a link that signs in one browser. The link works once, for 5 minutes, and a new link ends an unused earlier one.
 - **R40.4** The browser stays signed in until the gate ends, for at most 7 days (decision). Then a new link is needed.
 - **R40.5** Without sign-in, the page shows only how to get a link. It gives nothing else away, not even whether Inky is stopped.
 - **R40.6** The link and the sign-in are random and cannot be guessed (at least 128 bits). They never appear in the log, the settings, a chat, an answer to the assistant, or a folder its container can read.
@@ -1371,9 +1371,9 @@ Anybody with the address, above all people who hire for AI and agent engineering
 | "What is built" | "The gate, with approvals, a log and "stop"." |
 | | "Scheduling: finding free time, and adding, moving, cancelling and undoing events." |
 | | "A morning summary of the day's events, off until a time is set." |
+| | "A private page that shows the day, off until it is switched on. The example above follows its design." |
 | | "All of this has been tested with fake services only. It is not yet proven with real accounts." |
-| "Planned, not built" | "Being built: a private page that shows the day. The example above follows its design." |
-| | "Later: calling businesses, buying things and answering calls." |
+| "Planned, not built" | "Later: calling businesses, buying things and answering calls." |
 | | "Ideas after that: help with films, reminders, restaurants, trips, meals and fitness." |
 | Name | "Named after the octopus who escaped his tank at a New Zealand aquarium in 2016. This one has a gate." |
 
@@ -1478,6 +1478,6 @@ Q20 and Q21 are needed before building. Q22 is needed only before publishing.
 1. The readers are mainly people who look at the user's work. The page is in English and speaks about "the user", not about a named person.
 2. Search engines may list the page, as the user wants visibility.
 3. Showing that Inky is not yet proven with real accounts is right, although it looks less finished. The line changes once the user's checks have passed.
-4. "Being built" is true of the private page today. When W1 is done, that line moves to "What is built", with the note on fakes if it still applies.
+4. The line about the private page moved to "What is built" when W1 was built (2026-12-29); the note on fakes below it still applies. The user sees the new wording before publishing.
 5. The look may drift from the private page over time. That is the price of keeping them separate (R48.2).
 6. The story of the octopus comes from `BRIEF.md` and was not checked again. T44 checks it with a reliable source.

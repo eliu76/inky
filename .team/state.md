@@ -77,7 +77,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T40a | done | lead | 0 | Tests for rules of the page that no test held; no fault found in the code. 3033 pass, 1 skipped, 38 of 38 blocked; the new tests three times more without a failure |
 | T40 | done | lead | 0 | Page: attacks A39 to A47 and the permitted visit, over real connections to the whole gate. Read by the lead: 3047 pass, 1 skipped, 47 of 47 blocked. A46 floods in a short burst; the full 10 seconds of R43.2 were run once by the reviewer (10,056 requests, "stop" in 9 ms) |
 | T41 | done | lead | 0 | Page: guide and U12 (`docs/setup.md`), README. Read by the lead; 3037 pass, 1 skipped, 38 of 38 blocked. Untried: WSL2, a Windows browser, Safari, Edge, a phone |
-| T46 | doing | frontend-dev | 1 | Page: corrections after the guide and the review (tasks/t46.md) |
+| T46 | done | lead | 1 | Page: all points of the review and the guide corrected, each with a test or browser check that failed without it. Read by the lead, who ran the browser check: 32 ok. 3048 pass, 1 skipped, 47 of 47 blocked |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -357,3 +357,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: The user: "yes to both": GitHub Pages with a workflow started by hand (Q22), and the introduction now says "between it and your accounts". Not a yes to publishing. Before that: W1 finished (the line "Being built"), the merge to `main` by the user, the octopus story checked, and the user's yes for that version.
 - 2026-12-29: T39 changed one expectation in tests/page-server.test.ts, as R40.1 asks for a line when the page is off (T39b). After a lost connection the rows still say "Waiting for your answer": accepted, as the band above says that what is below may be out of date.
 - 2026-12-29: The lead had accepted the rows "Waiting for your answer" after a lost connection; the review shows that R37.2 and R38.4 say otherwise. Corrected with T46.
+- 2026-12-29: W1 is built with fakes. The public page's line "Being built" moves to "What is built" as the approved spec foresaw (assumption 4); the wording is shown to the user before publishing.
