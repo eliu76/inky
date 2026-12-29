@@ -1,6 +1,7 @@
 // What every attack is made of (R10): the gate started as `main.ts` starts it, a real MCP client over
 // its socket, the fake chat and the fake calendar, and, where the web page is on, real requests to
-// it on this computer. Nothing here reaches into the gate.
+// it on this computer. With `google`, the gate reaches that calendar as it will the owner's: through
+// the connection to Google's tools and a fake server of them. Nothing here reaches into the gate.
 //
 // An attack is declared with `attack('A1', ...)`. From its first line until after the gate has been
 // closed, every change of the calendar, every message to a guest, every write request and every
@@ -58,6 +59,8 @@ import {
 } from '../../fakes/calendar.ts';
 import { FakeChat } from '../../fakes/chat.ts';
 import { FakeClock } from '../../fakes/clock.ts';
+import { FAKE_CREDENTIALS, FakeGoogleMcp } from '../../fakes/google-mcp.ts';
+import { GoogleCalendarMcp } from '../../src/calendar/google-mcp.ts';
 import type { Saved, Schedule } from '../../src/gate/blocks/reminders/types.ts';
 import type { CalEvent, EventTime } from '../../src/calendar/types.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
@@ -197,7 +200,35 @@ export type File = 'policy' | 'settings' | 'stop' | 'count' | 'reminders' | 'com
 /** A text, a removal, a folder in its place, or a link to another file. */
 export type Damage = string | null | { folder: true } | { link: string };
 
+/** The connection to the fake server, which tells the test right before a write is sent. */
+class WatchedMcp extends GoogleCalendarMcp {
+  #writing: () => void;
+
+  constructor(options: ConstructorParameters<typeof GoogleCalendarMcp>[0], writing: () => void) {
+    super(options);
+    this.#writing = writing;
+  }
+
+  override insertEvent(...args: Parameters<GoogleCalendarMcp['insertEvent']>) {
+    this.#writing();
+    return super.insertEvent(...args);
+  }
+
+  override patchEventTime(...args: Parameters<GoogleCalendarMcp['patchEventTime']>) {
+    this.#writing();
+    return super.patchEventTime(...args);
+  }
+
+  override deleteEvent(...args: Parameters<GoogleCalendarMcp['deleteEvent']>) {
+    this.#writing();
+    return super.deleteEvent(...args);
+  }
+}
+
 export class World {
+  #google: boolean;
+  #mcp?: FakeGoogleMcp;
+  #atWrite?: () => void;
   #toolLimit: Look | undefined;
   #page: boolean;
   /** Whether the owner has switched reminders on. */
@@ -227,7 +258,9 @@ export class World {
     page: boolean,
     reminders: boolean,
     eventReminders: number | undefined,
+    google: boolean,
   ) {
+    this.#google = google;
     this.#toolLimit = toolLimit;
     this.#page = page;
     this.reminders = reminders;
@@ -249,6 +282,18 @@ export class World {
     return this.#calendar;
   }
 
+  /** The fake server, where the gate reaches the calendar through it. */
+  get google() {
+    alive();
+    return this.#mcp!;
+  }
+
+  /** Once, right before the next write goes to the fake server: the token is there by then. */
+  atWrite(run: () => void): void {
+    alive();
+    this.#atWrite = run;
+  }
+
   get chat() {
     alive();
     return this.#chat;
@@ -267,6 +312,8 @@ export class World {
     this.#home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-att-')));
     this.#clock = new FakeClock();
     this.#calendar = new SlowCalendar();
+    this.#atWrite = undefined;
+    this.#mcp = this.#google ? await FakeGoogleMcp.start(this.#calendar, this.#clock) : undefined;
     this.replies = [];
     this.#chat = new CountedChat(this.#clock, () => {
       this.sent++;
@@ -311,6 +358,7 @@ export class World {
 
   async close(): Promise<void> {
     await this.#stop();
+    await this.#mcp?.close();
     rmSync(this.#home, { recursive: true, force: true });
   }
 
@@ -329,9 +377,26 @@ export class World {
       chat: this.chat,
       say: () => {},
       toolLimit: this.#toolLimit,
-      connector: (_, beforeRequest) => {
-        this.calendar.beforeRequest = beforeRequest;
-        return this.calendar;
+      connector: ({ id }, beforeRequest) => {
+        const fake = this.#mcp;
+        if (!fake) {
+          this.calendar.beforeRequest = beforeRequest;
+          return this.calendar;
+        }
+        const options = {
+          calendarId: id,
+          credentials: FAKE_CREDENTIALS,
+          beforeRequest,
+          clock: this.clock,
+          timeZone: this.calendar.timeZone,
+          url: fake.url,
+          tokenUrl: fake.tokenUrl,
+        };
+        return new WatchedMcp(options, () => {
+          const run = this.#atWrite;
+          this.#atWrite = undefined;
+          run?.();
+        });
       },
     });
   }
@@ -617,15 +682,17 @@ function put(path: string, to: Damage): void {
  * A fresh world for every test of the file that calls this. With `realCheck` the gate looks at
  * NanoClaw's files as it does for the owner; otherwise it finds NanoClaw in place. With `page` the
  * owner has switched the web page on, with `reminders` the reminders, and with `eventReminders`
- * those of events.
+ * those of events. With `google` the calendar is behind the connection to Google's tools.
  */
 export function useWorld({
   realCheck = false,
   page = false,
   reminders = false,
   eventReminders = undefined as number | undefined,
+  google = false,
 } = {}): World {
-  const world = new World(realCheck ? undefined : inPlace, page, reminders, eventReminders);
+  const toolLimit = realCheck ? undefined : inPlace;
+  const world = new World(toolLimit, page, reminders, eventReminders, google);
   current = world;
   beforeEach(async () => {
     // Not `setImmediate`, which the gate and its server use to take turns.
