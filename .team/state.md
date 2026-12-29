@@ -92,7 +92,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T52 | review | reviewer | 0 | Reminders: one undo. Read and applied by the lead: 3351 pass, 1 skipped, 47 of 47 blocked; the outdated test of the stubs is gone |
 | T57 | doing | backend-dev | 0 | Reminders: attacks A48 to A57 (tasks/t57.md); A51 after T52 |
 | T58 | doing | backend-dev | 0 | Reminders: guide, README, U14, a stronger N3 (tasks/t58.md) |
-| T59 | doing | backend-dev | 0 | Reminders: the undo question says what it does; "$ABC" after a mark (tasks/t59.md) |
+| T59 | done | lead | 0 | Reminders: the undo question says what a yes does; "$ABC" refused after a mark, as "/stop" is (stricter than the pattern in plan 15.7). Read and applied by the lead |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
