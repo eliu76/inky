@@ -96,10 +96,10 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T60 | done | lead | 0 | Reminders: repairs applied and read by the lead: 3379 pass, 1 skipped, 57 of 57 blocked, 51 browser checks ok. An undo of a text keeps a waiting reminder; the last 31 used dates are kept |
 | T61 | done | lead | 0 | Reminders: `change.ts` (498 lines) split by job into carry-out, problems, list and change; 39 lines more in all, accepted for the clearer places. Read and applied by the lead: 3379 pass, 57 of 57 blocked. Last review: tasks/m2-final.md |
 | T62 | done | lead | 0 | Public page: approved text on reminders applied; 3379 pass, 1 skipped (run by the developer), site tests by the lead. The last sentence of the new item repeats the line below it: the user is asked whether it goes |
-| CR | doing | lead | 0 | Calendar reminders: R61 to R68 approved, plan section 16 read by the lead. Rounds: T64+T63; T67; T69+T70; one review over T63 and T67, then a last one |
+| CR | done | lead | 0 | Calendar reminders built and reviewed with fakes, off by default. The user confirms them with U15 |
 | T64 | done | lead | 0 | Calendar reminders: which events, what text (`calendar/{coming,coming-text}.ts`, 109 lines). Read and applied by the lead: 3442 pass, 1 skipped, 57 of 57 blocked. |
 | T63 | done | lead | 0 | Calendar reminders: setting, look, the approved policy line and lines of BRIEF.md. Read and applied by the lead: 3470 pass, 1 skipped, 57 of 57 blocked. The count of looks a day goes to T67 |
-| T67 | review | reviewer | 1 | Calendar reminders: sending once; repaired by T71 and T72. Last review of all calendar reminders: tasks/cr-final.md |
+| T67 | done | reviewer | 1 | Calendar reminders: last review PASS: 188 random runs, none lost or doubled; three rare findings in the log |
 | T69 | done | lead | 1 | Calendar reminders: attacks A58 to A67 applied; 66 of 67 blocked, A63 fails for a wrong reason (T88) |
 | T70 | done | lead | 0 | Calendar reminders: guide, README, U15, warning about I6. Read and applied by the lead. Proposal for the public page, for the user: "Inky can also tell you shortly before an event in your calendar starts, off until you switch it on." |
 | T71 | done | lead | 0 | Calendar reminders: the findings of the review repaired. Read and applied by the lead; to be judged in the last review |
@@ -107,10 +107,10 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T88 | done | lead | 0 | A63: the harness expects exactly the erasure that R68.3 asks for; the file takes half the time. Read and applied by the lead: 67 of 67 blocked |
 | T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
 | EM | blocked | the user | 0 | Reading email: a separate reader (an AI model that cannot act) may read the mail the user chooses (answer A); `.team/email-draft.md` is to be reworked for it. Waits for Google's own pages (network settings) and for I6 |
-| I6 | doing | lead | 0 | No way out through the assistant's messages: R91 approved; T86, then attack A68 and a review |
+| I6 | done | lead | 0 | No way out through the assistant's messages: built and reviewed as far as the code shows. The user confirms it in step 8 of the guide before connecting the real calendar |
 | T86 | done | reviewer | 1 | I6: repaired by T87 |
 | T87 | done | reviewer | 0 | I6: second review PASS for R91.1 to R91.5 as far as the code shows; what Telegram shows is unverified until the user's check in step 8. 68 of 68 blocked |
-| T89 | doing | backend-dev | 0 | I6: a message could be sent twice after a code block; bold after a colon (tasks/t89.md) |
+| T89 | done | lead | 0 | I6: repaired. Small change, read and applied by the lead: 3687 pass, 1 skipped, 68 of 68 blocked |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -418,3 +418,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: A63: the closing check of the harness expects the record unchanged after 24 hours, but R68.3 erases old entries. No message was sent. The check is corrected, the rule stays.
 - 2026-12-29: Correction: the lead had recorded that the library's plain-text fallback joins paragraphs and list items. Its source (`chat` 4.41.1, `plainTextNode`) puts line breaks between them and a tab between table cells. The protection against joining stays; it costs only an unseen space.
 - 2026-12-29: From the second review of I6, accepted: some dates, long numbers and "C#" gain a space; "x0:12abc" and circled letters stay whole, no link is expected there.
+- 2026-12-29: Last review of calendar reminders PASS. Accepted as rare, not repaired: a clock one day ahead and then corrected can allow 8 messages that day and none the next; a clock 10 days ahead, then 1 day, then right can silence calendar reminders for two days. Kept: own reminders with "24/12/2026", "2026/2027" or some abbreviations in Hindi are refused, as "24.12.2026" was; for the user to weigh.
+- 2026-12-29: Pull request to `main` with the public page text, calendar reminders and I6 opened with the user's yes. Merging publishes nothing.

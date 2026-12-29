@@ -20,9 +20,10 @@ Updated 2026-12-29. Kept by the lead, updated when a milestone moves. Details: `
 | 11 | Web page, view-only (W1) | done, with fakes | Reviewed, nine attacks blocked, guide written; the user confirms it with U12 |
 | 12 | Public page about Inky (W2) | built and reviewed, not online | Published only after the merge and a separate yes |
 | 13 | Own reminders (M2) | done, with fakes, off by default | Reviewed twice, ten new attacks blocked, guide written; the user confirms it with U14 |
-| 14 | Calendar reminders | requirements | The user approves the plan; then built, reviewed, attacks blocked |
+| 14 | Calendar reminders | done, with fakes, off by default | Reviewed twice, ten new attacks blocked, guide written; the user confirms it with U15 |
+| 16 | No working address in the assistant's messages (I6) | done, as far as the code shows | Reviewed twice, one new attack blocked; the user confirms it in step 8 of the guide |
 | 15 | Reading the email you choose, read-only | requirements and facts | As above |
-| 8 | Your check with real accounts | yours | U1 to U12 and U14 in `docs/setup.md` |
+| 8 | Your check with real accounts | yours | U1 to U12, U14 and U15 in `docs/setup.md` |
 
 ## Goals now
 
