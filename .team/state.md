@@ -106,7 +106,6 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T72 | done | lead | 0 | Calendar reminders: A59 and A62 blocked; a record dated ahead is put aside, not lost. Read and applied by the lead; to be judged in the last review |
 | T88 | done | lead | 0 | A63: the harness expects exactly the erasure that R68.3 asks for; the file takes half the time. Read and applied by the lead: 67 of 67 blocked |
 | T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
-| EM | blocked | the user | 0 | Reading email: a separate reader (an AI model that cannot act) may read the mail the user chooses (answer A); `.team/email-draft.md` is to be reworked for it. Waits for Google's own pages (network settings) and for I6 |
 | I6 | done | lead | 0 | No way out through the assistant's messages: built and reviewed as far as the code shows. The user confirms it in step 8 of the guide before connecting the real calendar |
 | T86 | done | reviewer | 1 | I6: repaired by T87 |
 | T87 | done | reviewer | 0 | I6: second review PASS for R91.1 to R91.5 as far as the code shows; what Telegram shows is unverified until the user's check in step 8. 68 of 68 blocked |
