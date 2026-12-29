@@ -21,7 +21,7 @@ type Tab = { title: string; built: boolean; mark: string; body: Node[] };
 
 const { page, tabs, TODAY } = (await import('../web/view.js' as string)) as {
   TODAY: { title: string };
-  tabs(added: View['tabs']): Tab[];
+  tabs(added: View['tabs'], off?: View['off']): Tab[];
   page(view: View | null, at: { now: number; lost: string; narrow: boolean }): Page;
 };
 const { draw } = (await import('../web/draw.js' as string)) as {
@@ -316,6 +316,48 @@ test('the tab of the test block goes from the gate to the page, and away with it
   rmSync(files.folder, { recursive: true, force: true });
   expect(on.titles).toEqual([...off.titles, 'Lamps']);
   expect(on.texts).toEqual([...off.texts, 'hall']);
+});
+
+test('a tab that is built but switched off says so and stands with the built ones', () => {
+  const later = tabs([]);
+  const made = tabs([], ['Reminders', 'Test']);
+  expect(made.map(({ title }) => title)).toEqual([...later.map(({ title }) => title), 'Test']);
+  for (const title of ['Reminders', 'Test']) {
+    const tab = made.find((one) => one.title === title)!;
+    expect(tab).toMatchObject({ built: true, mark: 'Switched off.' });
+    expect(words(tab.body)).toBe('Nothing is sent while it is off.');
+  }
+  expect(made.filter(({ built }) => !built)).toEqual(
+    later.filter(({ title }) => title !== 'Reminders'),
+  );
+});
+
+test('the reminders tab goes from the gate to the page, switched off and on', () => {
+  const files = gateFolder('page-view-reminders');
+  const clock = new FakeClock();
+  /** The tab as a page of a gate with these settings at its start draws it. */
+  const drawnWith = (settings: string) => {
+    writeFileSync(files.settingsPath, settings);
+    const gate = new Gate({
+      clock,
+      log: { write: () => {} },
+      guard: new CalendarGuard(new StopState(files.stopPath, clock)),
+      config: files,
+      undoPath: join(files.folder, 'undo.json'),
+    });
+    const logPath = join(files.folder, 'actions.jsonl');
+    const parts = { clock, gate, config: files, logPath };
+    const api = pageApi({ ...parts, logFailing: () => false, toolLimit: () => undefined });
+    const view = api.view(false);
+    const tab = tabs(view.tabs, view.off).find(({ title }) => title === 'Reminders')!;
+    return [tab.mark, words(tab.body)];
+  };
+  const without = readFileSync(files.settingsPath, 'utf8');
+  const off = drawnWith(without);
+  const on = drawnWith(`${without}reminders: true\n`);
+  rmSync(files.folder, { recursive: true, force: true });
+  expect(off).toEqual(['Switched off.', 'Nothing is sent while it is off.']);
+  expect(on).toEqual(['', 'No reminder is set.']);
 });
 
 test('the time zone of a question does not break across lines', () => {

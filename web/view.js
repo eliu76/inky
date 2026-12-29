@@ -294,10 +294,14 @@ export function page(view, { now, lost, narrow }) {
 
 /**
  * The tabs after "Today", in order. `added` is View.tabs: one of these takes the place of the text of
- * the same title, or is added at the end. `lines: null` could not be read.
+ * the same title, or is added at the end. `lines: null` could not be read. `off` is View.off: these
+ * are built too.
  */
-export function tabs(added = []) {
-  const blocks = new Map(added.map(({ title, lines }) => [title, lines]));
+export function tabs(added = [], off = []) {
+  const blocks = new Map([
+    ...added.map(({ title, lines }) => [title, lines]),
+    ...off.map((title) => [title, ['Nothing is sent while it is off.']]),
+  ]);
   const known = new Map(LATER.map(([title, icon, text]) => [title, { icon, text }]));
   return [...new Set([...known.keys(), ...blocks.keys()])].map((title) => {
     const { icon = ADDED_ICON, text } = known.get(title) ?? {};
@@ -312,7 +316,7 @@ export function tabs(added = []) {
       title,
       icon,
       built,
-      mark: built ? '' : 'Not built yet.',
+      mark: off.includes(title) ? 'Switched off.' : built ? '' : 'Not built yet.',
       body: [h('div', 'beside', ...said.map((line) => h('p', '', line)))],
     };
   });

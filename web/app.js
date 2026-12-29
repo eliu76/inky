@@ -78,8 +78,8 @@ function place(list, kept) {
 }
 
 /** An open tab of a block that is gone gives way to "Today"; the focus stays on a button. */
-function drawTabs(added) {
-  const listed = tabs(added);
+function drawTabs(added, off) {
+  const listed = tabs(added, off);
   const text = JSON.stringify(listed);
   if (text === drawnTabs) return;
   drawnTabs = text;
@@ -156,7 +156,7 @@ function render() {
     draw(document, container, nodes);
   }
   byId('more').hidden = !parts['more-label']?.length;
-  drawTabs(last?.tabs);
+  drawTabs(last?.tabs, last?.off);
   announce(lostSince !== '');
 }
 
