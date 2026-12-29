@@ -11,7 +11,10 @@ import {
   type SendUpdates,
   type Visibility,
 } from '../src/calendar/types.ts';
+import { formatRfc3339 } from '../src/time.ts';
+import type { Clock } from '../src/types.ts';
 import type { FakeCalendar } from './calendar.ts';
+import { FakeClock } from './clock.ts';
 
 export const FAKE_CREDENTIALS = {
   clientId: 'made-up-client-id',
@@ -133,6 +136,7 @@ export class FakeGoogleMcp {
   readonly url: string;
   readonly tokenUrl: string;
   #calendar: FakeCalendar;
+  #clock: Clock;
   #answers: (Answer | undefined)[] = [];
   #tokenAnswers: Answer[] = [];
   #issued = new Set<string>();
@@ -143,20 +147,29 @@ export class FakeGoogleMcp {
   #asks = 0;
   #close: () => Promise<void>;
 
-  static async start(calendar: FakeCalendar): Promise<FakeGoogleMcp> {
+  static async start(
+    calendar: FakeCalendar,
+    clock: Clock = new FakeClock(),
+  ): Promise<FakeGoogleMcp> {
     let fake: FakeGoogleMcp | undefined;
     const server = createServer((incoming, response) => void fake!.#serve(incoming, response));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
-    fake = new FakeGoogleMcp(calendar, `http://127.0.0.1:${port}`, async () => {
+    fake = new FakeGoogleMcp(calendar, clock, `http://127.0.0.1:${port}`, async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     });
     return fake;
   }
 
-  private constructor(calendar: FakeCalendar, origin: string, close: () => Promise<void>) {
+  private constructor(
+    calendar: FakeCalendar,
+    clock: Clock,
+    origin: string,
+    close: () => Promise<void>,
+  ) {
     this.#calendar = calendar;
+    this.#clock = clock;
     this.url = `${origin}/mcp/v1`;
     this.tokenUrl = `${origin}/token`;
     this.#close = close;
@@ -257,18 +270,25 @@ export class FakeGoogleMcp {
     if ((args.calendarId ?? 'primary') !== calendar.calendarId) {
       throw new CalendarError('not_found');
     }
+    // Google's tool pages name no such value.
+    if (args.visibility === 'confidential') throw new Error('no such visibility');
     // Google sends mail to everyone unless the call says otherwise.
     const sendUpdates: SendUpdates = args.notificationLevel === 'NONE' ? 'none' : 'all';
     const current = () => calendar.events().find((event) => event.id === args.eventId);
 
     switch (name) {
       case 'list_events': {
-        const { startTime, endTime, pageToken } = args;
-        const page = await calendar.listEvents({
-          timeMin: startTime,
+        const { endTime, pageSize = 100, pageToken } = args;
+        const own = calendar.pageSize;
+        calendar.pageSize = Math.min(pageSize, 250, own);
+        // The calendar has made its page when the call returns.
+        const listed = calendar.listEvents({
+          timeMin: args.startTime ?? formatRfc3339(this.#clock.now(), calendar.timeZone),
           timeMax: endTime,
           ...(pageToken === undefined ? {} : { pageToken }),
         });
+        calendar.pageSize = own;
+        const page = await listed;
         const types: string[] = args.eventType?.length ? args.eventType : LISTED_TYPES;
         const events = page.events.filter((event) =>
           types.includes(EVENT_TYPES[event.eventType] ?? event.eventType),

@@ -308,6 +308,55 @@ describe('the imitation', () => {
     expect(env.calendar.events()).toHaveLength(1);
   });
 
+  test('refuses the visibility "confidential", and makes nothing', async () => {
+    const create = { summary: 'Planning', ...times, visibility: 'confidential' };
+    expect(await failure(connect().call('create_event', create, WRITE))).toBe('unknown_result');
+    expect(env.calendar.events()).toEqual([]);
+  });
+
+  /** Events an hour long, one on each day from the day the fake clock starts. */
+  const seed = (count: number) => {
+    for (let i = 0; i < count; i++) {
+      const at = (hour: number) => ({
+        dateTime: new Date(Date.UTC(2026, 2, 2, hour + i * 24)).toISOString(),
+      });
+      env.calendar.seed({ id: `event${i}`, start: at(20), end: at(21) });
+    }
+  };
+  type Page = { events: { id: string }[]; nextPageToken?: string };
+  const list = async (client: McpClient, args: object) =>
+    (await client.call('list_events', { ...week, ...args }, READ)) as Page;
+
+  test('keeps to `pageSize`', async () => {
+    seed(3);
+    const client = connect();
+    const first = await list(client, { pageSize: 2 });
+    expect(first.events.map((e) => e.id)).toEqual(['event0', 'event1']);
+    const second = await list(client, { pageSize: 2, pageToken: first.nextPageToken });
+    expect(second.events.map((e) => e.id)).toEqual(['event2']);
+    expect(second.nextPageToken).toBeUndefined();
+    expect(env.calendar.pageSize).toBe(250);
+  });
+
+  test.each([
+    [undefined, 100],
+    [1000, 250],
+  ])('gives for a `pageSize` of %s at most %i', async (pageSize, most) => {
+    env.calendar.pageSize = 1000;
+    seed(251);
+    const client = connect({ maxBytes: 1_000_000, maxMarks: 100_000 });
+    const page = await list(client, { pageSize, endTime: '2027-01-01T00:00:00-08:00' });
+    expect(page.events).toHaveLength(most);
+  });
+
+  test('takes a missing `startTime` as now', async () => {
+    seed(2);
+    // The first event is over at 13:00 in Los Angeles.
+    env.clock.advance(4 * 60 * 60 * 1000);
+    const page = await list(connect(), { startTime: undefined });
+    expect(page.events.map((e) => e.id)).toEqual(['event1']);
+  });
+
   test('refuses a token it did not give', async () => {
     const sent: McpRequest[] = [];
     env.fake.nextToken((response, request) => {

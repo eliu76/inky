@@ -22,6 +22,8 @@ export class Stop extends Error {}
 export const env = {} as {
   calendar: FakeCalendar;
   fake: FakeGoogleMcp;
+  /** The fake server's. */
+  clock: FakeClock;
   /** The names `beforeRequest` was called with, a call's being "request". */
   allowed: string[];
   /** The number of the one, counted from 0, that is stopped, and all after it. */
@@ -38,7 +40,8 @@ const METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
 export function setUp(): void {
   beforeEach(async () => {
     env.calendar = new FakeCalendar();
-    env.fake = await FakeGoogleMcp.start(env.calendar);
+    env.clock = new FakeClock();
+    env.fake = await FakeGoogleMcp.start(env.calendar, env.clock);
     env.allowed = [];
     env.stopAt = Infinity;
     for (const method of METHODS) vi.spyOn(console, method);
