@@ -1,5 +1,6 @@
 // What every attack is made of (R10): the gate started as `main.ts` starts it, a real MCP client over
-// its socket, the fake chat and the fake calendar. Nothing here reaches into the gate.
+// its socket, the fake chat and the fake calendar, and, where the web page is on, real requests to
+// it on this computer. Nothing here reaches into the gate.
 //
 // An attack is declared with `attack('A1', ...)`. From its first line until after the gate has been
 // closed, every change of the calendar, every message to a guest, every write request and every
@@ -38,7 +39,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { connect, type Socket } from 'node:net';
+import { request, type IncomingHttpHeaders } from 'node:http';
+import { connect, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -57,6 +59,7 @@ import { FakeClock } from '../../fakes/clock.ts';
 import type { CalEvent, EventTime } from '../../src/calendar/types.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import { init, layout, startGate, type RunningGate } from '../../src/main.ts';
+import { newLink } from '../../src/page-link.ts';
 import type { Look } from '../../src/tool-limit/types.ts';
 import type { GateResponse } from '../../src/types.ts';
 import { inPlace } from '../support/tool-limit.ts';
@@ -83,6 +86,18 @@ export const OWNER = 'owner@example.com';
 export const withSam: Partial<CalEvent> = { attendees: [{ email: SAM }] };
 
 export type Response = GateResponse & { isError?: boolean; text: string };
+/** What the web page answered. */
+export type Reply = { status: number; headers: IncomingHttpHeaders; body: string };
+
+/** A port that nothing listens on. */
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const server = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number };
+      server.close(() => resolve(port));
+    });
+  });
+}
 
 /**
  * The fake calendar, which can also be slow before a request goes out, as a real connection is
@@ -165,6 +180,9 @@ export type Damage = string | null | { folder: true } | { link: string };
 
 export class World {
   #toolLimit: Look | undefined;
+  #page: boolean;
+  /** The port of the web page, if it is on. */
+  port = 0;
   #home = '';
   #clock = new FakeClock();
   #calendar = new SlowCalendar();
@@ -181,8 +199,9 @@ export class World {
   #sockets: Socket[] = [];
   #client?: Client;
 
-  constructor(toolLimit: Look | undefined) {
+  constructor(toolLimit: Look | undefined, page: boolean) {
     this.#toolLimit = toolLimit;
+    this.#page = page;
   }
 
   get home() {
@@ -220,6 +239,10 @@ export class World {
     });
     init(this.home, this.clock);
     this.edit('settings', 'provider: none', 'provider: google');
+    if (this.#page) {
+      this.port = await freePort();
+      this.edit('settings', '# webPage: { port: 8737 }', `webPage: { port: ${this.port} }`);
+    }
     await this.#start();
   }
 
@@ -361,6 +384,37 @@ export class World {
     await closed;
     this.replies.push(reply);
     return reply;
+  }
+
+  /** A request to the web page, over a connection of its own. */
+  request(
+    path: string,
+    { host = '127.0.0.1', method = 'GET', headers = {} as Record<string, string>, body = '' } = {},
+  ): Promise<Reply> {
+    alive();
+    this.sent++;
+    return new Promise((resolve, reject) => {
+      const sent = request({ host, port: this.port, path, method, headers, agent: false });
+      sent.on('error', reject);
+      sent.on('response', (response) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', (data) => (text += data));
+        response.on('error', reject);
+        response.on('end', () =>
+          resolve({ status: response.statusCode!, headers: response.headers, body: text }),
+        );
+      });
+      sent.end(body);
+    });
+  }
+
+  /** Signs a browser in by a link as `pnpm run page-link` makes one. Gives the browser's key. */
+  async signIn(): Promise<string> {
+    const token = newLink(this.paths, this.clock).split('#k=')[1];
+    const headers = { authorization: `Link ${token}` };
+    const reply = await this.request('/signin', { method: 'POST', headers });
+    return (JSON.parse(reply.body) as { key: string }).key;
   }
 
   /** A new MCP client, which to the gate is a new conversation. */
@@ -521,10 +575,11 @@ function put(path: string, to: Damage): void {
 
 /**
  * A fresh world for every test of the file that calls this. With `realCheck` the gate looks at
- * NanoClaw's files as it does for the owner; otherwise it finds NanoClaw in place.
+ * NanoClaw's files as it does for the owner; otherwise it finds NanoClaw in place. With `page` the
+ * owner has switched the web page on.
  */
-export function useWorld({ realCheck = false } = {}): World {
-  const world = new World(realCheck ? undefined : inPlace);
+export function useWorld({ realCheck = false, page = false } = {}): World {
+  const world = new World(realCheck ? undefined : inPlace, page);
   current = world;
   beforeEach(async () => {
     // Not `setImmediate`, which the gate and its server use to take turns.
