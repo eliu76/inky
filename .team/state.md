@@ -58,7 +58,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T29 | done | lead | 0 | The gate refuses unless the limit is confirmed (`tool-limit/watch.ts`). Reviewed with T30 |
 | T31 | done | lead | 0 | `pnpm run confirm`, and "lost" wins over "cannot read". Reviewed with T30 |
 | T30 | done | lead | 1 | Warnings in the chat and the window. The review's finding is corrected (T30b: notices wait until a request has passed its look), read by the lead, with a test of the same steps: 2974 pass, 1 skipped, 35 of 35 blocked. The full pass at the end looks at it again |
-| T32 | doing | backend-dev | 0 | Attacks A36 to A38 (tasks/t32.md) |
+| T32 | done | lead | 0 | Attacks A36 to A38 on the real check of files, and the permitted day. Read by the lead: 2997 pass, 1 skipped, 38 of 38 blocked; each rule broken once let its attack through |
 | T33 | done | lead | 0 | Setup guide for the safety check and U11 (`docs/setup.md`). Read by the lead against `notices.ts` and `confirm.ts`: 2991 pass, 1 skipped, 35 of 35 blocked. Steps with the real NanoClaw untried (U11) |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
@@ -70,7 +70,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | W2 | done | pm, user | 0 | Public page about Inky: requirements R45 to R50, approved to build. Q22 (host) and publishing are open |
 | T42 | done | lead | 0 | Public page (`site/`, 743 lines) and BRIEF lines. Every text read and compared, pictures looked at (web-design/public-*.png). Not published |
 | T43 | doing | backend-dev | 0 | Public page: check for private data (tasks/t43.md) |
-| T44 | todo | architect | 0 | Public page: facts about the hosts from official pages, publishing steps |
+| T44 | doing | architect | 0 | Public page: facts about the hosts from official pages, publishing steps (tasks/t44.md) |
 | T37 | done | lead | 0 | Page: server, link, sign-in (`src/web/server.ts`, `src/page-link.ts`), the approved change of tests/boundary.test.ts exactly as in plan 14.4. Read and applied by the lead: 2972 pass, 1 skipped, 35 of 35 blocked. No page starts before T39. In the one review of W1; its limits for hanging connections and the cap of 64 are untested, for T40 and the review |
 | T39 | doing | frontend-dev | 0 | Page and gate together (tasks/t39.md) |
 | T40a | doing | backend-dev | 0 | Tests for rules of the page that no test held (tasks/t40a.md) |
@@ -348,3 +348,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: The user: "Yes to both": Q20 (texts, made-up day, lines in BRIEF.md) and Q21 (link to the repository). Not a yes to publishing. The lead changed one row of the example day: the open question names a guest, as adding an event alone does not ask.
 - 2026-12-28: Review of T34 to T37 at ddddc30: PASS. 35 raw requests, 20 sign-ins at once (one worked), a flood of 10,056 requests with "stop" in at most 9 ms. On the list, not fixed: a link lives longer if the computer's clock is set back within its 5 minutes (still once only); 64 connections that send and never read lock the page out, not the gate (accepted in 14.7). To T39: the read after "stop" and "start". To T40a: about 20 rules that no test held.
 - 2026-12-28: T39a: a block's tab stands beside "Today", not under "Not built yet"; accepted. The page's colours need Chrome 123, Safari 17.5 or newer.
+- 2026-12-29: The safety check (I2) is done with fakes: T28a to T33. The user confirms it with U11.
