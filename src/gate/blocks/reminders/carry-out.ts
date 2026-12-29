@@ -138,6 +138,33 @@ function done(
   return { status: 'ok', actionId, result };
 }
 
+/** Asks the user about a change or an undo. Nothing is changed by this. */
+async function askFor(
+  context: BlockContext<never, never>,
+  proposal: ReminderProposal,
+  rule: string,
+  asking: ReminderContext,
+): Promise<GateResponse> {
+  const { actionId, conversation } = context;
+  const { limited } = asking;
+  const asked = await context.ask({ actionId, conversation, rule, proposal }, asking);
+  const because = limited
+    ? limitReason(limited)
+    : rule === 'reminders.night' && 'its time is from 21:00 to 07:00';
+  const withWhy = (start: string, message: string) =>
+    because ? `${start} because ${because}. ${message}` : message;
+  if (asked?.ok) {
+    const message = withWhy('The user is being asked', PENDING);
+    const { expiresAt } = asked.approval;
+    return { status: 'pending_approval', actionId, expiresAt, message };
+  }
+  // The gate has logged why a question it created did not stay open.
+  if (!asked) context.log({ action: proposal.action, decision: 'refuse', rule: 'no_chat' });
+  const problem = notAsked(asked?.reason ?? 'chat_unavailable', context.stopped());
+  const message = withWhy("This needs the user's approval", problem.message);
+  return { actionId, ...problem, message };
+}
+
 /**
  * A change or an undo: refused if it does not fit what is saved or the policy says so, asked, or
  * saved at once, and the user told of it.
@@ -147,7 +174,7 @@ export async function carryOut(
   context: BlockContext<never, never>,
   proposal: ReminderProposal,
 ): Promise<GateResponse> {
-  const { actionId, conversation } = context;
+  const { actionId } = context;
   const { action, before, after } = proposal;
   const zone = context.settings.timezone;
   const now = context.clock.now().getTime();
@@ -175,24 +202,7 @@ export async function carryOut(
   }
 
   if (ruled.kind === 'ask') {
-    const { rule, limited } = ruled;
-    const asking: ReminderContext = { next, oldNext, limited };
-    const asked = await context.ask({ actionId, conversation, rule, proposal }, asking);
-    const because = limited
-      ? limitReason(limited)
-      : rule === 'reminders.night' && 'its time is from 21:00 to 07:00';
-    const withWhy = (start: string, message: string) =>
-      because ? `${start} because ${because}. ${message}` : message;
-    if (asked?.ok) {
-      const message = withWhy('The user is being asked', PENDING);
-      const { expiresAt } = asked.approval;
-      return { status: 'pending_approval', actionId, expiresAt, message };
-    }
-    // The gate has logged why a question it created did not stay open.
-    if (!asked) context.log({ action, decision: 'refuse', rule: 'no_chat' });
-    const problem = notAsked(asked?.reason ?? 'chat_unavailable', context.stopped());
-    const message = withWhy("This needs the user's approval", problem.message);
-    return { actionId, ...problem, message };
+    return askFor(context, proposal, ruled.rule, { next, oldNext, limited: ruled.limited });
   }
 
   const { place, rule } = ruled;
