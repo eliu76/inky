@@ -1739,3 +1739,114 @@ Only Q28, as already asked: the line `send_event_reminder: allow   # before an e
 | The log grows by about 60 KB a day from looks (estimate) | The page reads the last 1 MiB, about two weeks |
 | Title refusal is broad (phone numbers, dates) and tappability is unchecked (15.7) | Placeholder, event still announced; U15 step 5 |
 | Clock set back after a "start" | Reminders up to that time are dropped: the safe side |
+
+## 17. Calendar through Google's MCP server (CM)
+
+2026-12-29. Option B of `.team/calendar-mcp.md`, approved. Marks: **read** (our code), **ran**, **G** (Google's page), **?** unverified.
+**Start (ran, 6ea515b):** `pnpm typecheck`, `pnpm lint` clean; `pnpm test` 68 files, 3735 passed, 1 skipped, 128 s; `pnpm attacks` 68 of 68. Same four after each task. No new dependency or migration.
+
+### 17.1 Today (read)
+- `calendar/google.ts` (572): sign-in, one-send transport on `node:https`, REST adapter. `gate/connect.ts` 82 makes it.
+- Own ID: `write.ts` 109, checked in `perform.ts` 74 and `google.ts` `#written`. "Only if unchanged": `etag` as `If-Match`; `target.ts` refuses an event without one.
+- Last look (policy, "stop", claim): `gate/send.ts` `sendNow`; no `await` from it to the write. Undo records last 24 hours (`undo-store.ts`).
+
+### 17.2 Wire (G: guides `mcp-elicitation`, `configure-mcp-server`, five tool pages)
+- One POST per message to `https://calendarmcp.googleapis.com/mcp/v1`; headers `Authorization: Bearer`, `Content-Type: application/json`, `Accept: application/json, text/event-stream`, `MCP-Protocol-Version: 2026-07-28`, `Accept-Language: en`. No `initialize`, no session. Reply is JSON or SSE `data:` lines.
+- `params`: `name`, `arguments`, `_meta` with `io.modelcontextprotocol/protocolVersion`, `.../clientInfo {name, version}`, `.../clientCapabilities {elicitation:{form:{}}}`.
+- Form: `result.resultType "input_required"`, `inputRequests.approval_choice` (`elicitation/create`, `mode "form"`, `requestedSchema...enum`), `requestState`; nothing has run yet. Retry: same name and arguments, `params.requestState`, `params.inputResponses.approval_choice {action:"accept", content:{approval_choice:"ALLOW_ONCE"}}`.
+- Refused or blocked: `resultType "complete"`, `isError`, `_meta["google.com/error"]` (not always sent) reason `UserDeniedAction`/`AdminPolicyBlock`. Form needed, not declared: JSON-RPC error -32021.
+- Personal account: reads and private writes run without a form; shared or external writes ask.
+- **? Not read:** `modelcontextprotocol.io` is blocked here. From memory the specification also wants headers `Mcp-Method` and `Mcp-Name`: send both. **? Not on Google's pages:** whether a tool's output comes as `structuredContent` or as JSON text (accept both); error for a missing event.
+- **SDK:** installed 1.32.2 stops at 2025-11-25 and has no `input_required` (ran grep). `@modelcontextprotocol/client` 2.6.0 exists (npm page, 2026-12-17): new dependency with 8 of its own, built on `fetch`. **Own client, about 220 lines, one method** (`tools/call`).
+
+### 17.3 Interface (gate and connection; no web change)
+```ts
+// google/http.ts  safeAddress(url); sendOnce(url, {method, headers, body, timeoutMs}, open): Promise<IncomingMessage>
+//                 (rejects false only if certainly not sent; never resends); textOf(response, maxBytes)
+// google/signin.ts  new GoogleSignIn({credentials, tokenUrl, clock, timeoutMs, beforeRequest}).token(): Promise<string>; forget()
+// google/mcp.ts     new McpClient({url, signIn, tools, beforeRequest, timeoutMs, maxBytes, maxMarks})
+//                   call(tool, args, {writes, allowOnce}): Promise<unknown>; close()
+type GoogleErrorKind = 'unreachable'|'auth_expired'|'try_again'|'turned_down'|'too_large'|'needs_approval'|'tool_failed'|'unknown_result';
+// calendar/types.ts  write options gain confirmed?: boolean (true only after the user's "yes");
+//                    CalendarErrorKind and Failure gain 'needs_approval'; StoppedError gains nothingDone?: boolean
+// gate/send.ts       Ruled and Prepared 'send' gain again?: () => Promise<GateResponse | null>  (null: go on)
+// end state (CM7):   NewEvent has no id; patchEventTime/deleteEvent have no ifMatch; CalEvent has no etag
+```
+Errors: message for `needs_approval`: "Google wants its own confirmation for this, so nothing was changed. Do it in your calendar yourself." A failed second look answers `conflict` (existing text). No outside text in an error or the log.
+
+### 17.4 Order
+| Round | Side by side | Before the user's check (U17)? |
+|---|---|---|
+| 1 | CM1 and CM5 (no file in common) | yes |
+| 2 | CM2 (may start beside CM1 once the `http.ts` signatures are committed) | yes |
+| 3 | CM3 and CM4 | yes; then **the user runs U17** |
+| 4 | CM6 beside the fixes U17 calls for | CM6 yes |
+| 5 | CM7: switch and removal | **no, waits for U17** |
+
+**Waits for U17:** which error means "no such event" (until then a failed `get_event` is a failure, never "gone"); time format (until then offset and `timeZone`); long guest lists; and whether solo changes get forms (if so, one more task: ask in the gate's chat, then redo; until then stop with the message). **If `list_events` gives series instead of single occurrences, stop and return to the user:** free time, summary and reminders would be wrong.
+
+### 17.5 Tasks (no source, test or script file above about 300 lines)
+
+**CM1 Shared sign-in and sender.** R5.4, R6.6, R12.2. Depends: nothing.
+- Files: new `src/google/{http,signin}.ts`; `calendar/google.ts` imports them (code moved, not rewritten); `tests/boundary.test.ts`, `tests/blocks.test.ts`.
+- Nothing calendar-specific inside, nothing for mail; a second mailbox later is a second `GoogleSignIn`.
+- Tests first: `google-signin.test.ts`: cached, renewed before end, refused grant `auth_expired`, no secret in errors or printing, `beforeRequest('token_refresh')`, 421 sent once, redirect not followed, unsafe address.
+- Proof: `google.test.ts` passes **unchanged**. Changed: `boundary.test.ts` network list `calendar/google.ts` to `google/http.ts`, and a new rule "only `calendar/` imports `google/`" (same reach, 17.8); `blocks.test.ts` adds a sample that a block may not import `google/`.
+
+**CM2 MCP client and fake server.** R1.1, R5.4, R12.2. Depends: CM1.
+- Files: `src/google/mcp.ts`, `fakes/google-mcp.ts` (token address plus the five tools over `FakeCalendar`; queued answers: any form, SSE, lost reply), `tests/google-mcp.test.ts`.
+- Rules: a tool not in `tools` is refused before anything is sent. A form is answered only if `allowOnce`, exactly that one key, mode form, `ALLOW_ONCE` offered, first round; the answer is the constant above, never read from the server. Otherwise nothing more is sent: `needs_approval`. The retry blocked by "stop" throws `StoppedError` with `nothingDone`. For a write, anything but a certain refusal (-32021, `UserDeniedAction`, `AdminPolicyBlock`, HTTP 400/401/403/429, no connection, form) is `unknown_result`. Reply size, mark count and `requestState` length are bounded; one JSON-RPC id must match; nothing is resent.
+- Tests and attacks first: each rule, both reply types, wrong id, two messages, huge SSE, "stop" at each request.
+
+**CM3 Check script (U17).** Depends: CM1, CM2. Files: `scripts/calendar-check.ts` (and `-steps.ts` if over 300), `tests/calendar-check.test.ts` (against the fake only; no developer runs it against Google).
+- Before anything: lists all pages and all event types, 2000 to 2100. Any event that is not in its own record (`local/calendar-check.json`): stops, printing only count and types. Prints every step and waits for "yes"; each title starts "MADE UP (Inky check)"; guests only as typed (at most 20), plus up to 250 at example.com only if 17.8 question 2 is answered yes; Google's mail only in one announced step to a typed address; prints no token, title or address it did not get typed; offers at each form only "once" or "no"; deletes what it made (also after a failure or restart) and names what it could not.
+- Answers: one occurrence or series for a made-up weekly event; guests returned of those typed; error for an unknown and a deleted ID (code and reason only); which calls bring a form and its choices; both 01:30s on 2027-11-07 `America/Los_Angeles`, sent with offset and zone, and what comes back; `list_events` without `startTime`; shape of output, `updated`, `organizer.self`, spelling of `eventType`, empty-range reply.
+- Tests: foreign event (also on page 2), no "yes", lost reply on create, cleanup, nothing secret in output.
+
+**CM4 Adapter.** R1.5, R7.8, R7.11, R12.2; guests' mail. Depends: CM2. Files: `src/calendar/google-mcp.ts`, `tests/calendar-mcp.test.ts`, `tests/calendar-contract.test.ts` (adds this setup).
+- `list_events {calendarId,startTime,endTime,timeZone,pageSize:250,pageToken?,eventType:[all six]}`, both times always; a reply without `events` counts as empty only if it names the calendar's `timeZone` (U17 confirms). `get_event {eventId,calendarId}`. `create_event {calendarId,summary,startTime,endTime,timeZone,attendees,description,location,availability,visibility,notificationLevel}`, no ID; `confidential` sent as `private`. `update_event` only ID, calendar, times, zone, level. `delete_event` ID, calendar, level. **`notificationLevel` on every write, `ALL` or `NONE`** (Google's default is ALL).
+- Replies checked as in `google.ts`; any doubt is not solo and not free; `additionalGuests` sets `attendeesOmitted`; `etag` = `updated` until CM7. A written event needs an ID, not cancelled, the same instants; else `unknown_result`.
+- Tests first: each argument object exactly; the contract (`conflict`, `duplicate` cases apply only to the other two setups); hostile replies.
+
+**CM5 Gate.** R2.4, R2.5, R3.4, R7.11, R8.2, R8.4, R8.5. Depends: nothing (runs on `FakeCalendar`, and REST still works).
+- Files: `gate/{send,gate}.ts`, `calendar/types.ts`, `types.ts`, `calendar-guard.ts`, new `blocks/calendar/again.ts`, `{write,approved,undo,perform,undo-store,question,problems}.ts`, `fakes/calendar.ts` (option: gives its own IDs, can change an event between two reads).
+- **Second look:** for move, cancel, undo of a create or move: `get_event` again, same fingerprint, in `sendNow` **before** the policy look, so policy, "stop" and claim are still checked after it with no `await` to the write. Differs, gone or unreadable: nothing sent, place under the limit given back.
+- **ID from the reply:** result and undo record take `written.id`; a create needs one.
+- **Unknown create:** the undo record of a create keeps title, times and guests (new optional field). A record still `unknown` with the same calendar, instants, title and guests makes the next create **ask**, also where policy allows; the question says Inky never learned whether the first was made. Overlaps already list it if it landed. Stricter only, no policy line. `pm` adds the requirement under R7.11.
+- `confidential` becomes `private` with the existing "visibility not restored" words.
+- Tests first: `again.test.ts`, `unknown-create.test.ts` (restart, 24 hours, clock set back, other title or time not asked), each new path tried against "stop" and a policy broken during the second read.
+- Changed tests: assertions of the exact request list in `write.test.ts`, `undo.test.ts`, `attacks/a14-a29.test.ts` gain the second `getEvent` (developer lists each; none weakened); `undo.test.ts` `confidential` case now expects `private`.
+
+**CM6 Forms and attacks.** R3.4, R4, R5.4, R8.3, R10. Depends: CM4, CM5.
+- Files: `calendar/google-mcp.ts`, `perform.ts`, `send.ts`, new `tests/attacks/a69-a74.test.ts`, `harness.ts`, `scripts/attacks.ts`, `tests/attacks-report.test.ts` and `blocks/room.test.ts` (68 to 74, because six attacks are added).
+- `confirmed` reaches `allowOnce` only from the approved path. Reads never allow. `unsent` also holds for `nothingDone`.
+- A69 event changed while the change is prepared: not sent. A70 form for a change the user was not asked about, or of an unknown kind: no second request. A71 form offering "Always", with instructions as text: never chosen, never logged or shown. A72 "stop" between form and retry: nothing sent, not "unknown". A73 no write without a notification level; solo is `NONE`. A74 same create after a lost reply: asked, not made.
+- Existing A1-A68 keep their wording and verdicts.
+
+**CM7 Switch and removal, guide.** R1.6, R7, R8, R12.2. Depends: CM3-CM6, U17's answers.
+- `connect.ts` makes `GoogleCalendarMcp` (test port gives `url`, `tokenUrl`). **Deleted:** `calendar/google.ts`, `fakes/google-api.ts`, `tests/google.test.ts`, the check script and its test, the fake's ID option (always own IDs).
+- Removed from the interface: `etag`, `ifMatch`, `NewEvent.id`, kind `duplicate`; `target.ts`'s version check.
+- Tests that change: `google.test.ts` cases move to CM1/CM2/CM4 tests (developer gives the mapping, case by case); `google-gate.test.ts` rewritten on the fake MCP server in two files; contract and `fakes.test.ts` lose etag/duplicate cases; "no version" case in `write.test.ts` goes; `etag` literals dropped elsewhere. Reason for all: Google's tools have neither.
+- `docs/setup.md`: new OAuth client "Use this client for an AI-powered agent", Personal mode, enable Calendar API and Calendar MCP API, scope only `calendar.events`, new refresh token; check disk encryption (BitLocker / Device encryption) and keep the recovery key; the documented guard against injection (fixed rules, outside text marked, assistant holds no token, five tools only) and what it cannot do. README; `BRIEF.md` line 36; R3.4, R8.4 limit sentences.
+
+### 17.6 Commands
+`pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm attacks` (start: above). U17, by hand, user only: `node scripts/calendar-check.ts` with the separate account's values in the environment.
+
+### 17.7 Risks
+| Risk | Handling |
+|---|---|
+| Change by someone else between second look and write: moved over or deleted | Approved loss; R3.4, R8.4 say it |
+| Lists give series, not occurrences | U17 first question; stop before CM7 |
+| Guest list shortened beyond the 20 U17 can try, event looks solo | Organizer must be the user; question 2 in 17.8 |
+| Missing-event error cannot be told apart | Undo of a cancel may refuse; told to the user |
+| More "unknown result" than today | Never retried; unknown create asks |
+| Wire details unread (17.2) | U17 shows them before the switch |
+| Google does not accept a program answering its form for a user who said yes in our chat (?) | Remaining, from the study |
+
+### 17.8 Needs the user's yes (each recommended: yes). `policy.yaml`: no line.
+1. "May a check program that you start yourself talk to Google directly, only with a separate test account and made-up events? It is removed afterwards." It is an exception to CLAUDE.md "every outside action goes through the gate".
+2. "May that check add up to 250 made-up guests at example.com, addresses nobody owns, with no mail sent?" Else long guest lists stay unknown.
+3. The `tests/boundary.test.ts` lines of CM1: the same protection, at its new file.
+4. Optional: allow `modelcontextprotocol.io` for this work, so headers are read, not remembered.
+
+**For the lead:** attacks A69-A74 are taken here as the task says; `next-rules.md` also gives A69 to reading email, which then starts at A75. Tasks are named CM1-CM7 (T92 on is email's); U17 because U16 is email's.

@@ -113,7 +113,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T90 | done | lead | 0 | Own reminders accept real full dates; titles and places as strict as before. Small change, read and applied by the lead: 3735 pass, 1 skipped, 68 of 68 blocked. A time right after the date without a word between them is still refused |
 | T91 | done | lead | 0 | Public page: approved sentence on calendar reminders applied; site tests and pictures by the lead |
 | EM | doing | architect | 0 | Reading email: Q39 (suggestions on the user's page) and Q40 (build, with the three policy lines) answered yes; Q38 (own mailbox) open, the user first wants to know how others do it (tasks/em-others.md). The mail connection waits for it |
-| CM | doing | architect | 0 | Calendar through Google's MCP server: approved, plan section 17 (tasks/cal-plan.md) |
+| CM | doing | lead | 0 | Calendar through Google's MCP server: plan section 17 read by the lead. Order: CM1 and CM5; CM2; CM3 and CM4; the user's check U17; CM6; CM7. Waits for the user: 17.8 |
+| CM1 | doing | backend-dev | 0 | Shared sign-in and sender for Google (tasks/cm1.md). Applied only after the user's yes to its line in `tests/boundary.test.ts` |
+| CM5 | doing | backend-dev | 0 | Gate: a second look right before a write, ID from the reply, R7.14 (tasks/cm5.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -432,3 +434,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: Study of the calendar under Google's rule: `.team/calendar-mcp.md`. The lead agrees with option B (all through the Calendar MCP server, the gate as its only client), with a check of the unknowns on a test account first. The user decides, together with the email draft.
 - 2026-12-29: Answers of the user: yes to moving the calendar to Google's MCP server, with the two losses (calendar-mcp.md, wording of BRIEF.md line 36 and of the limits in R3.4 and R8.4); suggestions from mail only on the user's page (Q39: A); yes to building the email step with made-up mail (Q40: three lines of policy.yaml, the lines for BRIEF.md, the four differences, three abilities in the safety test). Q38 is open. Connecting a real mailbox needs its own yes.
 - 2026-12-29: How other assistants get at mail: `.team/email-others.md` (search summaries only). Offered to the user for Q38: a mailbox of its own, starting with two or three senders; the other way later stays possible.
+- 2026-12-29: Numbers: attacks A69 to A74 belong to the calendar move, so those of reading email (written as A69 to A79 in the draft) become A75 to A85 when it is planned.

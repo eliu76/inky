@@ -93,7 +93,7 @@ Task ID: REQ-8. This is an addition to `BRIEF.md`, approved by the user on 2026-
 - **R3.1** An "ask" action changes nothing until the user approves it.
 - **R3.2** The approval message is written by the gate, not the assistant. It shows the action, title, description, location, full address of every guest, start, end, time zone and any overlap with another event. A move also shows the old time.
 - **R3.3** The approval is bound to every detail that will be sent. Changing the title, description, location, guests, start, end, time zone or target event requires a new approval.
-- **R3.4** If the target event changed after the question was asked, or the proposed time became busy, the action does not run and the user is asked again. "Changed" means its title, description, location, start, end, guest addresses, status or organizer is different. A guest's response alone does not count. Both checks happen after the approval, just before the action. Limit: an event added between the busy check and the write cannot be prevented.
+- **R3.4** If the target event changed after the question was asked, or the proposed time became busy, the action does not run and the user is asked again. "Changed" means its title, description, location, start, end, guest addresses, status or organizer is different. A guest's response alone does not count. Both checks happen after the approval, just before the action. Limit: an event added between the busy check and the write, or a change to the event itself in that moment, cannot be prevented (approved 2026-12-29, `calendar-mcp.md`).
 - **R3.5** The 15 minutes start when the gate creates the question and cover both the answer and the start of the action. At 14:59 it works; at 15:00 it does not.
 - **R3.6** If the clock reads earlier than the question's creation time, the approval is invalid.
 - **R3.7** An approval works once. Two simultaneous uses produce exactly one change.
@@ -146,13 +146,14 @@ Task ID: REQ-8. This is an addition to `BRIEF.md`, approved by the user on 2026-
 - **R7.11** If a change was sent but its result is unknown, the user is told so and it is not retried automatically.
 - **R7.12** A solo create or move into busy time is allowed, up to the limit in R1A, and the result names the overlap.
 - **R7.13** Finding free time across 7 days with 200 events on the fake calendar takes under 2 seconds.
+- **R7.14** If Inky never learned whether an event was made, a request within 24 hours for the same one (calendar, times, title, guests) is asked about, also where the policy allows it. The question says why. (2026-12-29, stricter only.)
 
 ### R8. Undo
 
 - **R8.1** Undo reverses one named create, move or cancel done through Inky in the last 24 hours. With no name given, it applies to the latest one.
 - **R8.2** Undoing a create removes the event, and undoing a move restores the old time. Undoing a cancel, where R8.3 permits it, creates a new copy of the event with the same title, description, location, guests, start, end and time zone. Guest responses, reminders and similar extras are not restored. The result tells the user this, and so does the approval message where there is one.
 - **R8.3** Undoing a create, move or cancel of a solo event runs without asking (Q2, Q5), up to the limit in R1A. Undoing the cancel of an event organized by someone else, or whose organizer cannot be determined, is refused whatever the policy says, and the user is told that Inky cannot truly restore it. Undoing anything else that involves others needs a new approval, which says that guests may be notified again.
-- **R8.4** If the event changed after Inky's action, undo is refused and the reason is given. "Changed" has the meaning in R3.4, compared with the event as Inky's action left it, so a guest's response alone does not block undo.
+- **R8.4** If the event changed after Inky's action, undo is refused and the reason is given. "Changed" has the meaning in R3.4, compared with the event as Inky's action left it, so a guest's response alone does not block undo. The limit of R3.4 holds here too.
 - **R8.5** Each action can be undone once. An undo cannot itself be undone.
 - **R8.6** With nothing to undo, the result says so and changes nothing.
 
