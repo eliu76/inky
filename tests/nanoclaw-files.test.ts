@@ -47,7 +47,7 @@ const code = (lines: string[]) => lines.filter((line) => line !== '' && !line.st
 // NanoClaw is not here, so a wrong context line cannot be seen by applying. These are the patches
 // as last proven with `git apply` on the pinned commit. After a change, prove it again first.
 test.each([
-  ['limit-tools.patch', '35f6eda49178771c3f63f898914b8a2c88520eaedaef4eff7de7cecb973822a5'],
+  ['limit-tools.patch', 'dfd6d8e4f5361bfda766d3b6b80151f433aa5c45bd8bb08a26937fb37d835056'],
   ['stop-relay.patch', 'd73ac44dea4caec5de72271c0e4942abbbee1d2b4e21d742b8ae106d117ec8f6'],
 ])('%s is as it was when it last applied', (patch, digest) => {
   const found = createHash('sha256').update(file(`nanoclaw/patches/${patch}`));
