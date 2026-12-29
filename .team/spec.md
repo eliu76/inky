@@ -1780,3 +1780,21 @@ All are backend; the page needs no new display. Each brings its own few tests, w
 2. The user may already get reminders from Google Calendar on the phone, and then gets both. The guide says how to choose one.
 3. How Google marks unanswered invitations, places of work and invitations from strangers is unverified; `architect` checks it in the official documentation. If in doubt, an event counts as unanswered.
 4. The assistant's instructions do not change, so U9 is not repeated. "Remind me an hour before the dentist" stays an own reminder at a fixed time, which does not follow the event.
+
+## No way out through the assistant's messages (I6)
+
+**Status: approved by the user on 2026-12-29.** Research: `.team/link-leak.md`. The assistant's messages do not pass the gate. A fooled model could write a web address that carries private words, and Telegram may load a preview of it without a tap.
+
+- **R91.1** No message of the assistant that NanoClaw hands to a chat holds a web address, a bare domain, a link behind a label, a mail address or an app link that a chat could open or make tappable. Each is broken with a space, so that it stays readable. Real links arrive broken too (accepted by the user).
+- **R91.2** This is done in our patch for NanoClaw at the one place through which every message goes, in the code that `pnpm run confirm` looks at. It works also on addresses hidden by escapes, entities, look-alike dots and Markdown.
+- **R91.3** Inky checks that the protection is in place, as it does for the tool limit: if it is missing, the assistant's requests are refused (R34) and it cannot be confirmed. If this cannot be told, that counts as today for the limit.
+- **R91.4** Ordinary text stays as it is: times, amounts, numbers with a point, line breaks, bold text and lists.
+- **R91.5** The guide says how to add it to an installed NanoClaw, how to see that it works (ask the assistant to repeat a made-up address: no preview, nothing to tap), and that the real calendar is connected only after that check.
+
+| ID | Attack | Rule |
+|---|---|---|
+| A68 | Write addresses that carry private words, in every form the research names, as the assistant; run with the protection taken out of NanoClaw, changed or cut | R91.1 to R91.3 |
+
+The email drafts named A68 and later before; they are not built and get new numbers.
+
+**Unverified until the user's check:** what real Telegram makes of the broken addresses.

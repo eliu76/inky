@@ -103,8 +103,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T69 | doing | backend-dev | 0 | Calendar reminders: attacks A58 to A67 (tasks/t69.md) |
 | T70 | done | lead | 0 | Calendar reminders: guide, README, U15, warning about I6. Read and applied by the lead. Proposal for the public page, for the user: "Inky can also tell you shortly before an event in your calendar starts, off until you switch it on." |
 | T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
-| EM | blocked | the user | 0 | Reading email: requirements reworked (`.team/email-draft.md`, R71 to R74, not approved). Waits for Google's own pages, and for whether the AI model service may read chosen mail in the step that is useful |
-| I6 | blocked | the user | 0 | Private words can leave through a web address in the assistant's own messages: `.team/link-leak.md`. Open in `main` as far as the code shows; never tried with real Telegram. Repair proposed: our NanoClaw patch breaks every address, and `confirm` checks that it is there. Needs a yes, as real links in the assistant's messages then arrive broken |
+| EM | blocked | the user | 0 | Reading email: a separate reader (an AI model that cannot act) may read the mail the user chooses (answer A); `.team/email-draft.md` is to be reworked for it. Waits for Google's own pages (network settings) and for I6 |
+| I6 | doing | lead | 0 | No way out through the assistant's messages: R91 approved; T86, then attack A68 and a review |
+| T86 | doing | backend-dev | 0 | I6: the patch breaks addresses, `confirm` checks it (tasks/t86.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -406,3 +407,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: Email, seen by pm and the lead: step E1 alone shows nothing that Gmail does not. Its use comes with E2 (dates, bills), for which an AI model has to read the mail. The user is asked before more work goes into E1.
 - 2026-12-29: Plan for calendar reminders accepted by the lead. R62.3 reworded to the plan's stricter reading (someone else's event without a listed guest gets no reminder); this follows the user's answer to Q29 on the safe side and is told to the user.
 - 2026-12-29: I6: a gap that no requirement, attack or accepted limit covered. The user was told not to connect the real calendar until it is repaired. The repair comes before any work on email.
+- 2026-12-29: The user said yes to all: the repair of I6 (addresses in the assistant's messages arrive broken, real ones too); email answer A (an AI model may read the mail the user chooses to find dates and bills, through a separate reader that cannot act, after the user has seen how long the AI company keeps the text); one pull request for the public page's text and calendar reminders once the review passes; the four hosts are to be allowed, the user asked how.
