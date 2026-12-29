@@ -291,8 +291,20 @@ describe('the ruling of an undo', () => {
       message: expect.stringContaining('from 21:00 to 07:00'),
     });
     expect(standing()).toEqual([]);
-    expect(await yes()).toContain('Done: Undo a change of a reminder');
+    expect(await yes()).toContain('Done: Bring a deleted reminder back (undo)');
     expect(standing()).toEqual(['Made up']);
+  });
+
+  test.each<[string, (reminderId: string) => unknown]>([
+    ['Bring a deleted reminder back (undo)', (id) => remove(id)],
+    ['Delete a reminder (undo)', () => undefined],
+    ['Change a reminder back (undo)', (id) => change(id, { time: '13:00' })],
+  ])('the question and its short form say what "yes" does: %s', async (what, meanwhile) => {
+    writeFileSync(policyPath, shipped.replace('undo_reminder: allow', 'undo_reminder: ask'));
+    await meanwhile((await set()).reminderId);
+    expect(await later(() => undo())).toMatchObject({ status: 'pending_approval' });
+    expect(chat.sent.at(-1)).toContain(`Action: ${what}\n`);
+    expect(await yes()).toContain(`Done: ${what}, `);
   });
 
   test('a single one that fell due before the "yes" is not deleted', async () => {

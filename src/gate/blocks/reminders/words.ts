@@ -12,8 +12,14 @@ const ASKED = new Map<string, string>([
   ['set_reminder', 'Set a reminder'],
   ['change_reminder', 'Change a reminder'],
   ['delete_reminder', 'Delete a reminder'],
-  ['undo_reminder', 'Undo a change of a reminder'],
 ]);
+
+/** What a "yes" does, which for an undo depends on the change that is taken back. */
+function asked({ action, before, after }: ReminderProposal): string {
+  if (action !== 'undo_reminder') return ASKED.get(action)!;
+  if (!after) return 'Delete a reminder (undo)';
+  return before ? 'Change a reminder back (undo)' : 'Bring a deleted reminder back (undo)';
+}
 
 /** "every Sunday, 10:00", or for a single one "once, Sunday 2027-01-03, 10:00". */
 const described = (schedule: Schedule, next: string) =>
@@ -35,11 +41,11 @@ export function noteText(
 
 export const words: Words = {
   details(proposal, context, timeZone) {
-    const { action, before, after } = proposal as ReminderProposal;
+    const { before, after } = proposal as ReminderProposal;
     const { next, oldNext } = context as ReminderContext;
     const content = (after ?? before)!;
     return [
-      `Action: ${ASKED.get(action)}`,
+      `Action: ${asked(proposal as ReminderProposal)}`,
       `Text: ${shown(content.text)}`,
       `Repeat: ${repeatInWords(content.schedule)}`,
       `Next time: ${next}`,
@@ -55,7 +61,8 @@ export const words: Words = {
   },
   // A question about a reminder is never asked a second time.
   askedAgain: () => undefined,
-  summary: ({ action }, context) => `${ASKED.get(action)}, ${(context as ReminderContext).next}`,
+  summary: (proposal, context) =>
+    `${asked(proposal as ReminderProposal)}, ${(context as ReminderContext).next}`,
   tooLong: () =>
     'A question about a reminder was too long for this chat, so it was not asked. Nothing was changed.',
 };
