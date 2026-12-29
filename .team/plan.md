@@ -1620,3 +1620,122 @@ One review over T50-T53 (ruling, sending, undo routing, the off switch).
 | R3.4 asks again | Written for events | A changed reminder ends the approval |
 
 **For the user:** nothing needs a new yes. To know: phone numbers and addresses cannot be in a reminder; the three choices in 15.6 can be undone with a yes each.
+
+## 16. Calendar reminders (CR)
+
+2026-12-29. R61-R69, A58-A67, T63-T70, U15. The user approved Q28-Q30 as recommended on 2026-12-29. Marks: **read**, **ran**, **search**, **assumed**. No new dependency, database or migration.
+
+**Start state (ran, 56709fc):** `pnpm typecheck`, `pnpm lint` clean; `pnpm test` 61 files, 3379 passed, 1 skipped, 55 s; `pnpm attacks` 57 of 57. CR makes it 67. Same four commands after each task.
+
+### 16.1 How it works today (read)
+- Summary: `gate/daily.ts`, one message per date, date saved first; reads through `gate.daily()` (`gate.ts` 368-382: wrong-calendar check, `#source`).
+- Own reminders: `gate/outbox.ts` (`Sender`) with `Outbox` (`block.ts`): policy, "stop", log, `claim`, send, `done`, 1-minute wait. It reads nothing and does not check the night.
+- `gate.outbox()` (`gate.ts` 385) gives the **first** block's outbox; the calendar is listed first.
+- Shared already: `gate/saved.ts`, `shortened()`/`shown()` (`message.ts`), `readAll` and `instant`/`isDeclined`/`isAllDay` (calendar `read.ts`, `event.ts`).
+- `TAPPABLE` is private in `blocks/reminders/change.ts` 15; `isNight` in its `times.ts`. A block may not import another (`tests/blocks.test.ts`).
+
+### 16.2 Approach
+**Two things on common parts.** `daily.ts` stays untouched. CR is an outbox of the **calendar block**, run by a second `Sender`, which gets one optional step, a look at the calendar. **Rejected:** folding `daily.ts` into it: rewrites a working sender and its tests for no new behaviour.
+
+| Shared | From | To |
+|---|---|---|
+| `tappable(text)` (moved unchanged: raw and NFC) | reminders `change.ts` | `gate/message.ts` |
+| `isNight('HH:MM')` | reminders `times.ts` (re-exported) | `src/time.ts` |
+| `readAll` (exported), `text`, `instant`, `isDeclined`, `isAllDay` | calendar block | stay |
+| `Sender`, `readSaved`/`writeSaved`, `shortened` | gate | stay |
+
+**Not `gate.outbox()`:** the new one is `Opened.coming`, so own reminders and their tests stay as they are.
+**Not `drop()` for R67.2:** `stop.json` already holds `since`, the time of the latest "start" (`stop.ts`, `record`). A reminder whose time is `<= since` is never due, also after a restart. Nothing extra is saved and `Gate.start()` does not change.
+
+### 16.3 Data: input, storage, output
+| Requirement | Path |
+|---|---|
+| R61 | `eventReminderMinutes` in `settings.yaml`, read on every tick by `settings.ts` and the block; new reason `bad_reminder_minutes`; window lines in `main.ts`. No operation added |
+| R62, R63 | `readAll(now, now + minutes + 10 min)` → in memory only: `{sha256(id), start, title, place}` of events that qualify |
+| R63.4, R65.1 | A look every 5 min, and again when something is due and the last is 60 s old. Due only on a look under 60 s old (monotonic), so no separate check before sending. About 173 looks a day (168 + 5, computed) |
+| R64 | Title and place: `tappable` also on NFKC and with ignorable characters removed → placeholder; else `shortened` at 102 and 62 (as `summary.ts`). One message, 10 lines |
+| R66 | The file below, written in `claim()` before `sendOnce` |
+| R67 | `Sender` requires **both** `read_calendar` and `send_event_reminder` before a look and again before a send. `claim()` checks night, start not passed, still on, fewer than 5 |
+| R65.4 | "Cannot read" is an ordinary `Message` from `due()` (not `note()`, which skips the policy, `outbox.ts`): counted, logged, once a day. The 30 min restart after night, "stop" or a gap |
+| R68 | Look: `allow` then `result` `ok`/`failed` under `read_calendar` (successful ones are not listed). Send: as today, row "Event reminder" |
+
+**Saved**, `state/event-reminders.json` (mode 0600; add to `.gitignore`):
+```ts
+{ version: 1, day: 'YYYY-MM-DD', count: 0..5, unreadSaid: boolean,
+  sent: { event: string /* sha256 */, start: number /* ms */, on: 'YYYY-MM-DD' }[] } // `on` older than 2 days is erased
+```
+An entry means "used": the same `event` and `start` is never sent again, and 2 entries with one `event` and `on` today end that event for the day. No "sending" mark is needed.
+| After `claim` (entries added, `count` + 1, saved) | Next |
+|---|---|
+| `sent`, `unknown`, or Inky ended meanwhile | Nothing changes: never again ("sent" means possibly sent) |
+| `not_sent` (certain), also "stop" just before | Entries removed, `count` - 1; tried after 1 min while the start is ahead. If that cannot be saved, they stay used |
+| Cannot be saved | `claim` is false: nothing is sent |
+
+Damaged, over 512 KiB, or `day` more than one ahead: replaced by today with `count: 5`, one window line. One day ahead (zone change): count kept.
+
+### 16.4 Interface (no frontend change)
+```ts
+// block.ts, additions
+Outbox.look?: {
+  reads: string;                       // 'read_calendar', also in `actions`
+  wanted(now: Date, zone: string): boolean;               // never throws
+  run(source: Source | undefined, now: Date, zone: string): Promise<void>; // rejects: not read
+};
+Opened.coming?: Outbox;                // action 'send_event_reminder'; drop() does nothing, note() gives nothing
+OpenParts.startedAt(): number | undefined;   // from stop.json; undefined: nothing is due
+OpenParts.say(line: string): void;
+// gate.ts
+coming(): { outbox: Outbox; source(o: Operation, s: Settings): Source | undefined } | undefined; // as daily()
+// page-log.ts
+LogWords.watched?: string;             // treated as `daily` and `sent`
+// settings.ts
+eventReminderMinutes?: number;         // integer 5..120
+```
+**Errors:** none reach the assistant. Log rules: the policy's own, `policy_invalid:*`, `not_claimed`, `stopped`, and a failed look's `Failure`.
+**`get_policy`** leaves out `send_event_reminder` while the settings have no minutes, as it does for switched-off reminders. **Ran** (throwaway clone, policy line only, clone deleted): 3 tests fail: `policy.test.ts`, the golden transcript, and A55 (which wants no "reminder" in `get_policy` while off). The rule keeps the last two unchanged (**assumed** until T63 runs).
+
+### 16.5 Google (assumption 3)
+`developers.google.com` did not resolve again, so no official page was read. All **search** results:
+- Answers are `needsAction`, `declined`, `tentative`, `accepted` ([Events](https://developers.google.com/calendar/v3/reference/events)).
+- `events.list` without a type filter returns all types, `workingLocation` named among them ([list](https://developers.google.com/calendar/api/v3/reference/events/list), [event types](https://developers.google.com/workspace/calendar/api/guides/event-types)). Whether such an entry can be timed: not found.
+- Whether a stranger's invitation enters the calendar depends on the user's setting ([help](https://support.google.com/calendar/answer/13159188)). What the API returns for it: not found. The guide names the setting.
+
+**Strict reading in code:** not `cancelled`, not all-day, start readable, not declined, `eventType !== 'workingLocation'`, and **either `organizer.self === true` or an own attendee entry `accepted`/`tentative`**. This is stricter than R62.3 as written ("has guests"): someone else's event without a listed guest (perhaps those Gmail makes, or imports; **assumed**) gets no reminder. `pm` should reword R62.3 to match and say so under Q29.
+
+### 16.6 Size
+About **480 lines in `src/`** (estimate): calendar block `coming.ts` 60 (which are due), `coming-text.ts` 45, `coming-store.ts` 70, `coming-outbox.ts` 130, `index/page/read.ts` 20; gate `outbox.ts` 45, `gate.ts` 35, `block.ts` 15, `settings.ts` 8, `page-log.ts` 3; `main.ts` 25; `stop.ts` and moves 25.
+
+### 16.7 Tasks: four, in three rounds
+The types of 16.4 are committed first.
+| Task | Files | Tests | Round |
+|---|---|---|---|
+| **A** Which events, what text (T64, T65) | `blocks/calendar/{coming,coming-text}.ts`, `message.ts`, `time.ts`, reminders `change.ts`, `times.ts` | new `coming-choice`, `coming-text`: each exclusion, clock changes, 07:00, tappable forms; reminder tests unchanged | 1 |
+| **B** Switch and look (T63, T66) | `settings.ts`, `stop.ts`, `block.ts`, `gate.ts`, `outbox.ts`, `page-log.ts`, `main.ts`, calendar `{index,page,read}.ts`, stub `coming-outbox.ts`, `policy.yaml`, settings example, `policy.test.ts` | new `coming-look`: bad value, off, each policy line, log failing, under 250 looks, partial read, hanging look and "stop" | 1, beside A |
+| **C** Sending once, the page (T67, T68) | `blocks/calendar/{coming-store,coming-outbox}.ts`, calendar `page.ts`, `.gitignore` | new `coming-send`: a case per row of 16.3, 5 and 2 a day, damaged, "stop"/"start"/restart, cannot read, the row | 2 |
+| **D** Attacks and guide (T69, T70) | `tests/attacks/a58-a67.test.ts`, `harness.ts`, `scripts/attacks.ts`, `attacks-report.test.ts`, `blocks/room.test.ts`; `docs/setup.md`, `README.md`; public page text only proposed | itself; the permitted day | 3, attacks beside guide |
+
+One review over B and C (the gate step, saving, "stop").
+
+### 16.8 Existing tests that change
+| Test | Change and why | Show with |
+|---|---|---|
+| `tests/policy.test.ts`, after line 17 | Add `send_event_reminder: 'allow',`: the list is the whole policy (**ran**: fails without) | the policy line, Q28 |
+| `tests/attacks-report.test.ts` 28, 35, 116, 139 | 57 → 67 (with `scripts/attacks.ts` 19-20) | A58-A67 |
+| `tests/blocks/room.test.ts` 523-525 | `calendar: [...slice(0, 47), ...slice(57)]`, `reminders: slice(47, 57)`. It would pass unchanged but count the new attacks as the reminders' (**read**) | A58-A67 |
+
+Unchanged given 16.4: `transcript.golden.txt`, `a48-a57.test.ts`, `server`, `reminders-*`, `summary*`, `blocks`.
+
+### 16.9 Needs the user's yes
+Only Q28, as already asked: the line `send_event_reminder: allow   # before an event, only to the user's own gate chat` after `send_summary` in `policy.yaml`; the same entry in `tests/policy.test.ts`; and in `BRIEF.md` the row `| Remind me of an event in my calendar | ... |` and "Phase 1f", exactly as in the spec. No file of these changes before that yes. The user's own policy copy needs the line by hand.
+
+**If answered the other way.** Q29 (remind of unanswered): drop the organizer/answer condition in `coming.ts`; A60 then expects such reminders, up to the 5; R62.3 goes. Q30 (missed are left out): due only within 1 minute of its time, nothing held for 07:00; other cases in A, A63 and U15 step 3. Neither changes files, tasks or size much.
+
+### 16.10 Risks
+| Risk | Handling |
+|---|---|
+| **Largest:** a stranger's text reaches the user as Inky's message | Strict reading, marked text, nothing tappable, 5 a day; A58-A61 |
+| A real event gets no reminder (strict reading) | Summary still lists it; guide; U15 |
+| Google's fields unverified; code never ran against Google | U15 with an unanswered invitation from a second account and a working location |
+| The log grows by about 60 KB a day from looks (estimate) | The page reads the last 1 MiB, about two weeks |
+| Title refusal is broad (phone numbers, dates) and tappability is unchecked (15.7) | Placeholder, event still announced; U15 step 5 |
+| Clock set back after a "start" | Reminders up to that time are dropped: the safe side |

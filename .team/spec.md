@@ -1666,7 +1666,7 @@ Some time before an event in the user's calendar starts, Inky's own bot tells th
 **R62. Which events**
 - **R62.1** Every event with a start time, each occurrence of a repeating one by itself, also if marked "free" or overlapping another.
 - **R62.2** Not: all-day events, cancelled ones, invitations the user declined, entries that only say where the user works, and events whose start cannot be read. The summary lists all-day events and unclear times.
-- **R62.3** Not an invitation the user has not answered (Q29): the event has guests, the user is not its organizer, and the calendar shows no "yes" or "maybe" of the user. Once the user answers, R63 applies.
+- **R62.3** Not an invitation the user has not answered (Q29). In the strict reading an event counts only if the user is its organizer, or stands among its guests with "yes" or "maybe". Someone else's event that names no guest therefore gets no reminder; the guide says so. Once the user answers, R63 applies.
 
 **R63. When it comes**
 - **R63.1** While Inky runs and can read the calendar, it is sent within one minute of its time, which is the start less the minutes set. These are real minutes, also when the clocks change.
