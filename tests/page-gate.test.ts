@@ -3,7 +3,7 @@
 
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
@@ -137,6 +137,15 @@ describe('the state', () => {
       value: { list: [], none: 'No chat is connected, so Inky cannot ask you anything.' },
     });
   });
+
+  test('is one answer for all within its second', () => {
+    page.view(false);
+    verdict = { result: 'unknown', reason: 'timed_out' };
+    clock.advance(999);
+    expect(page.view(false).state.warnings).toEqual([]);
+    clock.advance(1);
+    expect(page.view(false).state.warnings).toHaveLength(1);
+  });
 });
 
 describe('open questions', () => {
@@ -187,6 +196,35 @@ describe('open questions', () => {
     expect(view.actions).toMatchObject({ value: { rows: [{ outcome: 'waiting' }] } });
     delivered();
     await asking;
+  });
+
+  test('are listed with the one that expires first on top', async () => {
+    await ask('12:30');
+    clock.advance(MINUTE);
+    await ask('13:30');
+    // The gate lists them as asked, which is also as they expire; the page does not rely on it.
+    const real = ChatRoute.prototype.pageQuestions;
+    const reversed = vi.spyOn(ChatRoute.prototype, 'pageQuestions').mockImplementation(function (
+      this: ChatRoute,
+    ) {
+      return real.call(this).reverse();
+    });
+    expect(page.view(false).questions).toMatchObject({
+      value: { list: [{ expires: '10:15' }, { expires: '10:16' }] },
+    });
+    reversed.mockRestore();
+  });
+
+  test('that cannot be read are said to be so, and the rest is shown', () => {
+    const broken = vi.spyOn(ChatRoute.prototype, 'pageQuestions').mockImplementation(() => {
+      throw new Error('secret');
+    });
+    expect(page.view(false)).toMatchObject({
+      state: { on: true },
+      questions: { ok: false, say: 'I could not read the open questions.' },
+      actions: { ok: true },
+    });
+    broken.mockRestore();
   });
 
   test.each<[string, () => void]>([
@@ -277,11 +315,70 @@ describe('the day', () => {
       'No calendar is connected.',
       'read_calendar refuse page:not_connected',
     ],
+    [
+      'another calendar is connected than the settings name',
+      () => writeFileSync(files.settingsPath, example.replace('id: primary', 'id: other')),
+      'The settings name another calendar than the one Inky is connected to. Restart Inky.',
+      'read_calendar refuse page:wrong_calendar',
+    ],
   ])('is not read when %s', async (_, spoil, say, entry) => {
     spoil();
     expect((await opened()).day).toEqual({ kind: 'none', say });
     expect(reads()).toBe(0);
     expect(logged()).toEqual([entry]);
+  });
+
+  test('has no time for an event whose time cannot be read', async () => {
+    const start = { dateTime: 'soon' };
+    const odd = { ...calendar.seed({ id: 'odd', start, end: start }) };
+    calendar.listEvents = async () => ({ events: [odd] });
+    const midnight = Date.parse('2026-03-02T00:00:00-08:00');
+    expect((await opened()).day).toMatchObject({
+      events: [{ group: 'unclear', when: 'Time unclear', fromMs: midnight, toMs: midnight }],
+    });
+  });
+
+  test.each<[string, () => void]>([
+    [
+      'more pages than are read',
+      () => {
+        calendar.pageSize = 1;
+        for (let index = 0; index < 21; index++) event(`e${index}`, '14:00', '15:00');
+      },
+    ],
+    [
+      'too much text',
+      () => {
+        const description = 'x'.repeat(1_000_000);
+        for (let index = 0; index < 17; index++) {
+          event(`e${index}`, '14:00', '15:00', { description });
+        }
+      },
+    ],
+  ])('shows nothing of a calendar with %s', async (_, fill) => {
+    fill();
+    expect((await opened()).day).toEqual({ kind: 'none', say: UNREAD });
+    expect(logged().at(-1)).toBe('read_calendar result failed too_large');
+  });
+
+  test.each<[string, () => void, string]>([
+    [
+      'the policy is withdrawn',
+      () => writeFileSync(files.policyPath, shipped.replace('r: allow', 'r: ask')),
+      'The policy does not allow reading your calendar.',
+    ],
+    [
+      'the time zone changes',
+      () =>
+        writeFileSync(files.settingsPath, example.replace('America/Los_Angeles', 'America/Denver')),
+      UNREAD,
+    ],
+  ])('what was read is not shown once %s', async (_, change, say) => {
+    event('a', '14:00', '15:00');
+    await opened();
+    change();
+    clock.advance(1000);
+    expect(page.view(false).day).toEqual({ kind: 'none', say });
   });
 
   test('is not read if the log cannot be written', async () => {
@@ -306,6 +403,10 @@ describe('the day', () => {
     await hold.received;
     clock.advance(20_000);
     expect(page.view(false).day).toEqual({ kind: 'none', say: UNREAD });
+    // No second read while one is under way, however long it takes.
+    clock.advance(MINUTE);
+    page.view(true);
+    expect(logged()).toEqual(['read_calendar allow page']);
     gate.stop('user');
     hold.release();
     await settled();
