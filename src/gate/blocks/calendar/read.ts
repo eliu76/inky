@@ -28,7 +28,7 @@ import {
   TooManyEvents,
   TooMuchToRead,
 } from './bounds.ts';
-import type { Answer, ReadContext, Source as BlockSource } from '../../block.ts';
+import { NotRead, type Answer, type ReadContext, type Source as BlockSource } from '../../block.ts';
 import { StoppedError } from '../../calendar-guard.ts';
 import type { Settings } from '../../settings.ts';
 import {
@@ -92,7 +92,7 @@ export type EventView = {
 };
 
 /** All events that overlap the range. Throws rather than return only some of them. */
-async function readAll(
+export async function readAll(
   { reader, operation }: Source,
   timeMin: string,
   timeMax: string,
@@ -127,6 +127,16 @@ export const readAround = (source: Source, { from, to }: { from: number; to: num
     new Date(from - 2 * DAY_MS).toISOString(),
     new Date(Math.min(to + 2 * DAY_MS, LAST_MS)).toISOString(),
   );
+
+/** For a read that no operation asked for: what the log is to say of its failure. */
+export function notRead(error: unknown): never {
+  if (error instanceof TooManyEvents || error instanceof TooMuchToRead) {
+    throw new NotRead('too_large');
+  }
+  if (!(error instanceof CalendarError)) throw error;
+  // A read with no reply changed nothing: to the user the calendar was not reached.
+  throw new NotRead(error.kind === 'unknown_result' ? 'unreachable' : error.kind);
+}
 
 // Calendar text is outside text. Only a plain identifier or address goes outside `untrusted`.
 const isAddress = (value: unknown): value is string =>

@@ -15,6 +15,7 @@ const expected = {
   read_calendar: 'allow',
   find_free_time: 'allow',
   send_summary: 'allow',
+  send_event_reminder: 'allow',
   list_reminders: 'allow',
   set_reminder: 'allow',
   change_reminder: 'allow',

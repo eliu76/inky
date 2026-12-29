@@ -320,6 +320,8 @@ export class Gate implements GateApi {
         ask: (request, context) => this.#askInChat(block, request, context),
         limited: this.#limited,
         hasChat: () => this.#chat !== undefined,
+        startedAt: () => guard.state.startedAt(),
+        say: parts.say ?? console.error,
         tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
       }),
       say: parts.say ?? console.error,
@@ -373,12 +375,30 @@ export class Gate implements GateApi {
     return {
       action,
       reads,
-      message: (operation: Operation, day: Parameters<typeof message>[1], settings: Settings) => {
-        const unfit = block.refuses?.(this.#connectedTo(), settings);
-        const own = block === this.#owner && !unfit;
-        return message(own ? this.#source(operation) : undefined, day);
-      },
+      message: (operation: Operation, day: Parameters<typeof message>[1], settings: Settings) =>
+        message(this.#sourceOf(block, operation, settings), day),
     };
+  }
+
+  /** What is sent about something that is read first, if a block has such messages. */
+  coming() {
+    for (const [block, { coming }] of this.#opened) {
+      if (!coming) continue;
+      return {
+        outbox: coming,
+        source: (operation: Operation, settings: Settings) =>
+          settings.calendar.provider === 'none'
+            ? undefined
+            : this.#sourceOf(block, operation, settings),
+      };
+    }
+    return undefined;
+  }
+
+  /** For what the gate reads by itself: nothing for a block that the connection does not serve. */
+  #sourceOf(block: AnyBlock, operation: Operation, settings: Settings) {
+    const unfit = block.refuses?.(this.#connectedTo(), settings);
+    return block === this.#owner && !unfit ? this.#source(operation) : undefined;
   }
 
   /** What is sent at its own time, if a block has such messages. */
@@ -557,6 +577,7 @@ export class Gate implements GateApi {
       noun: this.noun,
       daily: this.#blocks.find((block) => block.daily)?.daily?.action,
       sent: this.outbox()?.action,
+      watched: this.coming()?.outbox.action,
     };
   }
 
@@ -668,7 +689,9 @@ export class Gate implements GateApi {
       const { settings } = loaded;
 
       // A local read, not an outside action: the policy does not list it and "stop" is not about it.
-      if (request.name === 'get_policy') return this.#getPolicy(entry, policy.policy, refuse);
+      if (request.name === 'get_policy') {
+        return this.#getPolicy(entry, policy.policy, settings, refuse);
+      }
 
       if (this.stopped) {
         this.invalidateAll('stopped');
@@ -834,12 +857,14 @@ export class Gate implements GateApi {
     return { status: 'ok', actionId: entry.actionId, result: answer(loaded.settings) };
   }
 
-  #getPolicy(entry: Entry, policy: Policy, refuse: Refuse): GateResponse {
+  #getPolicy(entry: Entry, policy: Policy, settings: Settings, refuse: Refuse): GateResponse {
     if (!this.#tryWrite({ ...entry, decision: 'allow', rule: 'local' })) {
       return refuse('log_unavailable');
     }
-    // Without the lines of a block that is switched off: they permit nothing now.
+    // Without the lines of what is switched off: they permit nothing now.
     const unused = new Set(this.#off.flatMap((block) => block.actions));
+    const coming = this.coming();
+    if (coming && settings.eventReminderMinutes === undefined) unused.add(coming.outbox.action);
     const actions = structuredClone(
       Object.fromEntries([...policy.actions].filter(([action]) => !unused.has(action))),
     );

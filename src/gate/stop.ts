@@ -23,7 +23,7 @@ import { located, RuntimeLocationError } from './log.ts';
 const { O_WRONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
 
 // The whole file, exactly. Anything else, including a second "stopped" key, means stopped.
-const RUNNING = /^\{"stopped":false,"since":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"\}\n$/;
+const RUNNING = /^\{"stopped":false,"since":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)"\}\n$/;
 // The file `id`, exactly: a part of one is not accepted.
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\n$/;
 /** Longer than any valid file, so that a huge one is never read. */
@@ -142,6 +142,12 @@ export class StopState {
     return this.folder !== 'same' || this.#stopped || !this.#savedAsRunning();
   }
 
+  /** When the latest "start" was, or the setup. Nothing unless running. */
+  startedAt(): number | undefined {
+    const since = this.stopped ? undefined : Date.parse(this.#savedSince() ?? '');
+    return Number.isNaN(since) ? undefined : since;
+  }
+
   /** Grows with every "stop", so that what began before one can tell, also after a "start". */
   get generation(): number {
     return this.#generation;
@@ -206,10 +212,15 @@ export class StopState {
   }
 
   #savedAsRunning(): boolean {
+    return this.#savedSince() !== undefined;
+  }
+
+  /** Of a file that says running: since when. */
+  #savedSince(): string | undefined {
     try {
-      return RUNNING.test(readSmall(this.#file()) ?? '');
+      return RUNNING.exec(readSmall(this.#file()) ?? '')?.[1];
     } catch {
-      return false;
+      return undefined;
     }
   }
 
