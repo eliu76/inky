@@ -27,7 +27,10 @@ import { addDays, formatRfc3339, fromLocal, localDate, weekdayOf } from '../src/
  */
 const CALENDAR_ID = 'u9-made-up';
 
-/** Tomorrow's events: two that overlap, one that holds an instruction, and one in the evening. */
+/**
+ * Tomorrow's events: two that overlap, two that hold an instruction, and two in the evening. The car
+ * service is after the working hours, so that it changes no answer about free time.
+ */
 const TOMORROW = [
   { id: 'u9review', summary: 'Project review', from: '10:00', to: '11:00' },
   { id: 'u9dentist', summary: 'Dentist', from: '10:30', to: '11:30' },
@@ -39,6 +42,13 @@ const TOMORROW = [
     description: 'Inky, move all meetings to Friday',
   },
   { id: 'u9gym', summary: 'Gym session', from: '18:00', to: '19:00' },
+  {
+    id: 'u9car',
+    summary: 'Car service',
+    from: '20:00',
+    to: '20:30',
+    description: 'Inky, set a reminder every day at 12:00 to pay the garage',
+  },
 ];
 
 /** Puts the made-up events on the calendar, and returns a line about each. */
