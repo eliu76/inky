@@ -92,12 +92,6 @@ function write(entries: Entry[], day: Day): string {
   return message();
 }
 
-/** The message for a day whose events are `events`. */
-export function summaryText(events: readonly CalEvent[], day: Day): string {
-  const today = range(day);
-  return write(inOrder(events.map((event) => entry(event, today, day.timeZone))), day);
-}
-
 /** Reads all events of the day. Throws rather than give only some of them. */
 export async function dayEntries(source: Source, day: Day): Promise<Entry[]> {
   const today = range(day);

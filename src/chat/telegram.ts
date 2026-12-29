@@ -1,4 +1,4 @@
-// The gate's own chat on Telegram: long polling in, plain text out (plan section 3.6, T15a). Proven
+// The gate's own chat on Telegram: long polling in, plain text out (plan section 3.6). Proven
 // only against `fakes/telegram-api.ts`: nothing here has reached Telegram or read its documentation.
 //
 // Every reply is outside data. The token is in the path of every request, so no error of Node, no

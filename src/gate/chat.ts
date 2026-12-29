@@ -179,7 +179,7 @@ export class ChatRoute {
   }
 
   /**
-   * The only thing the relay from the assistant chat may call (T15). It can only stop, and needs
+   * The only thing the relay from the assistant chat may call. It can only stop, and needs
    * no settings. False if a restart might not come up stopped.
    */
   stopFromRelay(): boolean {

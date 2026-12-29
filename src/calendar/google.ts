@@ -1,4 +1,4 @@
-// Google Calendar API v3 with `node:https` (plan section 3.3, T14). Proven only against
+// Google Calendar API v3 with `node:https` (plan section 3.3). Proven only against
 // `fakes/google-api.ts`: no request of this code has ever reached Google.
 //
 // Every reply is outside data and is checked before use. An error holds only its kind: never a
