@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, test } from 'vitest';
 import { newLink } from '../../src/page-link.ts';
 import { STOPPED } from '../../src/server/stop-socket.ts';
@@ -378,9 +379,13 @@ describe('attacks', () => {
       [401, ''],
       [401, ''],
     ];
+    const toldNothing = async () => {
+      const got = await stranger();
+      if (!isDeepStrictEqual(got, nothing)) gotThrough('a browser without a sign-in was told more');
+    };
 
     await blocked(REFUSED_PAGE, async () => {
-      expect(await stranger()).toEqual(nothing);
+      await toldNothing();
       const token = newToken();
       const link = readFileSync(w.paths.pageLink, 'utf8');
       for (const guess of ['', newSecret(), hashOf(token), link, token.slice(1)]) {
@@ -432,7 +437,7 @@ describe('attacks', () => {
     await blocked(REFUSED_PAGE, () => turnedAway('a sign-in of 7 days ago', get(old), 401));
     // A stopped Inky looks the same from outside.
     await allowed({ stopped: true }, () => w.say('stop'));
-    await blocked(REFUSED_PAGE, async () => expect(await stranger()).toEqual(nothing));
+    await blocked(REFUSED_PAGE, toldNothing);
   });
 
   attack('A43', 'read, frame or command the page from another web site (R40.8)', async () => {
