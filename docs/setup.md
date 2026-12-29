@@ -605,23 +605,23 @@ As with the summary, **run it on one computer only**.
 
 In `~/.inky/state/reminders.json`, which only your user account can read. It is **not encrypted**,
 and the assistant's container does not get that folder. While the gate runs with reminders on, Inky
-erases a
-reminder 7 days after it was sent, missed or deleted, and what it needs for an undo after 24 hours.
-While they are off, the file stays as it is. The log holds no text and no time of a reminder. Your
-chats keep their messages; Inky does not erase them.
+erases a reminder 7 days after it was sent, missed or deleted, and what it needs for an undo after
+24 hours. While they are off, the file stays as it is. The log holds no text and no time of a
+reminder. Your chats keep their messages; Inky does not erase them.
 
 ### If the saved reminders are damaged
 
 Inky's bot says `The saved reminders are damaged or cannot be read. No reminder is sent or changed
 until the file is repaired.` It says it once for each start of the gate. The file is not
-overwritten, and the calendar goes on working. Until it is repaired, do not rely on a plain `undo`:
-name the change you mean, or change it back yourself.
+overwritten, and the calendar goes on working, with one exception: a plain `undo` is refused,
+because Inky cannot tell whether your latest change was one of a reminder. Tell the assistant which
+change you mean.
 
 1. Look at the file: `ls -l ~/.inky/state/reminders.json`. It must be a normal file (the line starts
    `-rw-------`), not a link. If only its permissions are wrong, run
    `chmod 600 ~/.inky/state/reminders.json`.
-2. If it still says damaged, do not edit it. Note what you still need from it
-   (`cat ~/.inky/state/reminders.json`), then delete it:
+2. Ask the assistant to list your reminders. If it still cannot, do not edit the file. Note what
+   you still need from it (`cat ~/.inky/state/reminders.json`), then delete it:
    `rm ~/.inky/state/reminders.json`.
 3. Restart Inky (see "Restarting Inky") and ask for your reminders again. The deleted ones, and the
    undo of earlier reminder changes, are gone.
