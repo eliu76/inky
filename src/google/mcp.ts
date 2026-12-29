@@ -92,6 +92,15 @@ const approvalForm = z.object({
   }),
 });
 
+/** A result that asks for something, of whatever kind, and holds no output. */
+const asking = z.object({
+  inputRequests: z
+    .record(z.string(), z.object({ method: z.string() }))
+    .refine((requests) => Object.keys(requests).length > 0),
+  structuredContent: z.never().optional(),
+  content: z.never().optional(),
+});
+
 const textBlock = z.object({ type: z.literal('text'), text: z.string() });
 
 type Found = { output: object } | { form: unknown } | { refused: GoogleErrorKind };
@@ -143,7 +152,10 @@ function readReply(type: string, body: string, id: number, maxMarks: number): Fo
     throw new Error('an error');
   }
   const result = toolResult.parse(reply.result);
-  if (result.resultType === 'input_required') return { form: reply.result };
+  if (result.resultType === 'input_required') {
+    asking.parse(reply.result);
+    return { form: reply.result };
+  }
   if (result.isError) {
     const details = result._meta?.['google.com/error']?.details ?? [];
     const reasons = details.map((one) => (one as { reason?: unknown } | null)?.reason);

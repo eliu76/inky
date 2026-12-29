@@ -52,13 +52,17 @@ export function setUp(): void {
 
 export function connect({
   signInGate = gate,
+  signInTimeoutMs = 2000,
   ...extra
-}: Partial<McpClientOptions> & { signInGate?: (kind: string) => void } = {}): McpClient {
+}: Partial<McpClientOptions> & {
+  signInGate?: (kind: string) => void;
+  signInTimeoutMs?: number;
+} = {}): McpClient {
   const signIn = new GoogleSignIn({
     credentials: FAKE_CREDENTIALS,
     tokenUrl: env.fake.tokenUrl,
     clock: new FakeClock(),
-    timeoutMs: 2000,
+    timeoutMs: signInTimeoutMs,
     beforeRequest: signInGate,
   });
   return new McpClient({

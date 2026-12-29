@@ -1,6 +1,6 @@
 // The client of Google's MCP servers: approval forms, "stop" and closing, and the imitation itself.
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   answerWith,
   approvalForm,
@@ -90,12 +90,28 @@ describe('an approval form', () => {
     ['without state', changed((f) => delete f.requestState)],
     ['with an empty state', changed((f) => (f.requestState = ''))],
     ['with too long a state', changed((f) => (f.requestState = 'x'.repeat(64 * 1024 + 1)))],
-    ['with no requests at all', { resultType: 'input_required' }],
   ])('%s is not answered', async (_, form) => {
     env.fake.next(answerWith(form));
     const client = connect({ maxBytes: 200_000 });
     expect(await failure(client.call('delete_event', ARGS, ALLOWED))).toBe('needs_approval');
     expect(env.fake.requests).toHaveLength(1);
+  });
+
+  test.each<[string, object]>([
+    ['no requests at all', { resultType: 'input_required' }],
+    ['only a state', { resultType: 'input_required', requestState: 'state-1' }],
+    ['an empty list of requests', changed((f) => (f.inputRequests = {}))],
+    ['requests that are a list', changed((f) => (f.inputRequests = [params(f)]))],
+    ['a request without a method', changed((f) => (f.inputRequests.approval_choice = {}))],
+    ['output beside it', changed((f) => (f.structuredContent = OUTPUT))],
+    ['output as text beside it', changed((f) => (f.content = [{ type: 'text', text: '{}' }]))],
+  ])('that is none, with %s, leaves a write unknown', async (_, result) => {
+    const client = connect();
+    env.fake.next(answerWith(result));
+    expect(await failure(client.call('delete_event', ARGS, ALLOWED))).toBe('unknown_result');
+    env.fake.next(answerWith(result));
+    expect(await failure(client.call('get_event', ARGS, READ))).toBe('tool_failed');
+    expect(env.fake.requests).toHaveLength(2);
   });
 
   test.each([READ, WRITE])('is not answered without `allowOnce`: %j', async (how) => {
@@ -159,6 +175,31 @@ describe('"stop"', () => {
     expect(await stoppedAt(at)).toBe(true);
   });
 
+  test('is read between two large replies, of two clients', async () => {
+    const reply = toolOutput({ large: 'x'.repeat(40_000) });
+    const held: (() => void)[] = [];
+    const hold: Answer = (response, request) => {
+      held.push(() => answerWith({ ...reply, content: [] })(response, request));
+      // Both at once, so that both are there to be read in the same turn.
+      if (held.length === 2) for (const release of held) release();
+    };
+    const order: string[] = [];
+    const parse = JSON.parse;
+    vi.spyOn(JSON, 'parse').mockImplementation((text) => {
+      if (text.includes('"large"')) {
+        order.push('reply');
+        if (order.length === 1) setImmediate(() => order.push('stop'));
+      }
+      return parse(text);
+    });
+    const calls = [connect(), connect()].map((client) => {
+      env.fake.next(hold);
+      return client.call('get_event', ARGS, READ);
+    });
+    await Promise.all(calls);
+    expect(order).toEqual(['reply', 'stop', 'reply']);
+  });
+
   test('a token that cannot be had for the answer leaves nothing done', async () => {
     env.fake.nextToken((response) => json(response, { access_token: 'made-up-a', expires_in: 0 }));
     env.fake.nextToken((response) => json(response, {}, 400));
@@ -179,6 +220,19 @@ describe('closing', () => {
     expect(await pending).toBe('unknown_result');
     expect(await failure(client.call('delete_event', ARGS, WRITE))).toBe('unreachable');
     expect(env.fake.requests).toHaveLength(1);
+  });
+
+  test('ends a refresh under way, and sends nothing', async () => {
+    // Far longer than the test may take: only closing can end the refresh.
+    const client = connect({ signInTimeoutMs: 60_000 });
+    const arrived = Promise.withResolvers<void>();
+    env.fake.nextToken(() => arrived.resolve());
+    const pending = failure(client.call('delete_event', ARGS, WRITE));
+    await arrived.promise;
+    client.close();
+    expect(await pending).toBe('unreachable');
+    expect(env.fake.refreshes).toHaveLength(1);
+    expect(env.fake.requests).toEqual([]);
   });
 
   test('between a form and its answer sends no answer', async () => {
