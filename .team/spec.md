@@ -1484,7 +1484,7 @@ Q20 and Q21 are needed before building. Q22 is needed only before publishing.
 
 ## Own reminders (M2)
 
-**Status: the user said yes to building it next. This plan, the policy lines (Q23), the changed safety test and the lines for `BRIEF.md` (Q27) are not approved yet.** Task ID: M2. "Decision" marks a choice made here by `pm`, which the user can change. It replaces three proposals of "Later abilities": that setting up a reminder always asks (laundry row, gap 1), that own reminders count towards G8, and that they are dropped at night (gap 5). R14, G8 and G9 stay for reminders of calendar events.
+**Status: approved by the user on 2026-12-29, with Q23 to Q27 all answered yes: the plan, the six policy lines, reminders at night with a code when set, late ones once and never at night, a note after each change, the safety test that allows exactly two blocks, and the lines for `BRIEF.md`.** Task ID: M2. "Decision" marks a choice made here by `pm`, which the user can change. It replaces three proposals of "Later abilities": that setting up a reminder always asks (laundry row, gap 1), that own reminders count towards G8, and that they are dropped at night (gap 5). R14, G8 and G9 stay for reminders of calendar events.
 
 ### Goal
 
@@ -1622,7 +1622,7 @@ Under "Phases", after Phase 1d:
 | T57 | Attacks A48 to A57 and the permitted week | Backend | A48-A57 | T52, T53, T55 |
 | T58 | Guide (switching on, twelve tools instead of eight, U14), README, and new text for the public page, proposed to the user (R45.3) | Backend | R56.2, U14 | T53, T55, T56 |
 
-### Questions for the user (open)
+### Questions for the user (all answered yes on 2026-12-29)
 
 - **Q23.** May reminders you ask for be set, changed and deleted right away, without a code, and may the six lines above go into the rules file? **Recommended: yes.** It concerns only you, can be undone, and counts towards the 20 changes an hour. With "no", Inky's bot asks for a code each time.
 - **Q24.** May a reminder come at night, from 21:00 to 07:00, if you asked for that time? **Recommended: yes, with a code once when you set it,** so that nothing can wake you that you did not confirm. The other choice: never at night.
