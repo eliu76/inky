@@ -96,9 +96,11 @@ const TAPPABLE = new RegExp(
     '@',
     // After anything but a word, so also after a bracket or a quote.
     '(?<![\\p{L}\\p{N}]\\p{M}*)[#\\/$]\\p{L}',
-    '[\\p{L}\\p{N}-][.。．｡]\\p{L}{2}',
+    // Anything can end a name before its dot, also a sign such as an emoji.
+    '[^\\s.。．｡][.。．｡]\\p{L}{2}',
     '\\d{1,3}(\\.\\d{1,3}){3}',
-    '\\d([\\s().-]?\\d){6}',
+    // With any dash or slash between the digits.
+    '\\d([\\s().\\p{Pd}\\u2212\\/\\u2044\\u2215\\uFF0F]?\\d){6}',
   ].join('|'),
   'iu',
 );

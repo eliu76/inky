@@ -74,6 +74,15 @@ describe('the text', () => {
     'example.\u{E0001}com',
     '555\uFFF90100',
     'w\u034Fww.a',
+    // Numbers with other dashes and slashes, and a sign before the dot.
+    '1–212–555–0100',
+    '212‐555‐0100',
+    '212−555−0100',
+    '212/555/0100',
+    '212⁄555∕0100',
+    'i❤.ws',
+    'i❤\uFE0F.ws',
+    '☕_.ws',
     // Composed only.
     'cafe\u0301.example',
   ])('nothing to tap: %j', (value) => {
@@ -98,6 +107,13 @@ describe('the text', () => {
       '10:00: «Q3 plan, 2 p.m. & 1/2 day», at «Floor 4.»',
     ]);
   });
+
+  test.each(['3.50', '10:30', 'and/or', '1/2', '10:00–11:30', 'Wait...then', 'i ❤ ws'])(
+    'still shown: %j',
+    (value) => {
+      expect(lines(one(value))).toEqual([`10:00: «${value}»`]);
+    },
+  );
 
   test('a huge title costs little', () => {
     const marks = '\u0301'.repeat(100_000);

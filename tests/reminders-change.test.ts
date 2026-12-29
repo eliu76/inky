@@ -221,6 +221,16 @@ describe('setting', () => {
     expect(await set({ text })).toMatchObject({ status: 'ok' });
   });
 
+  test.each(['1–212–555–0100', '212/555/0100', 'i❤.ws'])('%j can be tapped', async (text) => {
+    expect((await set({ text })).status).toBe('refused');
+    expect(rules()).toContain('refuse reminder_address');
+    expect(saved().reminders).toEqual([]);
+  });
+
+  test.each(['3.50', '10:30', 'and/or', '1/2'])('%j is taken', async (text) => {
+    expect((await set({ text })).status).toBe('ok');
+  });
+
   test('the text is saved as it was given', async () => {
     expect(await set({ text: 'Cafe\u0301 at noon' })).toMatchObject({ status: 'ok' });
     expect(saved().reminders[0]!.text).toBe('Cafe\u0301 at noon');
