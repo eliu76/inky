@@ -109,7 +109,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | EM | blocked | the user | 0 | Reading email: a separate reader (an AI model that cannot act) may read the mail the user chooses (answer A); `.team/email-draft.md` is to be reworked for it. Waits for Google's own pages (network settings) and for I6 |
 | I6 | doing | lead | 0 | No way out through the assistant's messages: R91 approved; T86, then attack A68 and a review |
 | T86 | rework | backend-dev | 1 | I6: review FAIL: an address split by a carriage return, or put together again by Markdown or by the library's plain-text fallback (read by the lead in its source), passes; slow on 100,000 dots. The check in `confirm` and the guide PASS |
-| T87 | doing | backend-dev | 0 | I6: repairs and attack A68 (tasks/t87.md) |
+| T87 | review | reviewer | 0 | I6: repairs and attack A68, read and applied by the lead: 3678 pass, 1 skipped, every attack blocked. Second review: tasks/t87-review.md |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
