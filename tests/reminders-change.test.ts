@@ -187,6 +187,8 @@ describe('setting', () => {
       'one,#tag',
       '\u2764\uFE0F/stop',
       'buy $ABC',
+      '($ABC)',
+      'one,"$ABC"',
       'open report.pdf',
       'ping 10.0.0.1',
       'call 555 123 4567',
@@ -206,12 +208,16 @@ describe('setting', () => {
     expect(await set(args)).toMatchObject({ status: 'ok' });
   });
 
-  test.each(['Pack and/or label', 'Cut 1/2 of it', 'Read the C# lesson', 'Buy cafe\u0301/tea'])(
-    'a mark inside or after a word is taken: %s',
-    async (text) => {
-      expect(await set({ text })).toMatchObject({ status: 'ok' });
-    },
-  );
+  test.each([
+    'Pack and/or label',
+    'Cut 1/2 of it',
+    'Read the C# lesson',
+    'Buy cafe\u0301/tea',
+    'US$ 5',
+    '($5)',
+  ])('a mark inside or after a word, or before a number, is taken: %s', async (text) => {
+    expect(await set({ text })).toMatchObject({ status: 'ok' });
+  });
 
   test('the same one twice, and a 21st, are refused', async () => {
     await set();
