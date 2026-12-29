@@ -1,0 +1,4 @@
+Task ID: CM2, as written in .team/plan.md 17.5 with 17.2 and 17.3.
+Start: in your clone apply, in this order, /tmp/claude-0/s/910826812961/scratchpad/cm1/cm1.patch and /tmp/claude-0/s/910826812961/scratchpad/cm1/cm1-signin.patch with `git am -3`. They are not on the branch yet (they wait for the user's yes to a test line). Your patch holds only your own commits on top of them.
+The client is general: nothing in it knows calendar or mail; which tools may be called comes from whoever makes it. What Google's pages leave open (17.2, marked ?) gets one place in the code each, so that the user's check can correct it easily; name these places in the report.
+CM5 changes src/gate/, src/calendar/types.ts, src/calendar/calendar-guard.ts, src/types.ts and fakes/calendar.ts at the same time: leave those alone. tests/boundary.test.ts does not change; if it refuses something of yours, change your code, or report why that cannot be.

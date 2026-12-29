@@ -1763,7 +1763,7 @@ Only Q28, as already asked: the line `send_event_reminder: allow   # before an e
 ```ts
 // google/http.ts  safeAddress(url); sendOnce(url, {method, headers, body, timeoutMs}, open): Promise<IncomingMessage>
 //                 (rejects false only if certainly not sent; never resends); textOf(response, maxBytes)
-// google/signin.ts  new GoogleSignIn({credentials, tokenUrl, clock, timeoutMs, beforeRequest}).token(): Promise<string>; forget()
+// google/signin.ts  new GoogleSignIn({credentials, tokenUrl, clock, timeoutMs, beforeRequest}).token(): Promise<string>; forget()  close(): void (ends a refresh under way)
 // google/mcp.ts     new McpClient({url, signIn, tools, beforeRequest, timeoutMs, maxBytes, maxMarks})
 //                   call(tool, args, {writes, allowOnce}): Promise<unknown>; close()
 type GoogleErrorKind = 'unreachable'|'auth_expired'|'try_again'|'turned_down'|'too_large'|'needs_approval'|'tool_failed'|'unknown_result';
