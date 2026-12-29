@@ -4,11 +4,10 @@
 // copy read, so that in this run nothing goes out again for it.
 
 import { randomUUID } from 'node:crypto';
-import { toLocal } from '../../../time.ts';
 import type { Message, Outbox, Outcome } from '../../block.ts';
 import { shown } from '../../message.ts';
 import type { ReminderParts } from './operations.ts';
-import { isNight, isUsed, latestUpTo, whenInWords, withUsed } from './times.ts';
+import { clockTime, isNight, isUsed, latestUpTo, whenInWords, withUsed } from './times.ts';
 import type { Reminder, Saved } from './types.ts';
 
 const LATE_MS = 5 * 60_000;
@@ -181,7 +180,7 @@ export function reminderOutbox({ store, clock }: ReminderParts): Outbox {
     if (undropped !== undefined) drop(new Date(undropped), zone);
     if (undropped !== undefined) return [];
     const ms = now.getTime();
-    const night = isNight(`${String(toLocal(now, zone).hour).padStart(2, '0')}:00`);
+    const night = isNight(clockTime(ms, zone));
     try {
       return standing().flatMap((reminder) => {
         const { id, since, schedule } = reminder;

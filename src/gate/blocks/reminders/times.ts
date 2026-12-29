@@ -6,6 +6,10 @@ import type { Schedule } from './types.ts';
 
 type Occurrence = { at: number; date: string };
 
+export const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+/** "HH:MM". */
+export const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 /** More than the longest time between two occurrences of a repeat. */
 const REACH_DAYS = 62;
 /** As many as the summary keeps: a clock set back up to a month brings no daily one again. */
@@ -20,7 +24,13 @@ const NAMES = new Map<Weekday, string>([
   ['sun', 'Sunday'],
 ]);
 
-function falls(schedule: Exclude<Schedule, { every: 'once' }>, date: string): boolean {
+type Once = Extract<Schedule, { every: 'once' }>;
+
+/** The one time of a single reminder. */
+const onceIn = ({ date, time, shiftMs = 0 }: Once, zone: string): number =>
+  atTime(date, time, zone).getTime() + shiftMs;
+
+function falls(schedule: Exclude<Schedule, Once>, date: string): boolean {
   if (schedule.every === 'day') return true;
   if (schedule.every === 'week') return schedule.days.includes(weekdayOf(date));
   const day = Number(date.slice(8));
@@ -36,22 +46,17 @@ function find(
   step: 1 | -1,
   wanted: (at: number) => boolean,
 ): Occurrence | undefined {
-  const occurrence = (date: string) => ({
-    at: atTime(date, schedule.time, zone).getTime(),
-    date,
-  });
   if (schedule.every === 'once') {
-    const { at, date } = occurrence(schedule.date);
-    const meant = at + (schedule.shiftMs ?? 0);
-    return wanted(meant) ? { at: meant, date } : undefined;
+    const at = onceIn(schedule, zone);
+    return wanted(at) ? { at, date: schedule.date } : undefined;
   }
   const today = localDate(new Date(ms), zone);
   // From one day behind: a time the clocks skip can come on the next date.
   for (let days = -1; days <= REACH_DAYS; days++) {
     const date = addDays(today, step * days);
     if (!falls(schedule, date)) continue;
-    const found = occurrence(date);
-    if (wanted(found.at)) return found;
+    const at = atTime(date, schedule.time, zone).getTime();
+    if (wanted(at)) return { at, date };
   }
   return undefined;
 }
@@ -64,7 +69,7 @@ export const latestUpTo = (schedule: Schedule, ms: number, zone: string) =>
 export const nextAfter = (schedule: Schedule, ms: number, zone: string) =>
   find(schedule, ms, zone, 1, (at) => at > ms);
 
-const clockTime = (at: number, zone: string): string => {
+export const clockTime = (at: number, zone: string): string => {
   const { hour, minute } = toLocal(new Date(at), zone);
   return [hour, minute].map((part) => String(part).padStart(2, '0')).join(':');
 };
@@ -96,9 +101,7 @@ export const withUsed = (used: string[] = [], date: string): string[] =>
  * which can have passed while it waits to be sent.
  */
 export function comingAt(schedule: Schedule, ms: number, zone: string, used?: string[]): number {
-  if (schedule.every === 'once') {
-    return atTime(schedule.date, schedule.time, zone).getTime() + (schedule.shiftMs ?? 0);
-  }
+  if (schedule.every === 'once') return onceIn(schedule, zone);
   let next = nextAfter(schedule, ms, zone)!;
   while (isUsed(used, next.date, ms, zone)) next = nextAfter(schedule, next.at, zone)!;
   return next.at;

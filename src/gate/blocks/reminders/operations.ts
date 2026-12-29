@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { id, OUTSIDE, type OpenParts, type OperationSpec } from '../../block.ts';
 import type { ReminderStore } from './store.ts';
+import { WEEK } from './times.ts';
 import type { Content } from './types.ts';
 
 /** What the parts of this block are given. */
@@ -14,11 +15,7 @@ const when = {
   date: z.string().optional(),
   time: z.string().optional(),
   inMinutes: z.number().int().min(1).max(1440).optional(),
-  days: z
-    .array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']))
-    .min(1)
-    .max(7)
-    .optional(),
+  days: z.array(z.enum(WEEK)).min(1).max(7).optional(),
   dayOfMonth: z.number().int().min(1).max(31).optional(),
 };
 const repeat = z.enum(['once', 'daily', 'weekly', 'monthly']);

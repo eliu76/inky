@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { isDate } from '../../../time.ts';
 import type { Clock } from '../../../types.ts';
 import { readSaved, Unusable, writeSaved } from '../../saved.ts';
+import { CLOCK_TIME, WEEK } from './times.ts';
 import type { Saved } from './types.ts';
 
 /** A larger file is damaged. */
@@ -18,13 +19,13 @@ const CHANGE_KEPT_MS = 24 * 60 * 60_000;
 // Bounded so that each can be shown as a time.
 const instant = z.int().min(0).max(8.64e15);
 const date = z.string().refine(isDate);
-const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const time = z.string().regex(CLOCK_TIME);
 const schedule = z.discriminatedUnion('every', [
   z.strictObject({ every: z.literal('once'), date, time, shiftMs: instant.optional() }),
   z.strictObject({ every: z.literal('day'), time }),
   z.strictObject({
     every: z.literal('week'),
-    days: z.array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])).min(1),
+    days: z.array(z.enum(WEEK)).min(1),
     time,
   }),
   z.strictObject({ every: z.literal('month'), day: z.int().min(1).max(31), time }),

@@ -8,7 +8,7 @@ import type { BlockContext } from '../../block.ts';
 import { carryOut, key, standing } from './carry-out.ts';
 import type { ChangeRequest, ReminderParts, ReminderProposal } from './operations.ts';
 import { MAX_TEXT, refuse, type Rule } from './problems.ts';
-import { onceAt } from './times.ts';
+import { CLOCK_TIME, onceAt, WEEK } from './times.ts';
 import type { Saved, Schedule } from './types.ts';
 
 // What a chat may show as something to tap: addresses, names, tags, commands and numbers (R53.2).
@@ -43,7 +43,6 @@ const TAKES = new Map<Repeat, readonly string[]>([
   ['weekly', ['days', 'time']],
   ['monthly', ['dayOfMonth', 'time']],
 ]);
-const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 
 /** The schedule asked for. What is left out stays as in `old`. Nothing if it is none. */
 function scheduleOf(
@@ -66,7 +65,7 @@ function scheduleOf(
     ...(old?.every === 'month' ? { dayOfMonth: old.day } : {}),
     ...said,
   } as typeof said;
-  if (!time || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return undefined;
+  if (!time || !CLOCK_TIME.test(time)) return undefined;
   if (repeat === 'daily') return { every: 'day', time };
   if (repeat === 'weekly') {
     return days && { every: 'week', days: WEEK.filter((day) => days.includes(day)), time };
