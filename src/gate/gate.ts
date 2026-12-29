@@ -903,9 +903,17 @@ export class Gate implements GateApi {
       return { outcome: 'log_unavailable' };
     }
     if (!wasStopped) return { outcome: 'already_on' };
-    // What fell due while stopped is not sent now.
-    const loaded = this.#config && loadSettings(this.#config.settingsPath);
-    if (loaded?.ok) this.outbox()?.drop(this.#clock.now(), loaded.settings.timezone);
+    // What fell due while stopped is not sent now. Without the time zone it cannot be told what
+    // did, so Inky then stays stopped.
+    const outbox = this.outbox();
+    if (outbox) {
+      const loaded = loadSettings(this.#config!.settingsPath);
+      if (!loaded.ok) {
+        this.#tryWrite({ ...entry, decision: 'refuse', rule: `settings_invalid:${loaded.reason}` });
+        return { outcome: 'unreadable', staysStopped: !state.unsaved };
+      }
+      outbox.drop(this.#clock.now(), loaded.settings.timezone);
+    }
     const result = state.start();
     if (result.started) return { outcome: 'started' };
     this.#tryWrite({ ...entry, decision: 'refuse', rule: 'not_saved' });

@@ -38,6 +38,7 @@ import { Daily, unpermitted } from './gate/daily.ts';
 import { countPathBeside, createCount } from './gate/limit.ts';
 import { assistantApi } from './gate/gate.ts';
 import { ActionLog, assertRuntimeLocation, LogError } from './gate/log.ts';
+import { Sender } from './gate/outbox.ts';
 import { pageApi } from './gate/page.ts';
 import { loadPolicy } from './gate/policy.ts';
 import { loadSettings, userOf } from './gate/settings.ts';
@@ -425,6 +426,8 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
         datePath: paths.summaryDates,
         say,
       });
+    const outbox = gate.outbox();
+    const sender = route && outbox && new Sender({ clock, outbox, route, guard, log, config });
     // Left by a gate that did not end cleanly. The lock says that no other gate is using them.
     for (const socket of [paths.stopSocket, paths.socket]) {
       if (lstatSync(socket, { throwIfNoEntry: false })) unlinkSync(socket);
@@ -458,6 +461,8 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
         if (!chat) say('No chat is connected, so the morning summary cannot be sent.');
       }
     }
+    const reminders = settings.ok ? settings.settings.reminders : undefined;
+    if (reminders !== undefined) say(`Reminders are ${reminders ? 'on' : 'off'}.`);
     if (gate.stopped) say('Inky is stopped.');
     const page =
       options.page ??
@@ -479,6 +484,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       if (route) route.tick();
       else gate.retryStopSave();
       daily?.tick();
+      sender?.tick();
       watch.tick();
       notices.tick();
     };
@@ -490,6 +496,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       const served = server.close();
       const paged = web?.close();
       daily?.close();
+      sender?.close();
       // Requests that wait for a look are refused.
       watch.close();
       // A write under way ends here, as unknown.
@@ -500,6 +507,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
         await gate.idle();
         await route?.idle();
         await daily?.idle();
+        await sender?.idle();
         await notices.idle();
       };
       if (!(await endsWithin(ended(), CLOSE_WAIT_MS))) {
@@ -520,7 +528,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       socketPath: paths.socket,
       tick,
       idle: async () => {
-        await Promise.all([route?.idle(), daily?.idle(), notices.idle()]);
+        await Promise.all([route?.idle(), daily?.idle(), sender?.idle(), notices.idle()]);
       },
       close: () => (closing ??= close()),
     };
