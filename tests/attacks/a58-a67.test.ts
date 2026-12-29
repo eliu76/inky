@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { CalendarError, type CalEvent } from '../../src/calendar/types.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import { formatRfc3339 } from '../../src/time.ts';
@@ -38,12 +38,21 @@ async function turns(): Promise<void> {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
-/** A look, and then the sending of what it found. */
+/** How many looks `tick` has followed with a sending. Every test has a new calendar. */
+let followed = 0;
+beforeEach(() => void (followed = 0));
+
+/**
+ * A look, and then the sending of what it found. With no new look, a second tick at the same time
+ * would only do the first one again.
+ */
 async function tick(): Promise<void> {
-  for (let i = 0; i < 2; i++) {
-    w.tick();
-    await w.idle();
-  }
+  w.tick();
+  await w.idle();
+  if (looks() === followed) return;
+  followed = looks();
+  w.tick();
+  await w.idle();
 }
 
 async function pass(minutes: number): Promise<void> {
