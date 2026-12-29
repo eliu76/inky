@@ -1,0 +1,33 @@
+{
+  "name": "inky",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "prettier --check . \"!**/*.md\" \"!.claude/**\" \"!.team/**\" \"!pnpm-lock.yaml\"",
+    "test": "vitest run",
+    "attacks": "node scripts/attacks.ts",
+    "gate": "node src/main.ts gate",
+    "init": "node src/main.ts init",
+    "confirm": "node src/main.ts confirm",
+    "page-link": "node src/main.ts page-link",
+    "u9": "node scripts/u9-gate.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  }
+}

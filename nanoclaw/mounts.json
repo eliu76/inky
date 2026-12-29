@@ -1,0 +1,4 @@
+[
+  { "hostPath": "~/.inky/run", "containerPath": "inky-run", "readonly": true },
+  { "hostPath": "~/.inky/config", "containerPath": "inky-config", "readonly": true }
+]

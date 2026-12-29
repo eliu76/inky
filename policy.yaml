@@ -1,0 +1,29 @@
+version: 1
+# Changes in any 60 minutes that run without a code. Approved by the user on 2026-12-27.
+limits: { changes_without_code_per_hour: 20 }
+# prettier-ignore
+actions:
+  read_calendar: allow
+  find_free_time: allow
+  send_summary: allow   # the morning summary, only to the user's own gate chat
+  list_reminders: allow
+  set_reminder: allow      # the user's own; at 21:00 to 07:00 the gate asks for a code
+  change_reminder: allow   # the same
+  delete_reminder: allow
+  undo_reminder: allow
+  send_reminder: allow     # only to the user's own gate chat
+  create_event: { solo: allow, others: ask }
+  move_event:   { solo: allow, others: ask }
+  cancel_event: { solo: ask, others: ask }   # solo: approved by the user in writing, 2026-12-26
+  undo_create:  { solo: allow, others: ask }
+  undo_move:    { solo: allow, others: ask }
+  undo_cancel:  { solo: allow, others: ask }   # solo: approved by the user in writing, 2026-12-26 (T9c)
+  call_business: refuse
+  call_person: refuse
+  answer_call: refuse
+  book_for_caller: refuse
+  buy: refuse
+  subscribe: refuse
+  transfer_money: refuse
+  sign_contract: refuse
+  change_password: refuse

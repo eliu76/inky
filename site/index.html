@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Inky, a personal assistant behind a gate</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+      <symbol id="lookout" viewBox="0 0 120 120">
+        <path
+          fill-rule="evenodd"
+          d="M24 75V54C24 29 40 11 60 11S96 29 96 54V75ZM33.5 46a11 11 0 1 0 22 0a11 11 0 1 0 -22 0ZM64.5 46a11 11 0 1 0 22 0a11 11 0 1 0 -22 0Z"
+        />
+        <path
+          d="M44 43.5h9a3 3 0 0 1 0 6h-9a3 3 0 0 1 0-6ZM75 43.5h9a3 3 0 0 1 0 6h-9a3 3 0 0 1 0-6Z"
+        />
+        <rect x="4" y="75" width="112" height="11" rx="5.5" fill="currentColor" />
+        <path
+          d="M26.5 68.1C26.5 68.7 26.7 70.5 26.8 71.7C26.8 72.9 26.9 74 27 75.2C27.1 76.4 27.2 77.5 27.3 78.6C27.4 79.8 27.5 80.9 27.6 81.9C27.7 83 27.8 84.1 27.8 85.1C27.9 86.2 28 87.2 28 88.2C28.1 89.1 28.1 90.1 28.1 91C28.1 92 28.1 92.9 28.1 93.8C28.1 94.7 28 95.6 27.9 96.4C27.9 97.2 27.9 97.7 27.8 98.4C27.6 99.2 27.4 100.3 27.1 100.9C26.8 101.6 26.5 102.1 26.1 102.5C25.7 103 25.3 103.4 24.7 103.7C24.2 104 23.6 104.3 23.1 104.5C22.5 104.7 21.8 104.8 21.2 104.8C20.6 104.9 20 104.8 19.4 104.7C18.9 104.6 18.4 104.4 17.9 104.1C17.5 103.9 17.1 103.6 16.7 103.2C16.4 102.8 16 102.4 15.8 101.7C15.6 101 15.5 99.7 15.4 99.1C15.4 98.5 15.5 98.5 15.6 98.2C15.7 97.9 15.8 97.5 15.9 97.2C16.1 97 16.2 96.8 16.4 96.6C16.5 96.4 16.7 96.2 16.8 96.1C17 96 17.1 95.9 17.3 95.8C17.5 95.8 17.6 95.7 17.8 95.7C17.9 95.7 18.1 95.7 18.2 95.7C18.4 95.8 18.5 95.8 18.7 95.9C18.9 96 19 96 19.2 96.2C19.4 96.5 19.7 97.1 19.8 97.2A2.5 2.5 0 0 0 24.2 94.8C24 94.5 23.7 93.7 23.3 93.1C23 92.6 22.4 92 21.9 91.6C21.3 91.1 20.7 90.8 20.1 90.5C19.4 90.3 18.7 90.1 18 90C17.4 90 16.6 90 15.9 90.2C15.3 90.3 14.6 90.5 13.9 90.8C13.3 91.2 12.6 91.6 12.1 92.1C11.5 92.6 11 93.2 10.5 93.8C10.1 94.5 9.7 95.1 9.3 96C9 96.8 8.7 97.6 8.6 98.9C8.5 100.1 8.4 102 8.7 103.4C9 104.8 9.6 106.3 10.3 107.5C11 108.7 12.1 109.8 13.1 110.7C14.2 111.5 15.5 112.2 16.7 112.7C18 113.2 19.4 113.5 20.8 113.7C22.2 113.8 23.6 113.7 25 113.5C26.4 113.3 27.8 112.9 29.2 112.2C30.5 111.6 31.9 110.8 33 109.8C34.2 108.7 35.3 107.4 36.2 106C37.1 104.7 37.8 102.9 38.2 101.6C38.7 100.2 38.8 99.2 39.1 98.1C39.3 97 39.5 96 39.7 94.9C39.8 93.9 40 92.8 40.1 91.7C40.2 90.6 40.3 89.6 40.4 88.5C40.5 87.4 40.6 86.2 40.7 85.1C40.7 84 40.8 82.9 40.8 81.8C40.9 80.6 40.9 79.5 41 78.4C41 77.2 41.1 76.1 41.1 74.9C41.2 73.8 41.2 72.6 41.3 71.5C41.4 70.3 41.5 68.5 41.5 67.9A7.5 7.5 0 0 0 26.5 68.1Z"
+        />
+        <path
+          d="M74.5 67.9C74.5 68.5 74.6 70.2 74.7 71.4C74.7 72.5 74.7 73.6 74.8 74.7C74.8 75.8 74.8 76.9 74.8 78C74.9 79.1 74.9 80.3 74.9 81.4C75 82.5 75 83.6 75.1 84.8C75.1 85.9 75.2 87 75.3 88.2C75.5 89.3 75.6 90.5 75.8 91.6C76 92.8 76.2 93.9 76.5 95.1C76.8 96.2 77.1 97.4 77.6 98.6C78 99.8 78.4 101 79.1 102.3C79.8 103.6 80.8 105.2 81.9 106.4C83 107.6 84.3 108.7 85.7 109.5C87 110.3 88.5 110.9 89.9 111.3C91.3 111.6 92.8 111.8 94.3 111.8C95.7 111.7 97.1 111.5 98.5 111.2C99.8 110.8 101.1 110.2 102.3 109.5C103.5 108.8 104.7 107.9 105.6 106.9C106.5 105.9 107.4 104.6 107.9 103.3C108.5 101.9 108.8 100.4 108.9 98.9C109 97.4 108.6 95.6 108.3 94.4C108 93.2 107.5 92.5 107.1 91.7C106.6 91 106.1 90.4 105.6 89.9C105 89.4 104.4 88.9 103.8 88.6C103.2 88.2 102.5 88 101.8 87.8C101.2 87.6 100.5 87.5 99.8 87.5C99.1 87.5 98.4 87.5 97.8 87.7C97.2 87.9 96.5 88.1 95.9 88.4C95.3 88.8 94.8 89.2 94.3 89.7C93.9 90.2 93.4 90.9 93.2 91.5C92.9 92 92.7 92.9 92.6 93.2A2.5 2.5 0 0 0 97.4 94.8C97.4 94.7 97.6 94.1 97.8 93.8C97.9 93.6 98 93.6 98.1 93.5C98.3 93.4 98.4 93.3 98.5 93.3C98.7 93.3 98.8 93.2 99 93.2C99.1 93.2 99.3 93.2 99.5 93.3C99.6 93.3 99.8 93.4 100 93.5C100.2 93.5 100.3 93.7 100.5 93.8C100.7 93.9 100.9 94.1 101 94.3C101.2 94.5 101.3 94.8 101.4 95C101.6 95.3 101.6 95.1 101.7 95.6C101.7 96.2 101.8 97.6 101.7 98.3C101.6 99.1 101.3 99.6 101 100C100.7 100.5 100.3 100.9 99.9 101.3C99.4 101.6 98.9 101.9 98.4 102.1C97.8 102.3 97.2 102.5 96.5 102.6C95.9 102.7 95.2 102.7 94.6 102.6C93.9 102.5 93.3 102.3 92.7 102.1C92.1 101.8 91.6 101.5 91.1 101.2C90.7 100.8 90.3 100.4 89.9 99.8C89.5 99.2 89.2 98.4 88.9 97.7C88.7 96.9 88.5 96.2 88.4 95.4C88.2 94.6 88.1 93.7 88 92.9C87.9 92 87.8 91.2 87.8 90.3C87.8 89.4 87.8 88.5 87.8 87.6C87.8 86.6 87.9 85.7 87.9 84.7C88 83.8 88.1 82.8 88.2 81.7C88.3 80.7 88.4 79.7 88.5 78.6C88.6 77.5 88.8 76.4 88.9 75.3C89 74.1 89.1 72.9 89.2 71.7C89.3 70.5 89.5 68.7 89.5 68.1A7.5 7.5 0 0 0 74.5 67.9Z"
+        />
+      </symbol>
+    </svg>
+    <main>
+      <header>
+        <h1>Inky</h1>
+        <p class="intro">
+          A personal assistant you message from your phone, with a gate of fixed rules between it
+          and your accounts. It is a private project for one person, not a service. You cannot sign
+          up for it.
+        </p>
+      </header>
+
+      <figure>
+        <figcaption>
+          Example: a made-up day. Nothing here is real, and this page is not connected to any Inky.
+        </figcaption>
+        <div class="day">
+          <div class="head">
+            <p class="title">Made-up day</p>
+            <p class="state">
+              <svg
+                class="ico"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 11.5v1" />
+              </svg>
+              Inky is on
+            </p>
+            <p class="zone">Times are UTC</p>
+          </div>
+          <ol>
+            <li class="row">
+              <div class="when"><time>08:31</time></div>
+              <div class="what">
+                <p class="entry">
+                  <span class="chip done">
+                    <svg
+                      class="ico"
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM7 12.5l3.5 3.5L17 9" />
+                    </svg>
+                    Done
+                  </span>
+                  <span>Add an event</span>
+                </p>
+              </div>
+            </li>
+            <li class="row">
+              <div class="when"><time>08:47</time></div>
+              <div class="what">
+                <p class="entry">
+                  <span class="chip done">
+                    <svg
+                      class="ico"
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM7 12.5l3.5 3.5L17 9" />
+                    </svg>
+                    Done
+                  </span>
+                  <span>Cancel an event</span>
+                  <span class="why">You approved it.</span>
+                </p>
+              </div>
+            </li>
+            <li class="row">
+              <div class="when"><time>09:05</time></div>
+              <div class="what">
+                <p class="entry">
+                  <span class="chip refused">
+                    <svg
+                      class="ico"
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                      focusable="false"
+                    >
+                      <path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM7 12h10" />
+                    </svg>
+                    Refused
+                  </span>
+                  <span>An operation Inky does not have</span>
+                </p>
+              </div>
+            </li>
+          </ol>
+          <div class="lookout">
+            <svg class="mark" width="96" height="96" aria-hidden="true" focusable="false">
+              <use href="#lookout" />
+            </svg>
+            <div class="track">
+              <p class="now">Now <time>09:12</time></p>
+              <i></i>
+              <p class="below">One thing needs your OK.</p>
+            </div>
+          </div>
+          <div class="question">
+            <div class="top">
+              <span class="chip ask">
+                <svg
+                  class="ico"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path
+                    d="M12 2l10 10-10 10L2 12ZM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.2M12 16.5v.1"
+                  />
+                </svg>
+                Needs your OK
+              </span>
+            </div>
+            <p class="action">Add an event with one guest, today at <time>15:30</time></p>
+            <p class="asked">
+              <span>Asked <time>09:11</time></span>
+              <span class="expires">Expires <time>09:26</time></span>
+            </p>
+            <p class="where">Read all details and answer in the chat with Inky's own bot.</p>
+          </div>
+          <ol class="coming">
+            <li class="row allday">
+              <div class="when">All day</div>
+              <div class="what">
+                <p>«Recycling goes out»</p>
+              </div>
+            </li>
+            <li class="row">
+              <div class="when"><time>11:30</time></div>
+              <div class="what">
+                <p>«Water the plants»</p>
+                <p class="until">until <time>11:45</time></p>
+              </div>
+            </li>
+            <li class="row">
+              <div class="when"><time>14:00</time></div>
+              <div class="what">
+                <p>«Design review»</p>
+                <p class="until">until <time>15:00</time></p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </figure>
+
+      <section aria-labelledby="gate">
+        <h2 id="gate">How the gate works</h2>
+        <p>
+          The assistant uses an AI model. The gate does not: it is ordinary code with fixed rules.
+          It allows an action, asks first, or refuses. Anything not on its list is refused.
+        </p>
+        <ul class="rules">
+          <li class="done">
+            <svg
+              class="ico"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM7 12.5l3.5 3.5L17 9" />
+            </svg>
+            <p>
+              <strong>Allowed:</strong> adding an event that only the user attends. After 20 changes
+              within an hour, the gate asks about each further one.
+            </p>
+          </li>
+          <li class="ask">
+            <svg
+              class="ico"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M12 2l10 10-10 10L2 12ZM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.2M12 16.5v.1"
+              />
+            </svg>
+            <p>
+              <strong>Needs an OK:</strong> inviting other people. An OK covers one exact action and
+              expires after 15 minutes. No answer means no.
+            </p>
+          </li>
+          <li class="refused">
+            <svg
+              class="ico"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM7 12h10" />
+            </svg>
+            <p><strong>Refused:</strong> phone calls and purchases. They are not built.</p>
+          </li>
+          <li class="stop">
+            <svg
+              class="ico"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M5 5h14v14H5Z" />
+            </svg>
+            <p>Sending "stop" switches off every action at once.</p>
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="built">
+        <h2 id="built">What is built</h2>
+        <ul class="list">
+          <li>The gate, with approvals, a log and "stop".</li>
+          <li>Scheduling: finding free time, and adding, moving, cancelling and undoing events.</li>
+          <li>A morning summary of the day's events, off until a time is set.</li>
+          <li>
+            A private page that shows the day, off until it is switched on. The example above
+            follows its design.
+          </li>
+        </ul>
+        <p class="proof">
+          All of this has been tested with fake services only. It is not yet proven with real
+          accounts.
+        </p>
+      </section>
+
+      <section aria-labelledby="planned">
+        <h2 id="planned">Planned, not built</h2>
+        <ul class="list">
+          <li>Later: calling businesses, buying things and answering calls.</li>
+          <li>
+            Ideas after that: help with films, reminders, restaurants, trips, meals and fitness.
+          </li>
+        </ul>
+      </section>
+
+      <footer>
+        <p>
+          Named after the octopus who escaped his tank at a New Zealand aquarium in 2016. This one
+          has a gate.
+        </p>
+        <a href="https://github.com/eliu76/inky">Source code on GitHub</a>
+      </footer>
+    </main>
+  </body>
+</html>

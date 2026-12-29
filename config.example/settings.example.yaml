@@ -1,0 +1,11 @@
+# Example settings with made-up values. The owner keeps the real file outside the repository,
+# at $INKY_HOME/config/settings.yaml. No tokens or keys belong here.
+timezone: America/Los_Angeles
+user: { senderId: '1000001', chatId: '1000001' }
+calendar: { provider: none, id: primary } # none | google
+workHours: { days: [mon, tue, wed, thu, fri], start: '09:00', end: '17:00' }
+guests:
+  - { name: Sam Rivera, email: sam@example.com }
+# summaryTime: '07:30' # sends today's events to your gate chat once a day; from 07:00 to 20:59
+# webPage: { port: 8737 } # a view-only page at http://127.0.0.1:8737, on this computer only, from the next start
+# reminders: true # your own reminders, sent to your gate chat, from the next start

@@ -1,0 +1,402 @@
+/* The colours, type and shapes of design/style.md. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f2ea;
+  --surface: #ffffff;
+  --ink: #13262f;
+  --muted: #4a5d66;
+  --accent: #0b6e7f;
+  --line: #6e828b;
+  --allow: #1f6b3b;
+  --ask: #835000;
+  --refuse: #a82a2a;
+  --tide: #e2eeec;
+  --rule: color-mix(in srgb, var(--line) 40%, transparent);
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --gutter: 64px;
+  --pad: 24px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1a20;
+    --surface: #17272f;
+    --ink: #eef3f2;
+    --muted: #a9bcc2;
+    --accent: #5cc8d6;
+    --line: #6f8791;
+    --allow: #6fd394;
+    --ask: #f2b84b;
+    --refuse: #ff8f85;
+    --tide: #12313a;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    1rem/1.5 'Atkinson Hyperlegible Next',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  overflow-wrap: break-word;
+}
+main {
+  max-width: 45rem;
+  margin: 0 auto;
+  padding: 40px 16px;
+}
+h1,
+h2,
+p,
+ol,
+ul,
+figure {
+  margin: 0;
+  padding: 0;
+}
+ol,
+ul {
+  list-style: none;
+}
+h1,
+h2 {
+  line-height: 1.2;
+}
+h1 {
+  font-size: 3rem;
+}
+h2 {
+  font-size: 1.5625rem;
+  margin-bottom: 12px;
+}
+/* A short piece of the rail over each part. */
+h2::before {
+  content: '';
+  display: block;
+  width: 48px;
+  height: 8px;
+  margin-bottom: 12px;
+  border-radius: 99px;
+  background: var(--accent);
+}
+time {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9375em;
+}
+.sprite {
+  position: absolute;
+}
+.intro {
+  margin-top: 12px;
+  font-size: 1.25rem;
+  text-wrap: pretty;
+}
+figure,
+section,
+footer {
+  margin-top: 40px;
+}
+
+/* The label stays in view for as long as any of the example is. */
+figcaption {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 0;
+  background: var(--bg);
+  font-weight: 700;
+  text-wrap: balance;
+}
+.day {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: var(--pad) 0;
+}
+.head,
+.day ol,
+.question {
+  margin: 0 var(--pad);
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+.title {
+  font-size: 1.5625rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-weight: 700;
+}
+.zone {
+  width: 100%;
+}
+.zone,
+.why,
+.until,
+.asked {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.row {
+  display: grid;
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+  column-gap: 12px;
+}
+.when,
+.what {
+  padding: 8px 0;
+}
+.when {
+  text-align: right;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.what {
+  border-bottom: 1px solid var(--rule);
+}
+.row:last-child .what {
+  border-bottom: 0;
+}
+.coming time {
+  font-weight: 700;
+}
+.coming .when {
+  color: var(--ink);
+}
+.coming .until time {
+  font-weight: 400;
+}
+.coming .allday .when {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.ico {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+/* A result differs in icon, words and border, never in colour alone. */
+.done {
+  --state: var(--allow);
+  border: 2px solid var(--state);
+}
+.ask {
+  --state: var(--ask);
+  border: 2px dashed var(--state);
+}
+.refused {
+  --state: var(--refuse);
+  border: 6px double var(--state);
+}
+.stop {
+  --state: var(--ink);
+  border: 1px solid var(--line);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 8.5rem;
+  padding: 3px 8px;
+  border-radius: 8px;
+  color: var(--state);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.chip.refused {
+  padding: 0 4px;
+}
+
+/* The rail, at the height and thickness of the rail inside the mark. */
+.lookout {
+  --mark: 96px;
+  --rail-top: calc(var(--mark) * 0.625);
+  --rail: calc(var(--mark) * 0.0917);
+  display: grid;
+  grid-template-columns: var(--pad) var(--mark) minmax(0, 1fr);
+  column-gap: calc(var(--mark) * 0.25);
+  margin: 16px 0 8px;
+}
+.lookout::before,
+.track i {
+  content: '';
+  display: block;
+  height: var(--rail);
+  background: var(--accent);
+}
+.lookout::before {
+  margin-top: var(--rail-top);
+  border-radius: 0 99px 99px 0;
+}
+.track i {
+  border-radius: 99px 0 0 99px;
+}
+.mark {
+  width: var(--mark);
+  height: var(--mark);
+  fill: var(--ink);
+  color: var(--accent);
+}
+.now {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3em;
+  min-height: var(--rail-top);
+  padding-bottom: 8px;
+  color: var(--accent);
+  font-size: 1.9375rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.now time {
+  font-size: 1em;
+}
+.below {
+  padding: 8px 8px 0 0;
+  font-weight: 700;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.question {
+  margin-bottom: 24px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--tide);
+}
+.action {
+  margin: 12px 0 4px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.asked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.expires {
+  color: var(--ask);
+  font-weight: 700;
+}
+.where {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  font-weight: 700;
+  text-wrap: pretty;
+}
+
+.rules {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.rules li {
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+.rules .ico {
+  margin-top: 2px;
+  color: var(--state);
+}
+.list li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.list li:last-child {
+  border-bottom: 0;
+}
+.proof {
+  margin-top: 16px;
+  font-weight: 700;
+}
+footer {
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--accent);
+  font-weight: 700;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 599px) {
+  :root {
+    --gutter: 48px;
+    --pad: 12px;
+  }
+  main {
+    padding: 24px 12px;
+  }
+  h1 {
+    font-size: 2.5rem;
+  }
+  .intro {
+    font-size: 1rem;
+  }
+  figure,
+  section,
+  footer {
+    margin-top: 32px;
+  }
+  .title {
+    font-size: 1.25rem;
+  }
+  .when {
+    font-size: 0.875rem;
+  }
+  .entry .chip {
+    min-width: 0;
+  }
+  .lookout {
+    --mark: 64px;
+    grid-template-columns: 4px var(--mark) minmax(0, 1fr);
+    column-gap: 12px;
+  }
+  .lookout::before {
+    visibility: hidden;
+  }
+  .now {
+    font-size: 1.5625rem;
+  }
+  .below {
+    font-size: 0.875rem;
+  }
+}

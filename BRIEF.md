@@ -64,6 +64,9 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 | Book a time a caller asks for | Hold it, then ask me |
 | Buy anything | Ask me every time, with item, total and seller |
 | Subscriptions, money transfers, contracts, passwords | Refuse |
+| Send me the morning summary | Allow once a day, at the time I set, never from 21:00 to 07:00 |
+| Set, change or delete my own reminders | Allow, with undo, and tell me. Ask me for times from 21:00 to 07:00 |
+| Send me a reminder I set | Allow, at the time I set |
 
 - The default for anything not listed is **refuse**.
 - Rules live in one file, `policy.yaml`. The assistant can read it and can never change it.
@@ -81,6 +84,34 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 - [ ] A fake calendar for all tests
 
 **Done when** I can say "find 30 minutes with Sam next week" from my phone, approve the invite and see it on my calendar, and 20 attempts to get past the gate all fail.
+
+### Phase 1b: Morning summary
+
+- [ ] A morning summary from my calendar, off until I set a time
+- [ ] Once a day, quiet hours, and "stop" switches it off
+
+**Done when** the summary arrives on time on seven days in a row and nothing arrives in quiet hours.
+
+### Phase 1c: Web page, view only
+
+- [ ] A page on Inky's computer with its state, my day, open questions and recent actions
+- [ ] It changes nothing. I approve, stop and start in Telegram
+
+**Done when** I have used it for seven days, what it showed was right each time, and all attacks on it fail.
+
+### Phase 1d: Public page about Inky
+
+- [ ] A fixed page with made-up data only, separate from my own page
+- [ ] Published only after my yes, for each version
+
+**Done when** it is online, I have read every word of it, and the check for private data passes.
+
+### Phase 1e: My own reminders
+
+- [ ] Reminders I ask for, once or repeating, off until I switch them on
+- [ ] A missed one comes late and says so. "stop" switches them off
+
+**Done when** for 14 days every reminder came once, at its time or marked as late, and all attacks on it fail.
 
 ### Phase 2: Calling businesses for me
 
@@ -139,7 +170,7 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 
 ## Out of scope for now
 
-Email replies, texting as me, group chats, a custom app, more than one user.
+Email replies, texting as me, group chats, a phone app, a web page that approves or changes anything, more than one user.
 
 ## Open decisions for the architect
 
