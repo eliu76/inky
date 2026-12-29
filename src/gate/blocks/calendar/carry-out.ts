@@ -75,6 +75,7 @@ export async function runDirect(
     subject: Ruled['subject'];
     within: Ruled['within'];
     again: Ruled['again'];
+    claim?: Ruled['claim'];
     eventId: string | undefined;
     proposal: Proposal;
     question: QuestionContext;
@@ -97,8 +98,8 @@ export async function runDirect(
     untrusted: { title },
   }));
   let called = false;
-  const { subject, within, again } = write;
-  const ruled = { action, subject, eventId, within, again };
+  const { subject, within, again, claim } = write;
+  const ruled = { action, subject, eventId, within, again, claim };
   let response = await context.send(what, ruled, (writer) => {
     called = true;
     return send(writer);

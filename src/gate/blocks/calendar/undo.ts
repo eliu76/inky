@@ -297,18 +297,17 @@ export async function runUndo(
     return askFor(context, asking);
   }
   const { giveBack, within } = place;
-  // No `await` from the claim to the send, so a second undo finds it taken.
-  const taken = store.claim(entry.actionId);
-  if (taken) {
-    giveBack();
-    return end(taken);
-  }
   const etag = found.target?.event.etag;
   return runDirect(context, {
     action,
     subject: found.subject,
     again: found.target && secondLook(actionId, source, found.target, settings.timezone),
     within,
+    // Taken by the gate right before the send, as after a "yes" (R8.5).
+    claim: () => {
+      const taken = store.claim(entry.actionId);
+      return taken && { actionId, ...taken };
+    },
     eventId,
     proposal,
     question,
@@ -331,9 +330,7 @@ export async function runUndo(
       if (lost && response.status === 'ok') context.tell(visibilityLost(lost));
       return response;
     },
-    notCalled: () => {
-      giveBack();
-      store.release(entry.actionId);
-    },
+    // Nothing was claimed, and another undo's claim is not this one's to give back.
+    notCalled: giveBack,
   });
 }

@@ -44,7 +44,6 @@ export type Done = { outcome: 'ran' | 'not_sent'; response: GateResponse };
 export type LastLook = Partial<Ruled> & {
   approved: boolean;
   approvalDigest?: string;
-  claim?: () => GateResponse | null;
   /** Marks the write as under way. False if it may no longer be: its approval has ended. */
   begin?: () => boolean;
 };

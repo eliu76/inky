@@ -4,6 +4,7 @@
 import { writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CalendarError, type CalEvent } from '../src/calendar/types.ts';
+import type { GateResponse } from '../src/types.ts';
 import { readLog, shipped } from './support/gate-folder.ts';
 import { at, calendarGate, LATER, type CalendarGate } from './support/calendar-gate.ts';
 
@@ -96,6 +97,67 @@ describe('what else the second look holds to', () => {
     expect(await request()).toMatchObject({ reason: 'conflict' });
     g.calendar.externalEdit(id, { summary: 'Review' });
     expect(await request()).toMatchObject({ status: 'ok' });
+  });
+
+  /** Runs `during` while the second read of the next request is on its way. */
+  async function inSecondLook(during: () => unknown): Promise<GateResponse> {
+    const first = g.calendar.holdReply('getEvent');
+    const request = g.handle('undo', {});
+    await first.received;
+    const second = g.calendar.holdReply('getEvent');
+    first.release();
+    await second.received;
+    await during();
+    second.release();
+    return request;
+  }
+
+  test.each(['undo of a create', 'undo of a move'] as const)(
+    'a gate that ends in the second look of a direct %s has claimed nothing',
+    async (kind) => {
+      await ready(kind, false);
+      const sent = g.writes().length;
+      const first = g.calendar.holdReply('getEvent');
+      void g.handle('undo', {});
+      await first.received;
+      const second = g.calendar.holdReply('getEvent');
+      first.release();
+      await second.received;
+      expect(g.records().map((r) => r.state)).toEqual(['done']);
+      g.boot();
+      expect(await g.handle('undo', {})).toMatchObject({ status: 'ok' });
+      expect(g.writes()).toHaveLength(sent + 1);
+    },
+  );
+
+  test('another undo during the second look of one: one goes', async () => {
+    await ready('undo of a move', false);
+    const sent = g.writes().length;
+    let other: GateResponse | undefined;
+    const held = await inSecondLook(async () => (other = await g.handle('undo', {})));
+    expect(other).toMatchObject({ status: 'ok' });
+    expect(held).toMatchObject({ status: 'refused', reason: 'already_undone' });
+    expect(g.writes()).toHaveLength(sent + 1);
+    // The claim of the one that went is not given back by the one that did not.
+    expect(g.records().map((r) => r.state)).toEqual(['undone']);
+    expect(g.counted()).toHaveLength(2);
+  });
+
+  test('a second undo while the first is being sent leaves its claim alone', async () => {
+    await ready('undo of a move', false);
+    const sent = g.writes().length;
+    const reading = g.calendar.holdReply('getEvent');
+    const late = g.handle('undo', {});
+    await reading.received;
+    const sending = g.calendar.holdReply('patchEventTime');
+    const first = g.handle('undo', {});
+    await sending.received;
+    reading.release();
+    expect(await late).toMatchObject({ status: expect.not.stringMatching(/^ok$/) });
+    expect(g.records().map((r) => r.state)).toEqual(['undoing']);
+    sending.release();
+    expect(await first).toMatchObject({ status: 'ok' });
+    expect(g.writes()).toHaveLength(sent + 1);
   });
 
   test('the same words but now with others: nothing is sent', async () => {

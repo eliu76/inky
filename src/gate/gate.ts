@@ -150,6 +150,8 @@ export type Ruled = Omit<
   within(limit: number): boolean;
   /** A second look at what is changed, before the policy's. A response means nothing is sent. */
   again?: () => Promise<GateResponse | null>;
+  /** Takes what may be sent once only, after the policy's look. A response means nothing is sent. */
+  claim?: () => GateResponse | null;
 };
 
 /** `what` is in gate words only: it is shown to the user. */
