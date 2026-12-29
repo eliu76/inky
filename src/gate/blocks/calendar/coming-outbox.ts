@@ -73,6 +73,8 @@ export function comingOutbox(parts: OpenParts): Outbox {
   /** The latest look that succeeded. In memory only. */
   let looked: { at: Stamp; events: Coming[] } | undefined;
   let tried: Stamp | undefined;
+  /** The latest try failed: the next comes after a minute, not after 5 (R65.1). */
+  let retry = false;
   /** Since the last success, or the first try after a break. */
   let unread: { since: Stamp; failed: boolean } | undefined;
   let asked: { at: Stamp; startedAt: number | undefined } | undefined;
@@ -118,7 +120,7 @@ export function comingOutbox(parts: OpenParts): Outbox {
       if (since < FRESH_MS) return false;
       const saved = store.read(localDate(now, zone));
       if (!saved || saved.count >= MAX_MESSAGES) return false;
-      return since >= LOOK_MS || pending(saved, now, minutes, zone).length > 0;
+      return retry || since >= LOOK_MS || pending(saved, now, minutes, zone).length > 0;
     } catch {
       return false;
     }
@@ -138,7 +140,9 @@ export function comingOutbox(parts: OpenParts): Outbox {
       const events = await readAll(source, now.toISOString(), until.toISOString()).catch(notRead);
       looked = { at, events: qualifying(events, zone) };
       unread = { since: stamp(), failed: false };
+      retry = false;
     } catch (error) {
+      retry = true;
       if (unread) unread.failed = true;
       throw error;
     }

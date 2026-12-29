@@ -417,6 +417,26 @@ describe('the look (R63.4, R65)', () => {
 });
 
 describe('night and lateness (R63.2, R63.3)', () => {
+  test('a computer that wakes before its network looks again after a minute (R65.1)', async () => {
+    add('a', '12:00');
+    await start();
+    await twice();
+    calendar.offline = true;
+    // The monotonic clock stood still.
+    await jump('11:56');
+    const failed = looks();
+    clock.advance(10_000);
+    calendar.offline = false;
+    await twice();
+    expect(looks()).toBe(failed);
+    await pass(1);
+    expect(heard()).toEqual(['a']);
+    // After one that succeeded, 5 minutes again.
+    const succeeded = looks();
+    await pass(4);
+    expect(looks()).toBe(succeeded);
+  });
+
   test('07:10 comes at 07:00, and 21:40 not at all', async () => {
     add('late', '21:40');
     add('early', '07:10', '2026-12-29');

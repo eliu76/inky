@@ -731,7 +731,7 @@ for whether such invitations enter your calendar at all, under "Add invitations 
 ### When it comes
 
 While the gate runs and can read your calendar, it comes within a minute of its time. Inky looks at
-the calendar every 5 minutes and once more just before a message, so an event that was moved,
+the calendar every 5 minutes (a minute after a look that failed) and once more just before a message, so an event that was moved,
 renamed or cancelled is shown as the calendar had it less than a minute before. An event moved after
 its reminder gets a new one, at most 2 a day for one event.
 
