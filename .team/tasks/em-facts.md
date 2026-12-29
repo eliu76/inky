@@ -1,9 +1,0 @@
-Research for reading email (EM): which facts limit what can be offered. No plan yet.
-Read R15 to R19 and G1 to G11 in .team/spec.md, BRIEF.md, docs/setup.md (the Google part) and how the gate signs in to Google Calendar in src/.
-Find out, from official documentation where it can be opened, else from search results, marked as such:
-1. Which read-only permissions Gmail has, what each allows, which are "restricted", and whether any can be limited to a label or sender by Google itself, or only by our gate.
-2. What that means for a private app with one user that Google has not verified: test users, warning screen, how long the sign-in lasts (7 days in testing?), whether "in production, unverified" avoids that, what a security assessment would cost and whether a personal app needs one. How does this look today for our calendar sign-in, and would adding Gmail to the same Google project worsen the calendar's sign-in? One sign-in or two?
-3. Other ways to read chosen mail, with their risks: an app password with IMAP, forwarding chosen mail by a Gmail filter to a place only Inky reads, a separate mailbox. Which gives the user the narrowest access that Google itself enforces?
-4. How labels and senders are asked for in the API, what a list of messages returns, limits, whether reading marks a message as read, and how far a sender's address can be trusted (spoofing, what Gmail reports about SPF, DKIM and DMARC).
-5. Our own code: how the gate can know that a conversation has received email and when that ends (NanoClaw is in /tmp/claude-0/s/910826812961/scratchpad/nc-ro/repo, for reading only: sessions, memory, new conversation). Is there anything the gate can confirm for itself? If not, what is the simplest strict rule?
-Write /tmp/claude-0/s/910826812961/scratchpad/em-facts/section.md, at most 120 lines: each fact with its source and "read" or "search result only"; then what it means for the user's choice, and your recommendation with its weak side.
