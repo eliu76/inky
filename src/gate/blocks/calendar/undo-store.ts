@@ -291,6 +291,24 @@ export class UndoStore {
   }
 
   /**
+   * When the change named, or the latest not yet undone, was made. Without a name, one dated ahead
+   * of the clock counts as the latest, as `choose` refuses for it.
+   */
+  changed(actionId: string | undefined): number | 'unknown' | undefined {
+    let all: UndoRecord[];
+    try {
+      all = this.read();
+    } catch {
+      return 'unknown';
+    }
+    if (actionId !== undefined) return all.find((one) => one.actionId === actionId)?.at;
+    const now = this.#clock.now().getTime();
+    const latest =
+      all.find(({ at }) => at > now) ?? all.findLast(({ state }) => state !== 'undone');
+    return latest?.at;
+  }
+
+  /**
    * The one record an undo means: the named one, or the latest not yet undone. It is never an older
    * one in place of a latest one that cannot be undone.
    */

@@ -92,6 +92,7 @@ export const calendar: Block<Connection, Reader, Writer> = {
       undo:
         recorder &&
         ((actionId, context) => runUndo({ ...context, recorder }, actionId, recorder, targets)),
+      changed: recorder && ((actionId) => recorder.changed(actionId)),
       approved: writeExecutor({
         ...parts,
         recorder,

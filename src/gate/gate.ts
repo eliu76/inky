@@ -676,9 +676,10 @@ export class Gate implements GateApi {
       }
 
       const undoes = request.name === 'undo';
-      const block = this.#blocks.find((one) =>
-        undoes ? this.#opened.get(one)!.undo : one.operations.has(request.name),
-      );
+      const named = undoes ? (request.args as { actionId?: string }).actionId : undefined;
+      const block = undoes
+        ? this.#undoer(named)
+        : this.#blocks.find((one) => one.operations.has(request.name));
       if (!block) return refuse('internal_error', 'not_set_up');
       const unfit = block.refuses?.(this.#connectedTo(), settings);
       if (unfit) return refuse(unfit.reason, unfit.reason, `${unfit.message} ${NOT_DONE}`);
@@ -759,9 +760,7 @@ export class Gate implements GateApi {
           limited: this.#limited,
         };
         try {
-          return undoes
-            ? await opened.undo!((request.args as { actionId?: string }).actionId, context)
-            : await opened.run(request, context);
+          return undoes ? await opened.undo!(named, context) : await opened.run(request, context);
         } catch (error) {
           if (used.size === 0) throw error;
           const reason = 'unknown_result';
@@ -807,6 +806,22 @@ export class Gate implements GateApi {
     } catch {
       return refuse('internal_error');
     }
+  }
+
+  /**
+   * The block that "undo" goes to (R52.3). With a name: the one that has that change, else one that
+   * cannot tell. Without: one that cannot tell, as its change may be the latest, else the one with
+   * the latest. With none of these, the first, which says why there is nothing.
+   */
+  #undoer(actionId: string | undefined): AnyBlock | undefined {
+    const able = this.#blocks.filter((block) => this.#opened.get(block)!.undo);
+    if (able.length <= 1) return able[0];
+    const unknown = actionId === undefined ? Number.MAX_VALUE : -1;
+    const weighed = able.map((block) => {
+      const at = this.#opened.get(block)!.changed!(actionId);
+      return { block, weight: at === 'unknown' ? unknown : (at ?? -2) };
+    });
+    return weighed.sort((a, b) => b.weight - a.weight)[0]!.block;
   }
 
   /** An operation that the owner's settings alone answer. */
