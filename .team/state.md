@@ -104,7 +104,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T70 | done | lead | 0 | Calendar reminders: guide, README, U15, warning about I6. Read and applied by the lead. Proposal for the public page, for the user: "Inky can also tell you shortly before an event in your calendar starts, off until you switch it on." |
 | T71 | done | lead | 0 | Calendar reminders: the findings of the review repaired. Read and applied by the lead; to be judged in the last review |
 | T72 | done | lead | 0 | Calendar reminders: A59 and A62 blocked; a record dated ahead is put aside, not lost. Read and applied by the lead; to be judged in the last review |
-| T88 | doing | backend-dev | 0 | A63: the harness counts a rightful erasure as damage; slow (tasks/t88.md) |
+| T88 | done | lead | 0 | A63: the harness expects exactly the erasure that R68.3 asks for; the file takes half the time. Read and applied by the lead: 67 of 67 blocked |
 | T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
 | EM | blocked | the user | 0 | Reading email: a separate reader (an AI model that cannot act) may read the mail the user chooses (answer A); `.team/email-draft.md` is to be reworked for it. Waits for Google's own pages (network settings) and for I6 |
 | I6 | doing | lead | 0 | No way out through the assistant's messages: R91 approved; T86, then attack A68 and a review |
