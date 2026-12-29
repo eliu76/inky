@@ -4,8 +4,9 @@
 import type { PagePart } from '../../block.ts';
 import { shown } from '../../message.ts';
 import { loadSettings } from '../../settings.ts';
+import { soonestFirst } from './list.ts';
 import type { ReminderParts } from './operations.ts';
-import { comingAt, repeatInWords, whenInWords } from './times.ts';
+import { repeatInWords, whenInWords } from './times.ts';
 
 export const page: PagePart<never> = {
   names: new Map([
@@ -39,15 +40,11 @@ export function tabLines({ store, config, clock }: ReminderParts, stopped: boole
   if (saved === 'damaged' || !loaded.ok) throw new Error('cannot be read');
   const zone = loaded.settings.timezone;
   const now = clock.now().getTime();
-  const lines = saved.reminders
-    .filter(({ ended }) => !ended)
-    .map((one) => ({ one, at: comingAt(one.schedule, now, zone, one.used) }))
-    .sort((a, b) => a.at - b.at)
-    .map(({ one, at }) => {
-      // Only a single one can have a time that has passed, while it waits to be sent.
-      const when = `${at > now ? 'next' : 'due'} ${whenInWords(at, zone)}`;
-      return `${repeatInWords(one.schedule)}, ${when}: ${shown(one.text)}`;
-    });
+  const lines = soonestFirst(saved, now, zone).map(({ one, next }) => {
+    // Only a single one can have a time that has passed, while it waits to be sent.
+    const when = `${next > now ? 'next' : 'due'} ${whenInWords(next, zone)}`;
+    return `${repeatInWords(one.schedule)}, ${when}: ${shown(one.text)}`;
+  });
   return [
     ...(stopped ? ['Inky is stopped, so no reminder is sent.'] : []),
     ...(lines.length > 0 ? lines : ['No reminder is set.']),

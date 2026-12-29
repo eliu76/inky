@@ -16,6 +16,13 @@ export function about(id: string, { text, schedule }: Content, next: number, zon
   };
 }
 
+/** The reminders that have not ended, each with when it comes next. */
+export const soonestFirst = (saved: Saved, now: number, zone: string) =>
+  saved.reminders
+    .filter(({ ended }) => !ended)
+    .map((one) => ({ one, next: comingAt(one.schedule, now, zone, one.used) }))
+    .sort((a, b) => a.next - b.next);
+
 export async function listReminders(
   parts: ReminderParts,
   { actionId, settings }: ReadContext<never>,
@@ -28,14 +35,10 @@ export async function listReminders(
   }
   const zone = settings.timezone;
   const now = parts.clock.now().getTime();
-  const reminders = saved.reminders
-    .filter((one) => !one.ended)
-    .map((one) => ({ one, next: comingAt(one.schedule, now, zone, one.used) }))
-    .sort((a, b) => a.next - b.next)
-    .map(({ one, next }) => ({
-      ...about(one.id, one, next, zone),
-      ...(one.lastMissed === undefined ? {} : { lastNotSent: whenInWords(one.lastMissed, zone) }),
-    }));
+  const reminders = soonestFirst(saved, now, zone).map(({ one, next }) => ({
+    ...about(one.id, one, next, zone),
+    ...(one.lastMissed === undefined ? {} : { lastNotSent: whenInWords(one.lastMissed, zone) }),
+  }));
   const finished = saved.reminders
     .flatMap(({ ended, ...one }) => (ended ? [{ ...one, ...ended }] : []))
     .sort((a, b) => b.at - a.at)
