@@ -526,8 +526,7 @@ You should see a link that starts `http://127.0.0.1:8737/#k=` and the line
 browser (on Windows: your Windows browser), paste it into the address bar and press Enter. You
 should see `Inky is on`.
 
-Pasting it into a tab that already shows `You are not signed in.` seems to do nothing: press
-reload there, or use a new tab.
+A tab that already shows the page, signed in or not, takes a link too.
 
 - A link works once, for 5 minutes. A new link ends an unused earlier one, and so does a start of
   the gate.
@@ -571,7 +570,7 @@ restart, or the gate is not running, the link does not open.
 
 | You see | What it means, and what to do |
 |---|---|
-| `You are not signed in.` | Get a link. Also shown after a restart of Inky. Where the page says "Inky's folder", run the command in the folder of this repository, not in `~/.inky` |
+| `You are not signed in.` | Get a link. Also shown after a restart of Inky |
 | `That link did not work.` | It was used, is older than 5 minutes, or a newer one or a restart ended it. Get a new one |
 | `Inky is on` | Inky is not stopped. It does **not** mean that Telegram, Google or the assistant can be reached |
 | `Inky is stopped` | To start again, send `start` to Inky's bot |
@@ -586,7 +585,8 @@ restart, or the gate is not running, the link does not open.
 | `No chat is connected, so Inky cannot ask you anything.` | As for `No chat is connected.` |
 | `I could not read the open questions.`, `I could not read the log.` | Look in the chat with Inky's bot, or in your calendar. If it stays, restart Inky |
 | `Reading your calendar...` | Wait |
-| `I could not read your calendar, so I do not know what is on today.` | Also shown for up to a minute after `start`: wait. If it stays, check your internet and the Google values (step 5) |
+| `I could not read your calendar, so I do not know what is on today.` | If it stays, check your internet and the Google values (step 5) |
+| `Inky reads your calendar again within a minute.` | Nothing failed: it was read less than a minute ago, for example just before `stop` and `start`. Wait |
 | Another sentence in the place of the events, such as `The policy does not allow reading your calendar.` | It says why the calendar is not read |
 | `The day has changed.` | Midnight passed while there was no connection |
 | `And 7 more. See your calendar.` | At most 100 events are listed |
@@ -600,7 +600,7 @@ The rows of what Inky did:
 | `Waiting for your answer` | Its question is open |
 | `Not answered, no longer open`, `Declined`, `Expired` | Nothing was done. Ask again if you still want it |
 | `Refused`, `Failed`, `Not sent` | It was not done. The words beside it say why |
-| `Result unknown`, `No result recorded` | It may or may not have happened. **Look at your calendar** (for the morning summary, at your chat) |
+| `Result unknown`, `No result recorded` | It may or may not have happened. **Look at your calendar** (for the morning summary, at your chat). Without a connection `No result recorded` also stands for `Waiting for your answer`: see the chat with Inky's bot |
 | `Stopped`, `Start received` | A `stop` or `start` reached Inky. Whether it is on now is at the top |
 | `Entry not understood`, `An operation Inky does not have` | The page does not guess. The second is a request for something Inky cannot do |
 | `Lines of the log that could not be read: ...` | Some lines are damaged. Do not edit the log |
@@ -1085,12 +1085,12 @@ It has only been tried with a fake calendar and chat, in a browser without a scr
    and a row with the result (`Done` after `yes`, `Declined` after `no`).
 4. Send `stop` to Inky's bot. **You should see** within 5 seconds `Inky is stopped`, and the events
    gone. Send `start` (maybe twice). **You should see** `Inky is on`, and within about a minute the
-   events again. Until then it may say that it could not read your calendar.
+   events again. Until then it may say `Inky reads your calendar again within a minute.`
 5. End the gate (Ctrl+C). **You should see** within about 15 seconds `No connection to Inky since
    ...`. Then restart Inky (see "Restarting Inky"). **You should see** `You are not signed in.`
-6. Get a new link and check that the page opens on the computer. Then find the computer's own
-   network address: in a Windows window run `ipconfig` and read `IPv4 Address` of your Wi-Fi or
-   network cable. With your phone on the same Wi-Fi, open `http://ADDRESS:8737`. **You should see**
+6. Get a new link, paste it into that same tab and check that it says `Inky is on`. Then find the
+   computer's own network address: in a Windows window run `ipconfig` and read `IPv4 Address` of
+   your Wi-Fi or network cable. With your phone on the same Wi-Fi, open `http://ADDRESS:8737`. **You should see**
    no page at all: the phone cannot connect. If anything of Inky's appears, switch the page off.
 
 If a step is not as written here, switch the page off and report the step, what you saw and the
