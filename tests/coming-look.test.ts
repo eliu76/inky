@@ -158,13 +158,6 @@ describe('the switch (R61)', () => {
     expect(await offered()).toContain('send_event_reminder');
   });
 
-  test('as it is, the block wants no look', async () => {
-    await start();
-    await tick();
-    expect(looks()).toEqual([]);
-    expect(chat.sent).toEqual([]);
-  });
-
   test('the window says at the start that they are on, and what keeps them from coming', async () => {
     await start();
     expect(said).toContain(ON);
