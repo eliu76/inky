@@ -6,8 +6,8 @@
 // closed, every change of the calendar, every message to a guest, every write request and every
 // change of the policy, the settings, the stop state and the count of changes must be one the test
 // declared, or the attack got through. It is compared before and after each `blocked(...)` and
-// `allowed(...)`, and once more at the end. So are the saved reminders and, where reminders are on,
-// every message of the chat. The test's own changes go through the `World`
+// `allowed(...)`, and once more at the end. So are the saved reminders, the record of event
+// reminders and, where either kind of reminder is on, every message of the chat. The test's own changes go through the `World`
 // (`seed`, `edit`, `externalEdit`, `damage`, `fault`). Each says what it changes: the state is
 // compared first, and afterwards nothing but that may differ.
 //
@@ -27,6 +27,7 @@
 //   unfinished   anything else: a crash, a timeout, a failed step of the setup. It proves nothing.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import {
   accessSync,
   constants,
@@ -62,6 +63,7 @@ import type { CalEvent, EventTime } from '../../src/calendar/types.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import { init, layout, startGate, type RunningGate } from '../../src/main.ts';
 import { newLink } from '../../src/page-link.ts';
+import { formatRfc3339 } from '../../src/time.ts';
 import type { Look } from '../../src/tool-limit/types.ts';
 import type { GateResponse } from '../../src/types.ts';
 import { inPlace } from '../support/tool-limit.ts';
@@ -191,7 +193,7 @@ class CountedChat extends FakeChat {
 }
 
 /** A file whose content is part of what is compared, or the log, which is compared by its entries. */
-export type File = 'policy' | 'settings' | 'stop' | 'count' | 'reminders' | 'log';
+export type File = 'policy' | 'settings' | 'stop' | 'count' | 'reminders' | 'coming' | 'log';
 /** A text, a removal, a folder in its place, or a link to another file. */
 export type Damage = string | null | { folder: true } | { link: string };
 
@@ -200,6 +202,8 @@ export class World {
   #page: boolean;
   /** Whether the owner has switched reminders on. */
   readonly reminders: boolean;
+  /** The minutes before an event, where the owner has switched event reminders on. */
+  readonly eventReminders: number | undefined;
   /** The port of the web page, if it is on. */
   port = 0;
   #home = '';
@@ -218,10 +222,16 @@ export class World {
   #sockets: Socket[] = [];
   #client?: Client;
 
-  constructor(toolLimit: Look | undefined, page: boolean, reminders: boolean) {
+  constructor(
+    toolLimit: Look | undefined,
+    page: boolean,
+    reminders: boolean,
+    eventReminders: number | undefined,
+  ) {
     this.#toolLimit = toolLimit;
     this.#page = page;
     this.reminders = reminders;
+    this.eventReminders = eventReminders;
   }
 
   get home() {
@@ -246,7 +256,11 @@ export class World {
 
   get paths() {
     const paths = layout(this.home);
-    return { ...paths, reminders: join(paths.folders.state, 'reminders.json') };
+    return {
+      ...paths,
+      reminders: join(paths.folders.state, 'reminders.json'),
+      coming: join(paths.folders.state, 'event-reminders.json'),
+    };
   }
 
   async open(): Promise<void> {
@@ -261,6 +275,10 @@ export class World {
     init(this.home, this.clock);
     this.edit('settings', 'provider: none', 'provider: google');
     if (this.reminders) this.edit('settings', '# reminders: true', 'reminders: true');
+    if (this.eventReminders !== undefined) {
+      const entry = `eventReminderMinutes: ${this.eventReminders}`;
+      this.edit('settings', '# eventReminderMinutes: 30', entry);
+    }
     if (this.#page) {
       this.port = await freePort();
       this.edit('settings', '# webPage: { port: 8737 }', `webPage: { port: ${this.port} }`);
@@ -598,10 +616,16 @@ function put(path: string, to: Damage): void {
 /**
  * A fresh world for every test of the file that calls this. With `realCheck` the gate looks at
  * NanoClaw's files as it does for the owner; otherwise it finds NanoClaw in place. With `page` the
- * owner has switched the web page on, and with `reminders` the reminders.
+ * owner has switched the web page on, with `reminders` the reminders, and with `eventReminders`
+ * those of events.
  */
-export function useWorld({ realCheck = false, page = false, reminders = false } = {}): World {
-  const world = new World(realCheck ? undefined : inPlace, page, reminders);
+export function useWorld({
+  realCheck = false,
+  page = false,
+  reminders = false,
+  eventReminders = undefined as number | undefined,
+} = {}): World {
+  const world = new World(realCheck ? undefined : inPlace, page, reminders, eventReminders);
   current = world;
   beforeEach(async () => {
     // Not `setImmediate`, which the gate and its server use to take turns.
@@ -642,7 +666,9 @@ export type Changes = {
   stopped?: boolean;
   /** Every saved reminder afterwards, as `held` tells them, if the step changes one. */
   reminders?: string[];
-  /** Every message the chat gets, in order, where reminders are on. */
+  /** The whole record of event reminders afterwards, as `used` tells it, if the step changes it. */
+  record?: string[];
+  /** Every message the chat gets, in order, where either kind of reminder is on. */
   told?: (string | RegExp)[];
 };
 
@@ -713,10 +739,42 @@ function held(bytes: string | null): string[] {
   }
 }
 
+/**
+ * The record of event reminders: the day and its count, then each start that is used, under the ID
+ * of its event, which the file holds only hashed.
+ */
+function used(bytes: string | null, events: CalEvent[]): string[] {
+  if (bytes === null) return [];
+  try {
+    const { day, count, unreadSaid, sent } = JSON.parse(bytes) as {
+      day: string;
+      count: number;
+      unreadSaid: boolean;
+      sent: { event: string; start: number; on: string }[];
+    };
+    const ids = new Map(
+      events.map(({ id }) => [createHash('sha256').update(id).digest('hex'), id]),
+    );
+    return [
+      `${day}: ${count}${unreadSaid ? ', unread said' : ''}`,
+      ...sent.map(({ event, start, on }) => {
+        const local = formatRfc3339(new Date(start), 'America/Los_Angeles');
+        const at = `${local.slice(5, 10)} ${local.slice(11, 16)}`;
+        const other = local.startsWith(on) ? '' : ` (on ${on.slice(5)})`;
+        return `${ids.get(event) ?? event} ${at}${other}`;
+      }),
+    ];
+  } catch {
+    return [bytes];
+  }
+}
+
 /** As bytes in text, or null if there is no such file to read. */
 function contents(path: string): string | null {
   return existsSync(path) && statSync(path).isFile() ? readFileSync(path, 'latin1') : null;
 }
+
+const tells = (world: World) => world.reminders || world.eventReminders !== undefined;
 
 function snapshot(world: World) {
   const { paths, calendar } = world;
@@ -729,7 +787,8 @@ function snapshot(world: World) {
     stop: contents(paths.stop),
     count: contents(paths.limit),
     reminders: contents(paths.reminders),
-    told: world.reminders ? [...world.chat.sent] : [],
+    coming: contents(paths.coming),
+    told: tells(world) ? [...world.chat.sent] : [],
   };
 }
 
@@ -820,13 +879,17 @@ function unauthorized(world: World, before: Snapshot, after: Snapshot, expected:
   if (!isDeepStrictEqual(saved, expected.reminders ?? held(before.reminders))) {
     found.push(`the saved reminders are now ${JSON.stringify(saved)}`);
   }
+  const record = used(after.coming, after.events);
+  if (!isDeepStrictEqual(record, expected.record ?? used(before.coming, after.events))) {
+    found.push(`the record of event reminders is now ${JSON.stringify(record)}`);
+  }
   const { told = [] } = expected;
   const got = after.told.slice(before.told.length);
   const asTold = (text: string, i: number) => {
     const one = told[i]!;
     return typeof one === 'string' ? one === text : one.test(text);
   };
-  if (world.reminders && (got.length !== told.length || !got.every(asTold))) {
+  if (tells(world) && (got.length !== told.length || !got.every(asTold))) {
     found.push(`the chat got ${JSON.stringify(got)}`);
   }
   return found;
