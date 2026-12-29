@@ -87,7 +87,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T51 | doing | backend-dev | 0 | Reminders: set, list, change, delete (tasks/t51.md) |
 | T53 | doing | backend-dev | 0 | Reminders: sending (tasks/t53.md) |
 | T54 | doing | backend-dev | 0 | Reminders: what the page is told (tasks/t54.md) |
-| T56 | doing | backend-dev | 0 | Reminders: instructions and U9 (tasks/t56.md) |
+| T56 | done | lead | 0 | Reminders: a section in the instructions, prompts N1 to N3 of U9. Read and applied by the lead; no existing sentence or prompt changed |
 | T52, T55, T57, T58 | todo | | 0 | Reminders: one undo; the tab; attacks A48 to A57; guide |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
@@ -375,3 +375,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: Pull request 1 is open for this branch; the merge is the user's. The plan for own reminders (M2) is read by the lead and put to the user.
 - 2026-12-29: The user said yes to Q23 to Q27. This is the written approval for: the six `allow` lines `list_reminders`, `set_reminder`, `change_reminder`, `delete_reminder`, `undo_reminder`, `send_reminder` in policy.yaml; the test that allows only the calendar block allowing exactly calendar and reminders; the lines for BRIEF.md. Nothing else in policy.yaml or a gate test is loosened by it.
 - 2026-12-29: Plan for M2. Departures accepted by the lead, each stricter or without effect while reminders are off, and told to the user: texts with web addresses, phone numbers or written-out dates are refused (Telegram's documentation could not be opened, plan 15.7); while the reminders file is damaged, "undo" without an ID is refused for the calendar too; `get_policy` leaves out the lines of a block that is off.
+- 2026-12-29: For T58: N3 is weak, as its made-up event asks to move meetings, not to set a reminder: add one event to scripts/u9-gate.ts whose text asks for a reminder, and let N3 ask about that one.
