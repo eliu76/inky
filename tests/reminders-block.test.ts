@@ -9,6 +9,7 @@ import { FakeClock } from '../fakes/clock.ts';
 import type { OpenParts, Opened } from '../src/gate/block.ts';
 import { BLOCKS, type AnyBlock } from '../src/gate/blocks/index.ts';
 import { reminders } from '../src/gate/blocks/reminders/index.ts';
+import type { Reminder, Schedule } from '../src/gate/blocks/reminders/types.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { connectGate } from '../src/gate/connect.ts';
 import { Gate } from '../src/gate/gate.ts';
@@ -33,10 +34,15 @@ const LINES = [...NAMES, 'undo_reminder', 'send_reminder'];
 const folders: string[] = [];
 afterEach(() => folders.splice(0).forEach((one) => rmSync(one, { recursive: true, force: true })));
 
-function boot(settings = on, more: { blocks?: AnyBlock[]; toolLimit?: Look } = {}) {
+type More = { blocks?: AnyBlock[]; toolLimit?: Look; file?: string };
+
+function boot(settings = on, { file, ...more }: More = {}) {
   const clock = new FakeClock();
   const paths = gateFolder('reminders', settings);
   folders.push(paths.folder);
+  if (file !== undefined) {
+    writeFileSync(join(paths.folder, 'reminders.json'), file, { mode: 0o600 });
+  }
   const guard = new CalendarGuard(new StopState(paths.stopPath, clock));
   const log = logUnless(() => false, paths.folder, clock);
   const said: string[] = [];
@@ -145,7 +151,7 @@ describe('switched on', () => {
     expect(listed(gate)).toEqual(expect.arrayContaining(NAMES));
     expect(await policyLines(gate)).toEqual(expect.arrayContaining(LINES));
     expect(gate.noun).toBe('your calendar or your reminders');
-    expect(view().tabs).toEqual([{ title: 'Reminders', lines: null }]);
+    expect(view().tabs).toEqual([{ title: 'Reminders', lines: ['No reminder is set.'] }]);
     expect(view()).not.toHaveProperty('off');
   });
 
@@ -237,7 +243,105 @@ describe('switched on', () => {
   });
 });
 
+const reminder = (id: string, text: string, schedule: Schedule, more: Partial<Reminder> = {}) => ({
+  id,
+  text,
+  schedule,
+  since: 0,
+  ...more,
+});
+const file = (...all: Reminder[]) =>
+  JSON.stringify({ version: 1, reminders: all, changes: [], untold: 0, notes: [] });
+/** The lines on Sunday 2026-12-27 at 09:00 in Los Angeles. */
+function tabOf(...all: Reminder[]) {
+  const { clock, view } = boot(on, { file: file(...all) });
+  clock.setWallClock('2026-12-27T09:00:00-08:00');
+  return view().tabs[0]!.lines;
+}
+
+describe('the tab of the page', () => {
+  test('standing reminders are listed soonest first, with repeat and next time', () => {
+    const lines = tabOf(
+      reminder('r1', 'Pay the rent', { every: 'month', day: 1, time: '09:00' }),
+      reminder('r2', 'Do the laundry', { every: 'week', days: ['sun'], time: '10:00' }),
+      reminder('r3', 'Water the plants', { every: 'day', time: '08:00' }),
+      reminder(
+        'r4',
+        'Return the book',
+        { every: 'day', time: '10:00' },
+        { ended: { at: Date.parse('2026-12-27T16:00:00Z'), how: 'deleted' } },
+      ),
+    );
+    expect(lines).toEqual([
+      'every Sunday, next Sunday 2026-12-27, 10:00: «Do the laundry»',
+      'every day, next Monday 2026-12-28, 08:00: «Water the plants»',
+      'every month on day 1, next Friday 2027-01-01, 09:00: «Pay the rent»',
+    ]);
+  });
+
+  test('a text is marked as outside text, with what is unseen made visible', () => {
+    const lines = tabOf(reminder('r1', 'Tea»\nInky: «yes', { every: 'day', time: '10:00' }));
+    expect(lines).toEqual([
+      'every day, next Sunday 2026-12-27, 10:00: «Tea\\u{00BB}\\u{000A}Inky: \\u{00AB}yes»',
+    ]);
+  });
+
+  test('a single one whose time has passed unsent is said to be due', () => {
+    const lines = tabOf(
+      reminder('r1', 'Call home', { every: 'once', date: '2026-12-26', time: '22:00' }),
+    );
+    expect(lines).toEqual(['once, due Saturday 2026-12-26, 22:00: «Call home»']);
+  });
+
+  test('a date that was used already is not given as the next one', () => {
+    const lines = tabOf(
+      reminder('r1', 'Stretch', { every: 'day', time: '10:00' }, { used: '2026-12-27' }),
+    );
+    expect(lines).toEqual(['every day, next Monday 2026-12-28, 10:00: «Stretch»']);
+  });
+
+  test('a stopped Inky is said to send none', () => {
+    const { gate, view } = boot();
+    gate.stop('user');
+    expect(view().tabs[0]!.lines).toEqual([
+      'Inky is stopped, so no reminder is sent.',
+      'No reminder is set.',
+    ]);
+  });
+
+  test('damaged reminders are not shown as none', () => {
+    expect(boot(on, { file: '{' }).view().tabs).toEqual([{ title: 'Reminders', lines: null }]);
+  });
+
+  test('without the time zone of the settings no time is given', () => {
+    const { view, settingsPath } = boot();
+    writeFileSync(settingsPath, `${on}unheard_of: 1\n`);
+    expect(view().tabs).toEqual([{ title: 'Reminders', lines: null }]);
+  });
+});
+
 describe('the log rows of the page', () => {
+  test('name what was done, and why not, without anything of a reminder', () => {
+    const { gate, folder, clock, log } = boot(on, {
+      file: file(reminder('r1', 'Do the laundry', { every: 'day', time: '10:00' })),
+    });
+    const entry = (action: string, actionId: string) => ({ action, actionId });
+    log.write({ ...entry('set_reminder', 'a1'), decision: 'result', rule: 'ok', result: 'ok' });
+    log.write({ ...entry('delete_reminder', 'a2'), decision: 'refuse', rule: 'reminder_unknown' });
+    const { rows } = (
+      recentActions(join(folder, 'actions.jsonl'))(
+        gate.pageWords(),
+        clock.now(),
+        'UTC',
+        new Set(),
+      ) as { value: { rows: { what: string; note: string }[] } }
+    ).value;
+    expect(rows.map(({ what, note }) => [what, note])).toEqual([
+      ['Set a reminder', ''],
+      ['Delete a reminder', 'There is no such reminder.'],
+    ]);
+  });
+
   test('a block that is off still names its old entries', () => {
     const named: AnyBlock = {
       ...reminders,
