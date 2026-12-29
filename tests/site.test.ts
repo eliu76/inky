@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { parse } from 'yaml';
 
 type Files = Record<string, string>;
 
@@ -191,5 +192,50 @@ describe('the public page (R48.3)', () => {
         'src/made-up.ts: refers to the public page',
       ]);
     }
+  });
+});
+
+/** An action pinned to a commit. */
+const pinned = (action: string) =>
+  expect.stringMatching(new RegExp(`^actions/${action}@[0-9a-f]{40}$`));
+
+// The whole workflow, so that no trigger, step, input, permission or secret is added unnoticed.
+test('the only workflow publishes the listed files, from main and by hand', () => {
+  const workflows = read('.github/workflows');
+  const path = '.github/workflows/publish-page.yml';
+  // Another workflow could publish too: whoever adds one has to look at this test.
+  expect(Object.keys(workflows)).toEqual([path]);
+
+  const listed = PUBLISHED.map((name) => `f:site/${name}`)
+    .sort()
+    .join(' ');
+  expect(parse(workflows[path]!)).toEqual({
+    name: 'Publish the public page',
+    on: 'workflow_dispatch',
+    permissions: {},
+    concurrency: { group: 'pages', 'cancel-in-progress': false },
+    jobs: {
+      build: {
+        if: "github.ref == 'refs/heads/main'",
+        'runs-on': 'ubuntu-latest',
+        permissions: { contents: 'read', pages: 'read' },
+        steps: [
+          { uses: pinned('checkout'), with: { 'persist-credentials': false } },
+          {
+            name: 'Stop unless site/ holds exactly the listed files',
+            run: `test "$(find site -mindepth 1 -printf '%y:%p\\n' | LC_ALL=C sort | tr '\\n' ' ')" = "${listed} "`,
+          },
+          { uses: pinned('configure-pages') },
+          { uses: pinned('upload-pages-artifact'), with: { path: 'site' } },
+        ],
+      },
+      deploy: {
+        needs: 'build',
+        'runs-on': 'ubuntu-latest',
+        permissions: { pages: 'write', 'id-token': 'write' },
+        environment: { name: 'github-pages', url: '${{ steps.deployment.outputs.page_url }}' },
+        steps: [{ id: 'deployment', uses: pinned('deploy-pages') }],
+      },
+    },
   });
 });
