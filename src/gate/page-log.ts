@@ -102,6 +102,7 @@ const REASONS = new Map([
   ['not_found', 'It was not found.'],
   ['conflict', 'It had been changed meanwhile.'],
   ['duplicate', 'It was there already.'],
+  ['needs_approval', 'Google wants its own confirmation for this.'],
   ['not_connected', 'Nothing is connected.'],
   ['late', 'It was too late to send it.'],
   ['quiet_hours', 'It was in the quiet hours.'],

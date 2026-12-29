@@ -59,7 +59,11 @@ export const VISIBILITY_NOT_RESTORED =
 /** For the user: this names a value the calendar had, which is outside text. */
 export function visibilityLost({ was }: { was: string | null }): string {
   const why =
-    was === null ? 'Inky did not record it' : `Inky does not know the value ${shortened(was)}`;
+    was === null
+      ? 'Inky did not record it'
+      : was === 'confidential'
+        ? `Google's new service has no value "confidential"`
+        : `Inky does not know the value ${shortened(was)}`;
   return `Visibility: the cancelled event's cannot be restored, because ${why}. The copy is private.`;
 }
 

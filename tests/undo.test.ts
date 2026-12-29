@@ -1295,6 +1295,14 @@ describe('a cancelled event comes back with its visibility', () => {
     expect(live()[0]).toMatchObject({ visibility: 'private' });
   });
 
+  test('confidential is not called unknown: the new service has no such value', async () => {
+    const WHY = `because Google's new service has no value "confidential". The copy is private.`;
+    await cancelled({ ...sam, visibility: 'confidential' });
+    await undo();
+    expect(question()).toContain(WHY);
+    expect(question()).not.toContain('does not know');
+  });
+
   test.each(['public', 'private'])('%s', async (visibility) => {
     await cancelled({ visibility });
     expect(stored()).toMatchObject({ visibility });
