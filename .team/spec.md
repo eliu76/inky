@@ -1337,7 +1337,7 @@ The table of rules needs no line: "Read my calendar: Allow" covers it.
 
 ## Public page about Inky (W2)
 
-**Status: approved to build on 2026-12-28 (Q20 and Q21: "Yes to both"). Publishing is not approved (R49), and the host is open (Q22).** The user wrote on 2026-12-28: "We also want public visibility hosted somewhere", and, asked whether that means a public page about Inky, their own page from anywhere, or both: "Both". This section is the first. The second is W3, with requirements and an approval of its own. "Decision" marks a choice made here by `pm`, which the user can change.
+**Status: approved to build on 2026-12-28 (Q20 and Q21: "Yes to both"). The host is GitHub Pages, by a workflow started by hand (Q22: yes, 2026-12-29). Publishing is not approved (R49).** The user wrote on 2026-12-28: "We also want public visibility hosted somewhere", and, asked whether that means a public page about Inky, their own page from anywhere, or both: "Both". This section is the first. The second is W3, with requirements and an approval of its own. "Decision" marks a choice made here by `pm`, which the user can change.
 
 **Building the page does not publish it.** Publishing needs a separate yes (R49).
 
@@ -1361,7 +1361,7 @@ Anybody with the address, above all people who hire for AI and agent engineering
 | Part | Text |
 |---|---|
 | Heading | "Inky" |
-| Introduction | "A personal assistant you message from your phone, with a gate of fixed rules between it and everything it does. It is a private project for one person, not a service. You cannot sign up for it." |
+| Introduction | "A personal assistant you message from your phone, with a gate of fixed rules between it and your accounts. It is a private project for one person, not a service. You cannot sign up for it." |
 | Label of the example | "Example: a made-up day. Nothing here is real, and this page is not connected to any Inky." |
 | "How the gate works" | "The assistant uses an AI model. The gate does not: it is ordinary code with fixed rules. It allows an action, asks first, or refuses. Anything not on its list is refused." |
 | | "Allowed: adding an event that only the user attends. After 20 changes within an hour, the gate asks about each further one." |

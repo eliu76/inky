@@ -71,7 +71,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T42 | done | lead | 0 | Public page (`site/`, 743 lines) and BRIEF lines. Every text read and compared, pictures looked at (web-design/public-*.png). Not published |
 | T43 | done | lead | 0 | Public page: check for private data and outside references (`tests/site.test.ts`), each rule with a planted made-up case, texts fixed word for word. It finds patterns, not every private fact: a person reads the page before publishing (R48.5) |
 | T44 | done | lead | 0 | Public page: hosts and publishing steps (public-page/hosts.md, publish.md). GitHub and Cloudflare from their documentation repositories; Netlify, the octopus story and the steps themselves unchecked |
-| T45 | blocked | user | 0 | Public page: the workflow that publishes only `site/` by hand, and publish.md in `docs/`. Waits for Q22 and for the merge to `main` |
+| T45 | doing | backend-dev | 0 | Public page: publishing workflow (by hand, only `site/`), `docs/publish.md`, one corrected sentence (tasks/t45.md) |
 | T37 | done | lead | 0 | Page: server, link, sign-in (`src/web/server.ts`, `src/page-link.ts`), the approved change of tests/boundary.test.ts exactly as in plan 14.4. Read and applied by the lead: 2972 pass, 1 skipped, 35 of 35 blocked. No page starts before T39. In the one review of W1; its limits for hanging connections and the cap of 64 are untested, for T40 and the review |
 | T39 | doing | frontend-dev | 0 | Page and gate together (tasks/t39.md) |
 | T40a | done | lead | 0 | Tests for rules of the page that no test held; no fault found in the code. 3033 pass, 1 skipped, 38 of 38 blocked; the new tests three times more without a failure |
@@ -351,3 +351,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-28: T39a: a block's tab stands beside "Today", not under "Not built yet"; accepted. The page's colours need Chrome 123, Safari 17.5 or newer.
 - 2026-12-29: The safety check (I2) is done with fakes: T28a to T33. The user confirms it with U11.
 - 2026-12-29: T44 found that GitHub's simple setting can publish only the whole repository or `docs/`, so a workflow started by hand is needed. It also found that the approved introduction ("a gate of fixed rules between it and everything it does") says too much: chat replies do not pass the gate. Put to the user, with a proposal; the line "Being built" changes when W1 is done.
+- 2026-12-29: The user: "yes to both": GitHub Pages with a workflow started by hand (Q22), and the introduction now says "between it and your accounts". Not a yes to publishing. Before that: W1 finished (the line "Being built"), the merge to `main` by the user, the octopus story checked, and the user's yes for that version.
