@@ -132,6 +132,7 @@ const APPROVED = [
   "A morning summary of the day's events, off until a time is set.",
   'A private page that shows the day, off until it is switched on. The example above follows its design.',
   'Reminders you ask for are built too, off until you switch them on.',
+  'Inky can also tell you shortly before an event in your calendar starts, off until you switch it on.',
   'All of this has been tested with fake services only. It is not yet proven with real accounts.',
   'Planned, not built',
   'Later: calling businesses, buying things and answering calls.',
