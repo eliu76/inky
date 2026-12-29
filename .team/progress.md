@@ -17,16 +17,16 @@ Updated 2026-12-29. Kept by the lead, updated when a milestone moves. Details: `
 | 7 | Final review and report | done | Every requirement has a PASS with evidence |
 | 9 | Morning summary | done, with fakes | Reviewed; the user sees it arrive on time |
 | 10 | Safety check: Inky notices a lost tool limit (I2) | done, with fakes | Reviewed, three attacks blocked, guide written; the user confirms it with U11 |
-| 11 | Web page, view-only (W1) | joined and working with fakes; attacks, guide and last review running | Joined, nine attacks blocked, reviewed, guide written |
-| 12 | Public page about Inky (W2) | built, publishing prepared, not online | Texts approved, built, checked; published only after a separate yes |
-| 8 | Your check with real accounts | yours | U1 to U9 in `docs/setup.md` |
+| 11 | Web page, view-only (W1) | done, with fakes | Reviewed, nine attacks blocked, guide written; the user confirms it with U12 |
+| 12 | Public page about Inky (W2) | built and reviewed, not online | Published only after the merge and a separate yes |
+| 8 | Your check with real accounts | yours | U1 to U12 in `docs/setup.md` |
 
 ## Goals now
 
 1. Reached: "stop" is never lost without a warning (T15a).
 2. Reached: the calendar is the first block, and Inky behaves as before, apart from three corrected wordings (B1 to B3, T20, T21).
-3. The user's check with real accounts (U1 to U11), when the user is ready.
-4. Reached: the morning summary (M1), with fakes. The safety check (I2) too. Now: the web page (W1).
+3. The merge into `main`, and the user's check with real accounts (U1 to U12), when the user is ready.
+4. Reached, with fakes: the morning summary (M1), the safety check (I2), the web page (W1). The public page (W2) is ready and not online.
 
 Reached: the setup guide puts the limits into the assistant (T15c); the personality (T16). Both proven from the source and with fakes; the user confirms them with U4 and U9.
 

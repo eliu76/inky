@@ -53,7 +53,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T25 | done | lead | 0 | Policy line, daily time, sending once, "stop", log, window (`src/gate/daily.ts`). Review: PASS, no fault in normal use; 5 rare items in the log below |
 | T26 | done | lead | 0 | Attacks A30 to A35 and the permitted day. Read and applied by the lead: 2877 pass, 1 skipped, 35 of 35 blocked |
 | T27 | done | lead | 0 | Setup guide and U10. Read and applied by the lead; docs only |
-| I2 | doing | lead | 0 | Safety check for the tool limit, small version (plan 13.10), approved by the user with the stricter expectation in tests/access.test.ts |
+| I2 | done | lead | 0 | Safety check for the tool limit, small version (plan 13.10). Built and reviewed with fakes, attacks A36 to A38; U11 with the real NanoClaw is the user's |
 | T28a | done | lead | 0 | The check itself, not wired (`src/tool-limit/`, 157 lines). Read and applied by the lead: 2883 pass, 1 skipped, 35 of 35 blocked. One gap goes into T31: "lost" must win when the folder cannot be read in full |
 | T29 | done | lead | 0 | The gate refuses unless the limit is confirmed (`tool-limit/watch.ts`). Reviewed with T30 |
 | T31 | done | lead | 0 | `pnpm run confirm`, and "lost" wins over "cannot read". Reviewed with T30 |
@@ -62,7 +62,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T33 | done | lead | 0 | Setup guide for the safety check and U11 (`docs/setup.md`). Read by the lead against `notices.ts` and `confirm.ts`: 2991 pass, 1 skipped, 35 of 35 blocked. Steps with the real NanoClaw untried (U11) |
 | F3 | done | lead | 0 | Step 8 of the guide restarts the assistant before the check and says what the `grep` shows; the Telegram test trims as the gate does. Checked against the source of NanoClaw: 2830 pass, 1 skipped, 29 of 29 blocked |
 | D1 | done | frontend-dev | 0 | Reviewer PASS. Four minor touch-ups to do before the web UI uses the logo |
-| W1 (web UI) | doing | lead | 0 | First page, only to view: design B with tabs, requirements R36 to R44, plan section 14, the exception in tests/boundary.test.ts approved |
+| W1 (web UI) | done | lead | 0 | The user's page, view-only, design B with tabs (R36 to R44). Built and reviewed with fakes, attacks A39 to A47; U12 is the user's |
 | T35 | done | lead | 0 | Page: types, rows from the log (`src/gate/page-log.ts`, 280 lines, much of it sentences), lines in `BRIEF.md`. Read and applied by the lead: 2936 pass, 1 skipped, 35 of 35 blocked. In the one review of W1 |
 | T38 | done | lead | 0 | Page: HTML, CSS and scripts on made-up data (`web/`, 1,400 lines, 750 planned). Read, looked at and applied by the lead. In the one review of W1 |
 | T39a | done | lead | 0 | Page: tabs from one table, room for blocks' tabs, corrections of the look. Read and applied by the lead: 2993 pass, 1 skipped, 35 of 35 blocked. `web/` 1,373 lines (1,399 before): most of it is the approved look |
@@ -79,7 +79,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T41 | done | lead | 0 | Page: guide and U12 (`docs/setup.md`), README. Read by the lead; 3037 pass, 1 skipped, 38 of 38 blocked. Untried: WSL2, a Windows browser, Safari, Edge, a phone |
 | T46 | done | lead | 1 | Page: all points of the review and the guide corrected, each with a test or browser check that failed without it. Read by the lead, who ran the browser check: 32 ok. 3048 pass, 1 skipped, 47 of 47 blocked |
 | T47 | done | lead | 0 | Public page: the private page now stands under "What is built"; docs/publish.md follows |
-| Final pass | doing | reviewer | 0 | The whole branch, above all what changed since the last final pass: M1, I2 with T30b, W1 with T46, W2 |
+| Final pass | done | reviewer | 0 | The whole branch at 8c294a0: PASS for the merge. 3048 pass, 1 skipped, 47 of 47 blocked three times in a row, 32 browser checks; summary, page, tool-limit check, "stop", unwritable log and restart tried at the same time ("stop" 5 ms) |
+| T48 | doing | backend-dev | 0 | Last small corrections: a line missing in step 4 of the guide, README wording, .gitignore, leftovers |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -361,3 +362,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: The lead had accepted the rows "Waiting for your answer" after a lost connection; the review shows that R37.2 and R38.4 say otherwise. Corrected with T46.
 - 2026-12-29: W1 is built with fakes. The public page's line "Being built" moves to "What is built" as the approved spec foresaw (assumption 4); the wording is shown to the user before publishing.
 - 2026-12-29: The octopus story: agrees with search results of several news sites and Wikipedia (Inky, male, National Aquarium of New Zealand, Napier, public in April 2016); no page could be opened here.
+- 2026-12-29: Without a lasting test, measured once by the reviewers: contrast (R42.4, R50.2), widths and focus of the public page (R46.3, R50.1, R50.3). Never run: the guide's ways out of a lost or unconfirmed limit (R35.2, R35.3), a real screen reader, WSL2, the publishing workflow.
+- 2026-12-29: The final pass notes that `.team/` quotes the user's messages word for word in a public repository. Nothing secret in them; put to the user.
