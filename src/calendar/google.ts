@@ -6,14 +6,9 @@
 //
 // After a failed write there are two answers only. A kind other than `unknown_result` says that it is
 // certain that nothing changed; anything short of certain is `unknown_result`. Nothing is retried.
-//
-// Not `fetch`: Node's sends a request again by itself after a 421, and "stop" may have arrived in
-// between. `http.request` writes a request once, on a connection opened for it alone, and follows
-// no redirect, answers no challenge and speaks no HTTP/2. It uses no proxy of the environment.
 
-import http, { type IncomingMessage } from 'node:http';
-import https from 'node:https';
 import { z } from 'zod';
+import { GoogleError, safeAddress, sendOnce, textOf } from '../google/http.ts';
 import { tooManyMarksAt } from '../marks.ts';
 import { parseRfc3339 } from '../time.ts';
 import type { Clock } from '../types.ts';
@@ -171,75 +166,6 @@ function nextTurn(): Promise<void> {
   return queue;
 }
 
-type Outgoing = {
-  method: string;
-  headers: Record<string, string>;
-  body?: string;
-  /** The time limit of the whole exchange, the reply's body included. */
-  signal: AbortSignal;
-};
-
-/**
- * Sends one request, at once, and gives the reply when its head is there. It is never sent again.
- * Rejects with `false` only if it cannot have left this computer: there was no connection yet.
- */
-function exchange(
-  url: URL,
-  { method, headers, body, signal }: Outgoing,
-  open: Set<http.ClientRequest>,
-): Promise<IncomingMessage> {
-  return new Promise((resolve, reject) => {
-    const secure = url.protocol === 'https:';
-    let connected = false;
-    const failed = () => reject(connected);
-    const length = body === undefined ? {} : { 'content-length': String(Buffer.byteLength(body)) };
-    const request = (secure ? https : http).request(url, {
-      method,
-      headers: { ...headers, ...length },
-      // A new connection, so that none that the server has closed meanwhile is ever written to.
-      agent: false,
-      // Whatever the environment says.
-      rejectUnauthorized: true,
-      signal,
-    });
-    request.on('socket', (socket) => {
-      socket.once(secure ? 'secureConnect' : 'connect', () => (connected = true));
-    });
-    open.add(request);
-    request.on('close', () => open.delete(request));
-    request.on('response', resolve);
-    request.on('error', failed);
-    // Some endings, such as an unasked-for change of protocol, come without an error.
-    request.on('close', failed);
-    request.end(body);
-  });
-}
-
-/** The bytes of a reply as text. Throws if it is cut off, too long or too slow. */
-async function textOf(response: IncomingMessage, limit: number): Promise<string> {
-  const chunks: Buffer[] = [];
-  let length = 0;
-  // Leaving the loop early drops the connection, and with it the rest of the body.
-  for await (const chunk of response as AsyncIterable<Buffer>) {
-    length += chunk.byteLength;
-    if (length > limit) throw new CalendarError('too_large');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-/** Only https, or plain http to this computer itself, and nothing hidden in the address. */
-function address(value: string): string {
-  const url = URL.canParse(value) ? new URL(value) : undefined;
-  const loopback = url && (url.hostname === '[::1]' || /^127(\.\d+){3}$/.test(url.hostname));
-  const safe = url && (url.protocol === 'https:' || (url.protocol === 'http:' && loopback));
-  if (!safe || url.username || url.password || url.search || url.hash) {
-    // Without the address: it might hold a secret.
-    throw new Error('the calendar address must be https, or http to a loopback address');
-  }
-  return url.href;
-}
-
 /** As one part of a path. "." and ".." would be read as steps through it. */
 const isSegment = (value: string) => value !== '' && value !== '.' && value !== '..';
 
@@ -265,7 +191,7 @@ export class GoogleCalendar implements CalendarConnection {
   #timeoutMs: number;
   #access?: { token: string; until: number };
   /** The requests whose exchange has not ended. */
-  #open = new Set<http.ClientRequest>();
+  #open: Parameters<typeof sendOnce>[2] = new Set();
   #closed = false;
 
   constructor(options: GoogleOptions) {
@@ -279,9 +205,9 @@ export class GoogleCalendar implements CalendarConnection {
     this.#credentials = { clientId, clientSecret, refreshToken };
     this.#beforeRequest = beforeRequest;
     this.#clock = clock;
-    const base = address(options.baseUrl ?? GOOGLE_BASE_URL).replace(/\/*$/, '/');
+    const base = safeAddress(options.baseUrl ?? GOOGLE_BASE_URL).replace(/\/*$/, '/');
     this.#events = `${base}calendars/${encodeURIComponent(calendarId)}/events`;
-    this.#tokenUrl = address(options.tokenUrl ?? GOOGLE_TOKEN_URL);
+    this.#tokenUrl = safeAddress(options.tokenUrl ?? GOOGLE_TOKEN_URL);
     this.#timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
   }
 
@@ -491,7 +417,7 @@ export class GoogleCalendar implements CalendarConnection {
     for (const [name, value] of Object.entries(query)) {
       if (value !== undefined) url.searchParams.set(name, value);
     }
-    const outgoing: Outgoing = {
+    const outgoing = {
       method,
       headers: {
         authorization: `Bearer ${access}`,
@@ -499,16 +425,16 @@ export class GoogleCalendar implements CalendarConnection {
         ...(ifMatch === undefined ? {} : { 'if-match': ifMatch }),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(this.#timeoutMs),
+      timeoutMs: this.#timeoutMs,
     };
     const writes = method !== 'GET';
 
     // No `await` between this and the send.
     if (this.#closed) throw new CalendarError('unreachable');
     this.#beforeRequest();
-    const sending = exchange(url, outgoing, this.#open);
+    const sending = sendOnce(url, outgoing, this.#open);
 
-    let response: IncomingMessage;
+    let response: Awaited<typeof sending>;
     try {
       response = await sending;
     } catch (maybeSent) {
@@ -524,7 +450,7 @@ export class GoogleCalendar implements CalendarConnection {
       // The status of an error is known even if its text is not.
       if (!ok) return { status, text: '' };
       if (writes) throw new CalendarError('unknown_result');
-      throw error instanceof CalendarError ? error : new CalendarError('unreachable');
+      throw new CalendarError(error instanceof GoogleError ? 'too_large' : 'unreachable');
     }
   }
 
@@ -533,7 +459,7 @@ export class GoogleCalendar implements CalendarConnection {
     const cached = this.#access;
     if (cached && this.#clock.monotonicMs() < cached.until) return cached.token;
     const { clientId, clientSecret, refreshToken } = this.#credentials;
-    const outgoing: Outgoing = {
+    const outgoing = {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: new URLSearchParams({
@@ -542,13 +468,13 @@ export class GoogleCalendar implements CalendarConnection {
         refresh_token: refreshToken,
         grant_type: 'refresh_token',
       }).toString(),
-      signal: AbortSignal.timeout(this.#timeoutMs),
+      timeoutMs: this.#timeoutMs,
     };
     const asked = this.#clock.monotonicMs();
 
     if (this.#closed) throw new CalendarError('unreachable');
     this.#beforeRequest('token_refresh');
-    const sending = exchange(new URL(this.#tokenUrl), outgoing, this.#open);
+    const sending = sendOnce(new URL(this.#tokenUrl), outgoing, this.#open);
 
     let kind: CalendarErrorKind = 'unreachable';
     try {
