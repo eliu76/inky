@@ -222,7 +222,7 @@ Task ID: REQ-8. This is an addition to `BRIEF.md`, approved by the user on 2026-
 
 ### R13. Personality and proactivity
 
-Task IDs: REQ-3, REQ-4. The user asked on 2026-12-26 for the assistant "to be friendly, etc. and proactive". "Etc." is read as: warm, brief, a little playful, honest and helpful. It is not read as permission to do more without asking.
+Task IDs: REQ-3, REQ-4. The user asked on 2026-12-26 for the assistant to be friendly and proactive, among other things. "Other things" is read as: warm, brief, a little playful, honest and helpful. It is not read as permission to do more without asking.
 
 **Status, from the user's answers of 2026-12-26:**
 
@@ -432,9 +432,9 @@ All tasks are backend; there is no custom app. Each includes its own tests. Deci
 
 ## After Phase 1: email, schedules and proactive help
 
-**Status: the direction and the order are approved by the user. Building is NOT approved: each step still needs the user's approval before it is built.** Task IDs: REQ-6, REQ-7. Nothing here changes Phase 1. The user wrote on 2026-12-26: "i also want inky to be able to read emails, gather important information from them, create scheculdes, being proactive, etc. make sure thats in the plan as well".
+**Status: the direction and the order are approved by the user. Building is NOT approved: each step still needs the user's approval before it is built.** Task IDs: REQ-6, REQ-7. Nothing here changes Phase 1. The user wishes, on 2026-12-26: reading email, gathering what matters, making schedules and being proactive in the plan.
 
-Asked Q6 to Q9, the user answered on 2026-12-26: "i want to be able to reply to emails eventually too. but that can be later, with permission of the user obviously. user will decide which emails to read, we just need to provide options. 2. yesa. 3. yes. 4. yes". The answers are recorded one by one at the end of this section. Every limit and number below is a proposal.
+Asked Q6 to Q9, the user answered on 2026-12-26, in short: wants to reply to email later, with permission, and decides which mail is read from options given; 2: yes, A; 3: yes; 4: yes. The answers are recorded one by one at the end of this section. Every limit and number below is a proposal.
 
 ### Goal
 
@@ -651,20 +651,20 @@ Assumptions:
 **Answered on 2026-12-26**
 
 - **Q6.** "Which mail may Inky read: only mail with a label you choose (A), or your whole inbox except blocked kinds such as sign-in codes (B)?" **Answered: "user will decide which emails to read, we just need to provide options".** Neither A nor B is fixed. Inky offers the options in R15, and the user chooses.
-- **Q7.** "After Inky has read an email, should every calendar change in that conversation need a code, even if only you attend (A), or should it act right away as it does now (B)?" **Answered: "yesa".** Read as A, a code for every calendar change (G5).
+- **Q7.** "After Inky has read an email, should every calendar change in that conversation need a code, even if only you attend (A), or should it act right away as it does now (B)?" **Answered: yes, A.** Read as A, a code for every calendar change (G5).
 - **Q8.** "The AI model service would see the text of the mail Inky reads. Is that all right for the mail you allow?" **Answered: "yes".** This covers the mail the user allows, after checking how long the service keeps it (R15.8).
 - **Q9.** "After Phase 1, should the order be morning summary, web page, email, then calls and purchases?" **Answered: "yes".** The order is approved. Building each step is not.
 
-**Also asked for by the user:** "i want to be able to reply to emails eventually too. but that can be later, with permission of the user obviously". This is R20.
+**Also asked for by the user:** replies to email later, with the user's permission. This is R20.
 
-**Answered on 2026-12-27** ("yes to the AI line, and replies after purchases")
+**Answered on 2026-12-27** (yes to the AI line, and replies come after purchases)
 
 - **Q10.** "Should every email reply that Inky drafts end with a line saying that an AI helped write it?" **Answered: yes.** The line is in R20.11.
 - **Q11.** "Should email replies come after purchases (A), or right after reading email and before calls (B)?" **Answered: A**, after purchases.
 
 ## Later abilities: room for blocks
 
-**Status: a proposal. Nothing here is built without the user's yes, and each new ability needs a yes of its own.** Written on 2026-12-28. The user asked to "build room for further functionality with this assitant, open blocks that we can fit in pieces later", and for Inky "to be quick and responsive". R1 to R20 are unchanged.
+**Status: a proposal. Nothing here is built without the user's yes, and each new ability needs a yes of its own.** Written on 2026-12-28. The user asked to build room for later abilities, as open blocks, and for Inky to be quick. R1 to R20 are unchanged.
 
 **Terms.** A **block** is one ability with everything it needs, such as the calendar. The **common part** is what every block uses: the gate's decisions, approvals, "stop", the limit, the log and the chats. The **test block** is a made-up block that exists only in the tests, to prove the rules below.
 
@@ -854,7 +854,7 @@ All are backend. The architect may split them further.
 
 ## Morning summary (step 9)
 
-**Status: the user asked for it on 2026-12-28: "Build the morning summary next." The user approved the policy line (Q15) and the lines for `BRIEF.md` (Q16) in writing on 2026-12-28.** Task ID: M1. This is the summary half of R14, made exact. R14.1 to R14.5 and G8 to G10 apply and are not repeated. "Decision" marks a choice made here by `pm`, which the user can change.
+**Status: the user asked for it on 2026-12-28: the morning summary next. The user approved the policy line (Q15) and the lines for `BRIEF.md` (Q16) in writing on 2026-12-28.** Task ID: M1. This is the summary half of R14, made exact. R14.1 to R14.5 and G8 to G10 apply and are not repeated. "Decision" marks a choice made here by `pm`, which the user can change.
 
 ### Goal
 
@@ -1128,11 +1128,11 @@ All are backend except T33, which is only the guide. Each brings few tests, with
 
 ## Web page, first version (W1)
 
-**Status: approved by the user on 2026-12-28 (Q17), with the lines for `BRIEF.md` below.** Asked "may I build that first page, only for viewing and only on Inky's computer, and add it to the project brief?", the user wrote: "Go ahead. We also want public visibility hosted somewhere". The second sentence is open (Q19) and is not part of this version. Task ID: W1.
+**Status: approved by the user on 2026-12-28 (Q17), with the lines for `BRIEF.md` below.** Asked "may I build that first page, only for viewing and only on Inky's computer, and add it to the project brief?", the user wrote: go ahead, and something public is wanted too. The second sentence is open (Q19) and is not part of this version. Task ID: W1.
 
-The look is design B, "The watch log": "I like B more. Have tabs and such on the side as well for certain tasks that I mentioned last night that we'll implement in the future". The drawing decides the look; this section decides what is shown. Where the drawing shows more, such as the title or guest of a question, this section holds.
+The look is design B, "The watch log", with side tabs for the later tasks, as the user chose. The drawing decides the look; this section decides what is shown. Where the drawing shows more, such as the title or guest of a question, this section holds.
 
-Earlier words of the user, also on 2026-12-28: "there should also be a clean and functional UI web page", and "It should take inspiration from grok bot and pickle UI. But make it unique. Your suggestion seems okay". Inky runs on the user's Windows computer, in WSL2. "Decision" marks a choice made here by `pm`, which the user can change.
+Earlier wishes of the user, also on 2026-12-28: a clean web page that works well, with a look inspired by Grok Bot and Pickle but its own. Inky runs on the user's Windows computer, in WSL2. "Decision" marks a choice made here by `pm`, which the user can change.
 
 ### Goal
 
@@ -1315,7 +1315,7 @@ The table of rules needs no line: "Read my calendar: Allow" covers it.
 
 - **Q17.** May this first page be built as described, with the lines above in `BRIEF.md`? **Answered on 2026-12-28: "Go ahead."**
 - **Q18.** Is it enough that the page opens only on Inky's computer for now? **Yes for this version ("Go ahead"). What comes after it is Q19.**
-- **Q19. Answered on 2026-12-28: "Both", that is (a) and (b).** (a) is task W2, (b) is task W3; each gets its own requirements and approval, and R40.2 stays until then. You wrote: "We also want public visibility hosted somewhere". Which of these do you mean? It does not hold up this version. Nothing is hosted or published before your answer.
+- **Q19. Answered on 2026-12-28: "Both", that is (a) and (b).** (a) is task W2, (b) is task W3; each gets its own requirements and approval, and R40.2 stays until then. You wrote: something public, hosted somewhere, is wanted too. Which of these do you mean? It does not hold up this version. Nothing is hosted or published before your answer.
 
 | Reading | What it would show, and to whom | Risk | What it would need |
 |---|---|---|---|
@@ -1337,7 +1337,7 @@ The table of rules needs no line: "Read my calendar: Allow" covers it.
 
 ## Public page about Inky (W2)
 
-**Status: approved to build on 2026-12-28 (Q20 and Q21: "Yes to both"). The host is GitHub Pages, by a workflow started by hand (Q22: yes, 2026-12-29). Publishing is not approved (R49).** The user wrote on 2026-12-28: "We also want public visibility hosted somewhere", and, asked whether that means a public page about Inky, their own page from anywhere, or both: "Both". This section is the first. The second is W3, with requirements and an approval of its own. "Decision" marks a choice made here by `pm`, which the user can change.
+**Status: approved to build on 2026-12-28 (Q20 and Q21: "Yes to both"). The host is GitHub Pages, by a workflow started by hand (Q22: yes, 2026-12-29). Publishing is not approved (R49).** The user wrote on 2026-12-28: something public, hosted somewhere, is wanted too, and, asked whether that means a public page about Inky, their own page from anywhere, or both: "Both". This section is the first. The second is W3, with requirements and an approval of its own. "Decision" marks a choice made here by `pm`, which the user can change.
 
 **Building the page does not publish it.** Publishing needs a separate yes (R49).
 

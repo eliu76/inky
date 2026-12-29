@@ -41,7 +41,7 @@ Ideas so far, none decided:
 
 ## Room for more (the user's wish, 2026-12-28)
 
-In the user's words: "i want us to build room for further functionality with this assitant, open blocks that we can fit in pieces later. things like: shopping online, finding movies to watch based on letterboxed, reminders to do laundry, restaurant reservations and recommendations based on viral trends or reviews, planning a trip, nutrition and meal prep, fitness, just to name a few of the top of my head".
+In short: room for later abilities: shopping, films, reminders, restaurants, trips, meals and fitness, as open blocks.
 
 This asks for room, not yet for any of these features. Next, as soon as a review ends and an agent is free:
 
@@ -51,7 +51,7 @@ This asks for room, not yet for any of these features. Next, as soon as a review
 
 ## Speed (the user's wish, 2026-12-28)
 
-In the user's words: "run things in parallel if you can. this needs to be a high speed effort. inky itself also needs to be quick and responsive."
+In short: work in parallel and fast; Inky itself is to be quick too.
 
 **The work:** both agent places stay filled. `pm` and `architect` run side by side, and cleanup parts without a file in common too. Going above two at once needs the user's yes, as the team's rules (`.claude/agents/orchestrator.md`) say two.
 
