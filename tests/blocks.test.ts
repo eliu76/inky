@@ -191,6 +191,7 @@ describe('the common part and the blocks are apart (R21.4)', () => {
     ['gate/blocks/films/index.ts', "await import('../calendar/read.ts');"],
     ['gate/blocks/films/index.ts', "import type { CalEvent } from '../../../calendar/types.ts';"],
     ['gate/blocks/calendar/read.ts', "import { G } from '../../../calendar/google.ts';"],
+    ['gate/blocks/calendar/read.ts', "import { sendOnce } from '../../../google/http.ts';"],
     ['gate/blocks/calendar/read.ts', "import { T } from '../../../chat/telegram.ts';"],
     ['gate/blocks/calendar/read.ts', "import https from 'node:https';"],
     ['gate/blocks/calendar/read.ts', "import { createServer } from 'node:net';"],

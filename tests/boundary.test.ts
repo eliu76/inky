@@ -10,7 +10,7 @@ import { TelegramChat } from '../src/chat/telegram.ts';
 
 const source = fileURLToPath(new URL('../src', import.meta.url));
 /** The only files that may use the network. */
-const NETWORK = ['calendar/google.ts', 'chat/telegram.ts'];
+const NETWORK = ['chat/telegram.ts', 'google/http.ts'];
 /**
  * All that src/ may import from outside itself: these packages, and of each only these values.
  * A type may be any of a listed module. A new entry is added here only after a review.
@@ -152,6 +152,8 @@ function onlyServes(node: ts.ImportDeclaration): boolean {
 }
 
 const isCalendar = (path: string) => path.split(sep).join('/').startsWith('calendar/');
+/** What sends to Google, which only the calendar's connections may use. */
+const isGoogle = (path: string) => /^google(\/|$)/.test(path.split(sep).join('/'));
 
 /**
  * The one file of the calendar folder that other files may get values from. So that it can hand on
@@ -345,6 +347,9 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
       }
       const calendar = to !== undefined && isCalendar(to);
       if (calendar && !allowed) report('imports the calendar');
+      if (to !== undefined && isGoogle(to) && !/^(calendar|google)\//.test(file)) {
+        report('imports Google');
+      }
       return calendar;
     };
 
@@ -638,7 +643,7 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['gate/gate.ts', "import timers from 'node:timers';"],
     ['gate/write.ts', "import { setTimeout as wait } from 'timers/promises';"],
     ['gate/write.ts', "const { setTimeout: wait } = await import('node:timers/promises');"],
-    ['calendar/google.ts', "import { setImmediate } from 'node:timers';"],
+    ['google/http.ts', "import { setImmediate } from 'node:timers';"],
     ['server/mcp.ts', "export * from 'node:timers/promises';"],
     ['gate/gate.ts', 'const signal = AbortSignal.timeout(200);'],
     ['gate/gate.ts', "const signal = AbortSignal['timeout'](200);"],
@@ -710,8 +715,8 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['server/mcp.ts', "import all from 'node:process';"],
     ['server/mcp.ts', "import { Session } from 'node:inspector';"],
     ['gate/log.ts', 'record[other](url);'],
-    ['calendar/google.ts', '(globalThis as any)[name](url);'],
-    ['calendar/google.ts', 'globalThis.fetch(url);'],
+    ['google/http.ts', '(globalThis as any)[name](url);'],
+    ['google/http.ts', 'globalThis.fetch(url);'],
     ['gate/gate.ts', 'globalThis.structuredClone({});'],
     ['gate/gate.ts', 'globalThis["queueMicrotask"](run);'],
     ['gate/run.cjs', '(function () { return this; })();'],
@@ -734,7 +739,14 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['main.ts', "import { open } from 'node:sqlite';"],
     ['main.ts', "import { readFile } from 'fs';"],
     ['main.ts', "import { run } from 'node:test';"],
-    ['calendar/google.ts', "import { connect } from 'node:tls';"],
+    ['google/http.ts', "import { connect } from 'node:tls';"],
+    ['calendar/google.ts', "import https from 'node:https';"],
+    ['main.ts', "import { sendOnce } from './google/http.ts';"],
+    ['gate/connect.ts', "import { sendOnce } from '../google/http.ts';"],
+    ['gate/write.ts', "import type { GoogleError } from '../google/http.ts';"],
+    ['server/mcp.ts', "export * from '../google/http.ts';"],
+    ['web/server.ts', "const google = await import('../google/http.ts');"],
+    ['chat/telegram.ts', "import { sendOnce } from '../google';"],
     ['chat/telegram.ts', "import { exec } from 'node:child_process';"],
     ['chat/telegram.ts', 'export function post(body: string) {}'],
     ['chat/telegram.ts', 'export const post = () => {};'],
@@ -861,7 +873,9 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['main.ts', 'serveAssistant(assistantApi(gate), path);'],
     ['server/mcp.ts', "import { createServer, type Socket } from 'node:net';"],
     ['server/stop-socket.ts', "import { createServer, type Socket } from 'node:net';"],
-    ['calendar/google.ts', 'const signal: AbortSignal = AbortSignal.timeout(200);'],
+    ['google/http.ts', 'const signal: AbortSignal = AbortSignal.timeout(200);'],
+    ['calendar/google.ts', "import { sendOnce } from '../google/http.ts';"],
+    ['google/signin.ts', "import { sendOnce } from './http.ts';"],
     ['server/mcp.ts', "import { Server } from '@modelcontextprotocol/sdk/server/index.js';"],
     ['gate/gate.ts', 'structuredClone({}); queueMicrotask(run); items[0]; items["a b"];'],
     ['gate/read.ts', 'const mine = guests.filter((guest) => guest.self === true);'],
