@@ -65,6 +65,7 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 | Buy anything | Ask me every time, with item, total and seller |
 | Subscriptions, money transfers, contracts, passwords | Refuse |
 | Send me the morning summary | Allow once a day, at the time I set, never from 21:00 to 07:00 |
+| Remind me of an event in my calendar | Allow, at most 5 messages a day, the time before it that I set, never from 21:00 to 07:00 |
 | Set, change or delete my own reminders | Allow, with undo, and tell me. Ask me for times from 21:00 to 07:00 |
 | Send me a reminder I set | Allow, at the time I set |
 
@@ -112,6 +113,13 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 - [ ] A missed one comes late and says so. "stop" switches them off
 
 **Done when** for 14 days every reminder came once, at its time or marked as late, and all attacks on it fail.
+
+### Phase 1f: Reminders of events
+
+- [ ] A message before an event starts, off until I set how long before
+- [ ] At most 5 a day, quiet hours, and "stop" switches it off
+
+**Done when** for 14 days every event that should have a reminder got one before it started, none came twice or in quiet hours, and all attacks on it fail.
 
 ### Phase 2: Calling businesses for me
 
