@@ -94,7 +94,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T58 | done | lead | 0 | Reminders: guide, README, U14, a stronger N3. Read and applied by the lead. Proposal for the public page, for the user: add "Reminders you ask for are built too, off until you switch them on. They have not been tried with real services." |
 | T59 | done | lead | 0 | Reminders: the undo question says what a yes does; "$ABC" refused after a mark, as "/stop" is (stricter than the pattern in plan 15.7). Read and applied by the lead |
 | T60 | review | reviewer | 0 | Reminders: repairs applied and read by the lead: 3379 pass, 1 skipped, 57 of 57 blocked, 51 browser checks ok. An undo of a text keeps a waiting reminder; the last 31 used dates are kept |
-| T61 | doing | simplifier | 0 | Reminders: shorter and better placed (tasks/t61.md), then the last review |
+| T61 | review | reviewer | 0 | Reminders: `change.ts` (498 lines) split by job into carry-out, problems, list and change; 39 lines more in all, accepted for the clearer places. Read and applied by the lead: 3379 pass, 57 of 57 blocked. Last review: tasks/m2-final.md |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
