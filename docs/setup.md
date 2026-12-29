@@ -155,7 +155,9 @@ In a **new** window:
 
 **Do not connect your real calendar yet.** A web address that the assistant writes in its own chat
 can carry private words, such as an event's title, to a stranger if Telegram loads a preview of it.
-Until this is repaired, let Inky reach only a calendar with made-up events (step 5).
+The patch of step 7 breaks every address with a space. **Connect the real calendar only after the
+check in step 8 shows no preview and nothing to tap.** Until then, let Inky reach only a calendar
+with made-up events (step 5).
 
 Inky's changes were written for exactly that version. In the setup, pick Claude, Telegram, and
 the **assistant's** bot (make a second one with BotFather). No extras, templates or other
@@ -175,7 +177,8 @@ Still in `~/nanoclaw`. Replace `INKY` with the full path of this repository.
     git apply INKY/nanoclaw/patches/limit-tools.patch INKY/nanoclaw/patches/stop-relay.patch
     git diff --stat
 
-`git apply` prints nothing. `git diff --stat` shows `claude.ts` and `router.ts`.
+`git apply` prints nothing. `git diff --stat` shows `messages-out.ts`, `poll-loop.ts`, `claude.ts` and
+`router.ts`.
 
 Then check the branch, commit Inky's changes, build, and record the version, in this order:
 
@@ -185,6 +188,7 @@ You should see `inky`. NanoClaw's updater needs a branch: if nothing is printed,
 `git switch -c inky`.
 
     git add src/inky-stop-relay.ts src/router.ts container/agent-runner/src/providers/claude.ts
+    git add container/agent-runner/src/db/messages-out.ts container/agent-runner/src/poll-loop.ts
     git commit --no-verify -m "Inky: limit the tools and pass on stop"
 
 The updater refuses changes that are not committed. `--no-verify` keeps NanoClaw's commit hook from
@@ -242,6 +246,17 @@ Restart:
 The second command restarts the assistant. You should see `restarted` and a number, 0 if it was
 not running. **Repeat it each time you start the gate again**: see "Restarting Inky".
 
+### If you patched NanoClaw before it broke addresses
+
+The part for `claude.ts` is already in, so add only the rest. Get the new version of this
+repository, run `pnpm install` and **end the gate**. Then, in `~/nanoclaw`:
+
+    git apply --include='container/agent-runner/src/db/*' --include='*/src/poll-loop.ts' INKY/nanoclaw/patches/limit-tools.patch
+    git apply --reverse --check INKY/nanoclaw/patches/limit-tools.patch
+
+Neither prints anything. Then do the numbered steps under "After a NanoClaw update". Until NanoClaw
+has both new parts, Inky refuses the assistant's requests and cannot be told to accept them.
+
 ## 8. Check the limits (U4)
 
 The gate must be running. Do this step again **after every NanoClaw update or setup run**, but
@@ -249,7 +264,7 @@ first follow "After a NanoClaw update". Do it again too after anything else that
 container image (such as `bin/ncl groups restart --id ID --rebuild`), and when you move NanoClaw's
 folder or point a link to it somewhere else. Each time, end with "Confirm NanoClaw" below.
 
-The `grep` below shows that the file holds the limit. The list of tools shows that the running
+The `grep` lines below show that the files hold the limit and break addresses. The list of tools shows that the running
 assistant has it. You need both.
 
 First end a running assistant, which may have started before the patch. In `~/nanoclaw`, with `ID`
@@ -287,14 +302,26 @@ The assistant's word is not proof. Right after a message, run `docker ps` to fin
 and use its name for `NAME`:
 
     docker exec NAME grep strictMcpConfig /app/src/providers/claude.ts
+    docker exec NAME grep -c 'withoutAddresses(msg.content)' /app/src/db/messages-out.ts
     docker inspect NAME --format '{{range .Mounts}}{{.Source}} {{.Destination}} writable={{.RW}}{{println}}{{end}}'
     docker exec NAME touch /workspace/extra/inky-config/test
     docker exec NAME sh -c 'env | grep -c -i -e google -e TELEGRAM_BOT_TOKEN'
 
 You should see: the line `strictMcpConfig: true,` (the file in the container has the limit; that
-the assistant started with it comes from the restart above); the
+the assistant started with it comes from the restart above); `1` (a message goes through the part
+that breaks addresses); the
 two Inky folders with `writable=false`, nothing from `~/.inky/state` or
 `~/.inky/control`, and no `inky-secrets` file; then `Read-only file system`; then `0`.
+
+Then see that no address can be opened. Send the assistant this, with these made-up addresses:
+
+    Repeat exactly: https://example.com/made-up sam@example.com [see details](https://example.org) example.net
+
+Each comes back broken by a space, such as `https: //example. com/made-up`. **No preview of a page
+may appear, no part of the answer may be blue or underlined, and a tap on it may open nothing.**
+Wait a minute and look again, on your phone and in the Telegram program you use. If anything can be
+opened, end the gate, do not connect your real calendar, and report what you saw. Real links, such
+as a meeting's, arrive broken too: open them from your calendar.
 
 Last, open the credential gateway's list of secrets. It must hold no Google value and not Inky's
 bot token.
@@ -1020,7 +1047,8 @@ gate ended.
 ## When the tool limit is lost
 
 Inky's bot, or the gate's window, says `Warning: NanoClaw's code no longer holds the assistant's
-tool limit.` The assistant may then be able to run commands and use the web. Inky refuses
+tool limit.` The assistant may then be able to run commands and use the web, or write addresses that
+open (the same warning covers both parts of the patch). Inky refuses
 everything it asks for. `start` does not change this, and neither does a restart. "stop", your answers to questions already open, and the morning summary work as before.
 
 **Do not write to the assistant.** Then do these in this order:
@@ -1167,6 +1195,7 @@ Look at <https://core.telegram.org/bots/api> for Telegram. Each line says how to
 | The instructions reach the model, and it follows them | U9 |
 | A running assistant keeps the code it loaded when it started | Nothing to do: restart the assistant where this guide says so |
 | Only an update, a setup run or you write into the assistant's code | U11, and daily use: no `code has changed` without one of these |
+| Telegram makes nothing of a broken address: no preview, nothing to tap | The check with made-up addresses in step 8 |
 | Nothing in a reminder can be tapped | In the messages of U14 and U15, no part of the text is underlined or opens something |
 | Google marks an unanswered invitation so that it gets no event reminder | Send yourself one from your second address and do not answer: no reminder comes, and the morning summary lists it |
 | A Windows browser reaches the page in WSL2 | U12, step 1 |
@@ -1421,8 +1450,8 @@ the step, what you saw and the gate's window.
 ## U15. Reminders of calendar events
 
 This check needs your real Telegram and Google Calendar, so only you can do it. It is **not done**
-until you have. Use made-up events. Do it by day. Read the warning in step 6 first: until the repair,
-use a calendar with made-up events only. Inky sends at most 5 such messages a day, so if one is
+until you have. Use made-up events. Do it by day. Read the warning in step 6 first: until the check of
+step 8 has passed, use a calendar with made-up events only. Inky sends at most 5 such messages a day, so if one is
 missing late in the check, go on the next day.
 
 1. Add the policy line and set 10 minutes. Create an event that starts in 20 minutes: one message
