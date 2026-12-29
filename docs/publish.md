@@ -47,8 +47,7 @@ Is the sentence about the octopus right? Check it in a source you trust. It has 
 
 Open `README.md` on the same branch, at "Where it stands". Compare it with the page's "What is
 built" and "Planned, not built". Nothing may be called built that is not, and nothing finished may
-still be called planned. The line about the private page is not in the README: ask whether that
-page is finished. If anything differs, stop and have the page corrected first.
+still be called planned. If anything differs, stop and have the page corrected first.
 
 ## 4. Switch Pages on (first time only)
 
