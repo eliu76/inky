@@ -150,6 +150,7 @@ test('one timeline: what was, the line, what waits, what is on, what comes', () 
   const found = (id: string) => words(parts[id]).match(/«[^»]+»|first|third|fourth|sooner|later/g);
   expect(found('older')).toEqual(['first']);
   expect(found('recent')).toEqual(['«over»', 'third', 'fourth']);
+  expect(words(parts.recent)).toContain('Calendar, over');
   expect(words(parts['more-label'])).toBe('1 earlier');
   expect(words(parts.now)).toBe('Now |12:00');
   expect(words(parts.count)).toBe('2 things need your OK.');
@@ -180,6 +181,25 @@ test('without a connection the state is unknown and no question is shown', () =>
   expect(lost).not.toMatch(/secret|Inky is on|need/);
   const tomorrow = all(shown(data, { lost: '12:00', now: at('12:00') + 86_400_000 }));
   expect(tomorrow).not.toMatch(/lunch|December/);
+});
+
+test('without a connection no row is said to wait, nor to be of today after midnight', () => {
+  const waiting: Row = {
+    ...action('09:00', 'asked'),
+    outcome: 'waiting',
+    label: 'Waiting for your answer',
+  };
+  const earlier = { ...action('08:00', 'before'), date: '2026-12-27' };
+  const value = { rows: [earlier, waiting], older: false, damaged: 0 };
+  const data = view({ actions: { ok: true, value } });
+  expect(words(shown(data).recent)).toContain('Waiting for your answer');
+  const lost = shown(data, { lost: '12:00' });
+  expect(words(lost.recent)).toContain('No result recorded');
+  expect(words(lost.recent)).not.toContain('Waiting');
+  expect(words(lost.recent)).not.toContain('28 Dec');
+  const later = shown(data, { lost: '12:00', now: at('12:00') + 86_400_000 });
+  expect(words(later['past-head'])).toBe('Earlier');
+  expect(words(later.recent)).toMatch(/27 Dec.*before.*28 Dec.*asked/);
 });
 
 test('outside text stays text', () => {

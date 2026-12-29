@@ -82,12 +82,12 @@ page.on('pageerror', (error: Error) => broken.push(error.message));
 page.on('console', (message: any) => message.type() === 'error' && broken.push(message.text()));
 await page.clock.install({ time: clock.now() });
 
-const seen = () => page.evaluate('document.body.innerText') as Promise<string>;
+const seen = (tab = page) => tab.evaluate('document.body.innerText') as Promise<string>;
 /** Not `waitForFunction`, which the page's own policy refuses. */
-async function has(words: string) {
-  for (let n = 0; !(await seen()).includes(words); n++) {
+async function has(words: string, tab = page) {
+  for (let n = 0; !(await seen(tab)).includes(words); n++) {
     if (n === 100) throw new Error(`the page does not say ${words}`);
-    await page.waitForTimeout(100);
+    await tab.waitForTimeout(100);
   }
 }
 const picture = (name: string, fullPage = true) =>
@@ -97,12 +97,22 @@ async function polled() {
   await page.waitForResponse((response: any) => response.url().includes('/view'));
   await page.waitForTimeout(100);
 }
-async function signIn() {
-  const link = newLink(layout(home), clock);
-  await page.goto('about:blank');
-  await page.goto(link);
-  await has('Times are');
+/** Also in a tab that already shows the page, where only the part after "#" changes. */
+async function follow(link: string, tab = page) {
+  const answered = tab.waitForResponse((response: any) => response.url().endsWith('/signin'));
+  await tab.goto(link);
+  await answered;
 }
+async function signIn(tab = page) {
+  await follow(newLink(layout(home), clock), tab);
+  await has('Times are', tab);
+  assert.equal(tab.url(), `${ADDRESS}/`, 'the token stays in the address');
+}
+/** As the browser does when the tab goes out of sight, or comes back. */
+const hide = (hidden: boolean) =>
+  page.evaluate(`Object.defineProperty(document, 'hidden', { configurable: true, value: ${hidden} });
+    document.dispatchEvent(new Event('visibilitychange'))`);
+const announced = () => page.locator('#announce').textContent();
 /** Past the minute in which the day is read once, and the page loaded anew. */
 async function reread(words: string) {
   clock.advance(61_000);
@@ -131,8 +141,7 @@ try {
   await page.goto(ADDRESS);
   await has('You are not signed in.');
   await picture('01-signed-out');
-  await page.goto('about:blank');
-  await page.goto(`${ADDRESS}/#k=wrong`);
+  await follow(`${ADDRESS}/#k=wrong`);
   await has('That link did not work.');
   await picture('02-link-failed');
 
@@ -286,6 +295,8 @@ try {
   check('no event is left after "stop"', !(await seen()).includes('Meeting 1'));
   await picture('10-stopped');
   await chat.asUser('start');
+  await has('Inky reads your calendar again within a minute.');
+  check('after "start" nothing is said to have failed', !(await seen()).includes('could not read'));
   calendar.offline = true;
   await reread('I could not read your calendar');
   await picture('11-calendar-unread');
@@ -323,6 +334,65 @@ try {
   gate = await startGate({ ...parts, chat });
   await signIn();
 
+  // A hidden tab asks nothing. Meanwhile the gate restarts and a second tab signs in.
+  await has('Times are');
+  await hide(true);
+  let polls = 0;
+  const count = (request: any) => request.url().includes('/view') && polls++;
+  page.on('request', count);
+  await page.waitForTimeout(4500);
+  check('a hidden page asks nothing', polls === 0, polls);
+  await gate.close();
+  gate = await startGate({ ...parts, chat });
+  const second = await context.newPage();
+  await signIn(second);
+  const stored = () => second.evaluate("localStorage.getItem('inky-key')");
+  const newer = await stored();
+  await hide(false);
+  await polled();
+  check('a refused key takes no newer one with it', (await stored()) === newer);
+  check('and the tab takes the newer one up', (await seen()).includes('Times are'));
+  page.off('request', count);
+  await second.close();
+  await has('Times are');
+
+  // An answer from before "stop" that arrives after the one from after it.
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let holding!: () => void;
+  const caught = new Promise<void>((resolve) => (holding = resolve));
+  await page.route(
+    '**/view*',
+    async (route: any) => {
+      const response = await route.fetch();
+      holding();
+      await released;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  await caught;
+  await chat.asUser('stop');
+  await hide(false);
+  await has('Inky is stopped');
+  release();
+  await page.waitForTimeout(300);
+  check('a late answer replaces no newer one', (await seen()).includes('Inky is stopped'));
+  await chat.asUser('start');
+  await has('Inky is on');
+
+  // A browser that the gate no longer knows: nothing of the day or the news stays in the page.
+  await create('With Sam once more', 20, ['Sam']);
+  await has('needs your OK');
+  check('a question is announced', /needs your OK/i.test((await announced())!), await announced());
+  await gate.close();
+  gate = await startGate({ ...parts, chat });
+  await has('You are not signed in.');
+  const kept = (await page.locator('#app').textContent()) as string;
+  check('signed out, the page holds no day', !/\d\d:\d\d|With Sam/.test(kept), kept);
+  check('and no news', (await announced()) === '', await announced());
+  await signIn();
+
   await create('With Sam again', 20, ['Sam']);
   await has('needs your OK');
   await gate.close();
@@ -334,10 +404,12 @@ try {
     (await page.locator('#announce').innerText()) === 'No connection to Inky.',
   );
   await picture('16-lost');
+  await page.clock.fastForward(11_000);
+  check('news is not kept', (await announced()) === '', await announced());
 
   check(
     'nothing is asked of another computer',
-    asked.every((url) => url.startsWith(`${ADDRESS}/`) || url === 'about:blank'),
+    asked.every((url) => url.startsWith(`${ADDRESS}/`)),
     asked.filter((url) => !url.startsWith(`${ADDRESS}/`)),
   );
   // The refused sign-in and the requests to the gate that has ended are reported as errors.

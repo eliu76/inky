@@ -243,14 +243,33 @@ function dayPart(view, events, now) {
 }
 
 /**
+ * The rows of an old answer: without a connection no question is known to be open, and `date`, if
+ * the day has changed since, is that of the rows that were of that day.
+ */
+function lastHeard(actions, date) {
+  if (!actions.ok) return actions;
+  const unanswered = { outcome: 'no_result', label: 'No result recorded' };
+  const rows = actions.value.rows.map((one) => ({
+    ...one,
+    ...(one.outcome === 'waiting' && unanswered),
+    date: one.date ?? date,
+  }));
+  return { ok: true, value: { ...actions.value, rows } };
+}
+
+/**
  * `view` is Inky's last answer, or null before the first. `now` is the time on Inky's clock, `lost`
  * the time since which Inky has said nothing, or '', and `narrow` is a narrow window.
  */
 export function page(view, { now, lost, narrow }) {
   const zone = view?.timeZone;
   // A day read before midnight is not today's.
-  const stale = lost && view && calendarDate(now, zone) !== calendarDate(view.now, zone);
-  const shown = stale ? { ...view, day: { kind: 'none', say: 'The day has changed.' } } : view;
+  const heardOn = view && calendarDate(view.now, zone);
+  const stale = lost && view && calendarDate(now, zone) !== heardOn;
+  const old = lost &&
+    view && { ...view, actions: lastHeard(view.actions, stale ? heardOn : undefined) };
+  if (stale) old.day = { kind: 'none', say: 'The day has changed.' };
+  const shown = old || view;
   const events = shown?.day.kind === 'read' ? shown.day.events : [];
   return {
     ...statePart(shown, lost),

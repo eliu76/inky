@@ -6,6 +6,7 @@ const POLL_MS = 2000;
 const TICK_MS = 1000;
 const LOST_MS = 15_000;
 const TIMEOUT_MS = 5000;
+const NEWS_MS = 10_000;
 const KEY = 'inky-key';
 
 const byId = (id) => document.getElementById(id);
@@ -14,6 +15,8 @@ const narrowWindow = matchMedia('(max-width: 599px)');
 // The link holds its token after the "#", which no request sends. It leaves the address at once.
 const link = new URLSearchParams(location.hash.slice(1)).get('k');
 if (link) history.replaceState(null, '', location.pathname);
+// A link opened in this tab changes only that part, so nothing would load.
+addEventListener('hashchange', () => location.hash.startsWith('#k=') && location.reload());
 
 let key = localStorage.getItem(KEY);
 let opened = true;
@@ -21,6 +24,10 @@ let last = null;
 let heardAt = performance.now();
 let lostSince = '';
 let waiting;
+let forgetNews;
+/** The polls sent, and the newest of them that was answered. */
+let polls = 0;
+let answered = 0;
 
 /** What a screen reader is told: a change of the state, a new question, a lost connection. */
 const told = { state: null, questions: new Set(), lost: false };
@@ -127,7 +134,11 @@ function announce(lost) {
       told.questions.add(id);
     }
   }
-  if (news.length > 0) byId('announce').textContent = news.join(' ');
+  if (news.length === 0) return;
+  byId('announce').textContent = news.join(' ');
+  // News that stays would be found when it no longer holds.
+  clearTimeout(forgetNews);
+  forgetNews = setTimeout(() => (byId('announce').textContent = ''), NEWS_MS);
 }
 
 function render() {
@@ -155,10 +166,18 @@ function showSignedIn(signedIn) {
 }
 
 function signOut() {
-  localStorage.removeItem(KEY);
   key = null;
   last = null;
+  // The hidden page keeps nothing of the day.
+  render();
+  byId('announce').textContent = '';
   showSignedIn(false);
+}
+
+/** `old` was refused. Another tab may have signed in since: its key stays, and is taken up. */
+function refused(old) {
+  if (localStorage.getItem(KEY) === old) localStorage.removeItem(KEY);
+  key = localStorage.getItem(KEY);
 }
 
 const ask = (path, method, authorization) =>
@@ -171,11 +190,19 @@ const ask = (path, method, authorization) =>
 async function poll() {
   clearTimeout(waiting);
   if (!key || document.hidden) return;
+  const sent = key;
+  const number = ++polls;
   try {
-    const response = await ask(opened ? '/view?opened=1' : '/view', 'GET', `Bearer ${key}`);
-    if (response.status === 401) return signOut();
-    if (response.ok) {
-      last = await response.json();
+    const response = await ask(opened ? '/view?opened=1' : '/view', 'GET', `Bearer ${sent}`);
+    if (response.status === 401) {
+      refused(sent);
+      if (!key) return signOut();
+    }
+    const view = response.ok && (await response.json());
+    // An older answer that arrives late does not replace a newer one.
+    if (view && key && number > answered) {
+      answered = number;
+      last = view;
       heardAt = performance.now();
       opened = false;
     }
