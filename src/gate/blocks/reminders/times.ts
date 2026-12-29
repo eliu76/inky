@@ -62,6 +62,33 @@ export const latestUpTo = (schedule: Schedule, ms: number, zone: string) =>
 export const nextAfter = (schedule: Schedule, ms: number, zone: string) =>
   find(schedule, ms, zone, 1, (at) => at > ms);
 
+const clockTime = (at: number, zone: string): string => {
+  const { hour, minute } = toLocal(new Date(at), zone);
+  return [hour, minute].map((part) => String(part).padStart(2, '0')).join(':');
+};
+
+/** A single reminder at the first whole minute from `ms` on. */
+export function onceAt(ms: number, zone: string): Schedule {
+  const at = Math.ceil(ms / 60_000) * 60_000;
+  const date = localDate(new Date(at), zone);
+  const time = clockTime(at, zone);
+  // Zero except for the second of a clock time that occurs twice.
+  const shiftMs = at - atTime(date, time, zone).getTime();
+  return { every: 'once', date, time, ...(shiftMs ? { shiftMs } : {}) };
+}
+
+/**
+ * When it comes next after `ms`, leaving out a date already used. A single one has one time, which
+ * can have passed while it waits to be sent.
+ */
+export function comingAt(schedule: Schedule, ms: number, zone: string, used?: string): number {
+  if (schedule.every === 'once') {
+    return atTime(schedule.date, schedule.time, zone).getTime() + (schedule.shiftMs ?? 0);
+  }
+  const next = nextAfter(schedule, ms, zone)!;
+  return used && next.date <= used ? nextAfter(schedule, next.at, zone)!.at : next.at;
+}
+
 /** From 21:00 to 07:00. */
 export const isNight = (time: string): boolean => time >= '21:00' || time < '07:00';
 
@@ -76,9 +103,6 @@ export function repeatInWords(schedule: Schedule): string {
 
 /** "Sunday 2027-01-03, 10:00". */
 export function whenInWords(at: number, zone: string): string {
-  const instant = new Date(at);
-  const date = localDate(instant, zone);
-  const { hour, minute } = toLocal(instant, zone);
-  const time = [hour, minute].map((part) => String(part).padStart(2, '0')).join(':');
-  return `${NAMES.get(weekdayOf(date))} ${date}, ${time}`;
+  const date = localDate(new Date(at), zone);
+  return `${NAMES.get(weekdayOf(date))} ${date}, ${clockTime(at, zone)}`;
 }
