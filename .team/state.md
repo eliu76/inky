@@ -115,7 +115,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | EM | doing | architect | 0 | Reading email: Q39 (suggestions on the user's page) and Q40 (build, with the three policy lines) answered yes; Q38 (own mailbox) open, the user first wants to know how others do it (tasks/em-others.md). The mail connection waits for it |
 | CM | doing | lead | 0 | Calendar through Google's MCP server: plan section 17 read by the lead. Order: CM1 and CM5; CM2; CM3 and CM4; the user's check U17; CM6; CM7. Waits for the user: 17.8 |
 | CM1 | blocked | the user | 0 | Shared sign-in and sender for Google: two patches (cm1.patch, cm1-signin.patch), read by the lead; `close()` added to the interface. The developer's run: 3759 pass, 1 skipped, 68 of 68 blocked. Applied after the user's yes to the lines in `tests/boundary.test.ts` |
-| CM2 | doing | backend-dev | 0 | MCP client and fake server, on top of CM1 in its own copy (tasks/cm2.md) |
+| CM2 | review | reviewer | 0 | MCP client and fake server (cm2.patch), read by the lead. The developer's run: 3854 pass, 1 skipped, 68 of 68 blocked. Review with CM1: tasks/cm2-review.md. Not applied before CM1 |
 | CM5 | doing | backend-dev | 0 | Gate: a second look right before a write, ID from the reply, R7.14 (tasks/cm5.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
