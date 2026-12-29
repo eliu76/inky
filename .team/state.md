@@ -82,7 +82,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | Final pass | done | reviewer | 0 | The whole branch at 8c294a0: PASS for the merge. 3048 pass, 1 skipped, 47 of 47 blocked three times in a row, 32 browser checks; summary, page, tool-limit check, "stop", unwritable log and restart tried at the same time ("stop" 5 ms) |
 | T48 | done | lead | 0 | Last small corrections after the final pass. Read and applied by the lead: 3048 pass, 1 skipped, 47 of 47 blocked |
 | M2 | doing | lead | 0 | Own reminders: R51 to R58 approved, plan section 15 read by the lead. Rounds: T49+T50; T51, T53, T54, T56; T52+T55; T57+T58; one review over T50 to T53, then a final pass |
-| T49 | doing | backend-dev | 0 | Reminders: keeping them, repeats, next time (tasks/t49.md) |
+| T49 | done | lead | 0 | Reminders: the saved file and the next time (`blocks/reminders/{types,times,store}.ts`, `gate/saved.ts`, 326 lines). Read and applied by the lead: 3106 pass, 1 skipped, 47 of 47 blocked. To be reviewed with T50 to T53 |
 | T50 | doing | backend-dev | 0 | Reminders: the second block, seams, policy lines, off by default (tasks/t50.md) |
 | T51 to T58 | todo | | 0 | Reminders: plan 15.8 |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
