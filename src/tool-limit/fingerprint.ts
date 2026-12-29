@@ -22,7 +22,7 @@ const CALL_LINE =
   "content: msg.kind === 'system' ? decorateContent(msg) : withoutAddresses(msg.content),";
 const BLOCK_FROM = '// Inky: no addresses, from here.';
 const BLOCK_TO = '// Inky: to here.';
-const BLOCK_HASH = 'a1d2dc8c729319a8d9f0a3192f7412851b8928b29567c2ddd868de219cdfbd33';
+const BLOCK_HASH = '282a73bf18cba389b4746b6f4c2d946f95f7bee39f263fb28971eb014e87d3be';
 
 type Entry = { path: string; kind: 'file' | 'folder' };
 

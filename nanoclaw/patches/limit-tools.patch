@@ -1,8 +1,8 @@
 diff --git a/container/agent-runner/src/db/messages-out.ts b/container/agent-runner/src/db/messages-out.ts
-index e24fa95..4c32e93 100644
+index e24fa95..658ae0e 100644
 --- a/container/agent-runner/src/db/messages-out.ts
 +++ b/container/agent-runner/src/db/messages-out.ts
-@@ -75,6 +75,51 @@ function decorateContent(msg: WriteMessageOut): string {
+@@ -75,6 +75,53 @@ function decorateContent(msg: WriteMessageOut): string {
    return changed ? JSON.stringify(payload) : msg.content;
  }
  
@@ -22,6 +22,8 @@ index e24fa95..4c32e93 100644
 +      .replace(/</g, '‹')
 +      // A link behind a label, and a reference definition.
 +      .replace(/\](?=[(:])/g, '] ')
++      // The first marks of a line can only open an emphasis, so there the space goes before them.
++      .replace(/^([^*_~\n]*[^*_~ \t\n][@.:\u3002\uFF0E\uFF61\uFE52\u2024])([*_~]{1,3})(?=[\p{L}\p{N}].*\2)/gmu, '$1 $2')
 +      // An "@", or a dot, a look-alike of it or a colon, with more of the word behind it, but not
 +      // as in 3.50 or 10:30. The space goes after marks of emphasis, so that they still work.
 +      .replace(/[^ \t\n]+/g, (word) => {
@@ -54,7 +56,7 @@ index e24fa95..4c32e93 100644
  function messageRow(message: OutboundMessage): MessageOutRow {
    return {
      id: message.id,
-@@ -101,7 +146,8 @@ export function writeMessageOut(msg: WriteMessageOut): Promise<number> {
+@@ -101,7 +148,8 @@ export function writeMessageOut(msg: WriteMessageOut): Promise<number> {
      platformId: msg.platform_id,
      channelType: msg.channel_type,
      threadId: msg.thread_id,
@@ -65,7 +67,7 @@ index e24fa95..4c32e93 100644
  }
  
 diff --git a/container/agent-runner/src/poll-loop.ts b/container/agent-runner/src/poll-loop.ts
-index b145138..2572025 100644
+index b145138..3699e99 100644
 --- a/container/agent-runner/src/poll-loop.ts
 +++ b/container/agent-runner/src/poll-loop.ts
 @@ -6,7 +6,7 @@ import {
@@ -92,7 +94,7 @@ index b145138..2572025 100644
      try {
        const content = JSON.parse(message.content) as { text?: unknown; operation?: unknown };
 -      return content.operation === undefined && typeof content.text === 'string' && content.text.trim() === body;
-+      return content.operation === undefined && typeof content.text === 'string' && content.text.trim() === noAddresses(body);
++      return content.operation === undefined && typeof content.text === 'string' && content.text.trim() === noAddresses(body).trim();
      } catch {
        return false;
      }

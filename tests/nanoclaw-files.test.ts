@@ -47,7 +47,7 @@ const code = (lines: string[]) => lines.filter((line) => line !== '' && !line.st
 // NanoClaw is not here, so a wrong context line cannot be seen by applying. These are the patches
 // as last proven with `git apply` on the pinned commit. After a change, prove it again first.
 test.each([
-  ['limit-tools.patch', 'dfd6d8e4f5361bfda766d3b6b80151f433aa5c45bd8bb08a26937fb37d835056'],
+  ['limit-tools.patch', 'be261bf029d5e6d49fd7b33eb7d26d1ce33fcb9dee1766e5f794fa2c57226a38'],
   ['stop-relay.patch', 'd73ac44dea4caec5de72271c0e4942abbbee1d2b4e21d742b8ae106d117ec8f6'],
 ])('%s is as it was when it last applied', (patch, digest) => {
   const found = createHash('sha256').update(file(`nanoclaw/patches/${patch}`));
@@ -76,7 +76,7 @@ describe('limit-tools.patch', () => {
     expect(code(loop.added)).toEqual([
       "import { getUndeliveredMessages, noAddresses, writeMessageOut, type MessageOutRow } from './db/messages-out.js';",
       'const content = JSON.stringify({ text: noAddresses(body) });',
-      "return content.operation === undefined && typeof content.text === 'string' && content.text.trim() === noAddresses(body);",
+      "return content.operation === undefined && typeof content.text === 'string' && content.text.trim() === noAddresses(body).trim();",
     ]);
     expect(loop.removed).toHaveLength(3);
   });

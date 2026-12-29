@@ -163,7 +163,7 @@ describe('noAddresses', () => {
     }
   });
 
-  test.each(['.', '@', ':', 'a.', '.*', 'a#', 'a ', '1.', '\n', 'a-\n'])(
+  test.each(['.', '@', ':', 'a.', '.*', 'a#', 'a ', '1.', '\n', 'a-\n', 'a.**a', '.*a'])(
     'takes about linear time over %j repeated',
     (piece) => {
       const text = `a${piece.repeat(200_000)}`;
@@ -201,6 +201,28 @@ describe('noAddresses', () => {
   test('keeps bold text that ends a sentence inside a line', () => {
     expect(noAddresses('**Done.**Next')).toBe('**Done.** Next');
   });
+
+  test.each([
+    ['Status:**ok**', 'Status: **ok**'],
+    ['完成了。**明天**见', '完成了。 **明天**见'],
+    // Marks that may close an emphasis stay with what they close.
+    ['**完成了。**明天**见', '**完成了。** 明天**见'],
+    ['**It is done.**Next, **then**', '**It is done.** Next, **then**'],
+  ])('keeps the emphasis in %j', (written, sent) => {
+    expect(noAddresses(written)).toBe(sent);
+  });
+
+  test.each(['```\nx\n```', 'Here:\n```\nx\n```', 'see example.com'])(
+    'is known again when %j is repeated',
+    (body) => {
+      const line = /return content\.operation === undefined.*;/.exec(added)![0];
+      const repeats = new Function('content', 'body', 'noAddresses', line);
+      for (const sent of [body, `  ${body}\n`]) {
+        expect(repeats({ text: noAddresses(sent) }, body, noAddresses), sent).toBe(true);
+      }
+      expect(repeats({ text: noAddresses(`${body} more`) }, body, noAddresses)).toBe(false);
+    },
+  );
 
   test('takes every text of a message, not the IDs of one', () => {
     const message = {
