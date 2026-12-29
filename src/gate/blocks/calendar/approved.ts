@@ -2,12 +2,13 @@
 
 import { parseRfc3339 } from '../../../time.ts';
 import type { GateResponse } from '../../../types.ts';
+import { notAsked } from '../../asked.ts';
 import { UNCHANGED, type OpenParts } from '../../block.ts';
 import { decide } from '../../decide.ts';
 import type { Approved, Executor, Prepared, Ruled } from '../../gate.ts';
 import { loadPolicy, type Policy } from '../../policy.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
-import { notAsked, questionContext } from './carry-out.ts';
+import { questionContext } from './carry-out.ts';
 import { fingerprint } from './event.ts';
 import type { FrozenProposal, Proposal } from './operations.ts';
 import { findOverlaps, NO_OVERLAPS, overlapNote, type Overlaps } from './overlaps.ts';

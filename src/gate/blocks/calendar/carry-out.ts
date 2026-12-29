@@ -2,6 +2,7 @@
 // is sent at once, or the user is asked.
 
 import type { GateResponse } from '../../../types.ts';
+import { notAsked, PENDING } from '../../asked.ts';
 import { UNCHANGED, type BlockContext } from '../../block.ts';
 import type { Ruled } from '../../gate.ts';
 import { limitRule, type Limited, type Place } from '../../limit.ts';
@@ -11,7 +12,7 @@ import { MAX_FIELD } from './bounds.ts';
 import type { Proposal } from './operations.ts';
 import { overlapNote, type Overlaps } from './overlaps.ts';
 import { withNote, type OneWrite } from './perform.ts';
-import { refused, type Problem } from './problems.ts';
+import type { Problem } from './problems.ts';
 import { summarise, type QuestionContext } from './question.ts';
 import type { ReadOnlyCalendar } from './read.ts';
 import { storedEvent, type Target } from './target.ts';
@@ -112,33 +113,6 @@ export async function runDirect(
     eventId,
   });
   return logged ? response : withNote(response, 'The result could not be written to the log.');
-}
-
-const PENDING =
-  "Nothing has been changed yet. The question is in the user's approval chat and can be answered for 15 minutes.";
-
-export function notAsked(reason: string, stopped: boolean): Problem {
-  if (reason === 'too_many_open') {
-    const message = `Too many questions are waiting for an answer. ${UNCHANGED}`;
-    return refused('too_many_open', message);
-  }
-  if (reason === 'log_unavailable') {
-    return refused('log_unavailable', `The action log cannot be written. ${UNCHANGED}`);
-  }
-  if (stopped || reason === 'stopped') return refused('stopped', `Inky is stopped. ${UNCHANGED}`);
-  if (reason === 'shutting_down') {
-    const message = `Inky is shutting down, so the question was not sent. ${UNCHANGED}`;
-    return refused('chat_unavailable', message);
-  }
-  if (reason === 'message_too_long') {
-    const message = `The question is too long for the approval chat, so it was not asked. ${UNCHANGED}`;
-    return refused('chat_unavailable', message);
-  }
-  if (reason === 'chat_unavailable') {
-    const message = `The question could not be delivered to the user. ${UNCHANGED}`;
-    return refused('chat_unavailable', message);
-  }
-  return refused('internal_error', `The question ended before it could be answered. ${UNCHANGED}`);
 }
 
 /** Asks the user about a proposal. Nothing is changed by this. */
