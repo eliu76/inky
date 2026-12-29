@@ -116,7 +116,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | CM | doing | lead | 0 | Calendar through Google's MCP server: plan section 17 read by the lead. Order: CM1 and CM5; CM2; CM3 and CM4; the user's check U17; CM6; CM7. Waits for the user: 17.8 |
 | CM1 | blocked | the user | 0 | Shared sign-in and sender for Google: two patches (cm1.patch, cm1-signin.patch), read by the lead; `close()` added to the interface. The developer's run: 3759 pass, 1 skipped, 68 of 68 blocked. Applied after the user's yes to the lines in `tests/boundary.test.ts` |
 | CM2 | blocked | the user | 0 | MCP client and fake server: review PASS together with CM1, no blocker or major. Four small findings in CM2b. Applied after CM1 |
-| CM2b | doing | backend-dev | 0 | The four small findings (tasks/cm2b.md) |
+| CM2b | blocked | the user | 0 | The four small findings repaired (cm2b.patch), read by the lead. The developer's run: 3931 pass, 1 skipped, 68 of 68 blocked. Applied after CM2 |
 | CM4 | doing | backend-dev | 0 | Adapter for the calendar's MCP server, in its own copy on top of CM1 and CM2 (tasks/cm4.md) |
 | CM5 | review | reviewer | 0 | Gate: second look, ID from the reply, R7.14. Applied and read by the lead: 3799 pass, 1 skipped, 68 of 68 blocked. Review: tasks/cm5-review.md |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
