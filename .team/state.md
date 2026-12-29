@@ -75,7 +75,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T37 | done | lead | 0 | Page: server, link, sign-in (`src/web/server.ts`, `src/page-link.ts`), the approved change of tests/boundary.test.ts exactly as in plan 14.4. Read and applied by the lead: 2972 pass, 1 skipped, 35 of 35 blocked. No page starts before T39. In the one review of W1; its limits for hanging connections and the cap of 64 are untested, for T40 and the review |
 | T39 | done | lead | 0 | Page and gate joined, `scripts/page-check.ts`. Read by the lead, who also ran the browser check: all 23 points ok, no request to another computer (web-design/built-wide-light.png). 3036 pass, 1 skipped, 38 of 38 blocked |
 | T40a | done | lead | 0 | Tests for rules of the page that no test held; no fault found in the code. 3033 pass, 1 skipped, 38 of 38 blocked; the new tests three times more without a failure |
-| T40 | doing | backend-dev | 0 | Page: attacks A39 to A47 and the permitted visit (tasks/t40.md) |
+| T40 | done | lead | 0 | Page: attacks A39 to A47 and the permitted visit, over real connections to the whole gate. Read by the lead: 3047 pass, 1 skipped, 47 of 47 blocked. A46 floods in a short burst; the full 10 seconds of R43.2 were run once by the reviewer (10,056 requests, "stop" in 9 ms) |
 | T41 | done | lead | 0 | Page: guide and U12 (`docs/setup.md`), README. Read by the lead; 3037 pass, 1 skipped, 38 of 38 blocked. Untried: WSL2, a Windows browser, Safari, Edge, a phone |
 | T46 | doing | frontend-dev | 1 | Page: corrections after the guide and the review (tasks/t46.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
