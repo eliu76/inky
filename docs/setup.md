@@ -3,7 +3,7 @@
 Do the steps in order. Each says what you should see. If you see something else, stop there.
 
 **Nothing here has been run on real services.** NanoClaw, Telegram and Google have never been
-tried with Inky. The checks U1 to U11 are yours to do. **Check this** marks a fact that could not be
+tried with Inky. The checks U1 to U12 are yours to do. **Check this** marks a fact that could not be
 confirmed, and where to look.
 
 Use made-up events only, until every check has passed.
@@ -482,6 +482,155 @@ A summary that went out has a line with `"decision":"allow"`, then one with `"ru
 | `date_not_saved` | That note could not be written. Check the disk |
 | `internal_error` | A fault in Inky |
 
+## The web page
+
+A page in your browser that shows what Inky is doing. **It only shows.** You cannot approve, stop,
+start, undo or set anything there: all of that stays in the chats. It is off until you switch it on,
+and it can be opened only on the computer Inky runs on, not on your phone.
+
+It shows whether Inky is on or stopped, the questions that wait for your answer, today's events and
+the last 20 things Inky did. Events and actions stand in one list by time, with a line marked "Now";
+older rows are folded away under `... earlier`. The other tabs (Shopping, Films and so on) say
+`Not built yet`. The events are read from your calendar when you open the page and every 5 minutes
+while you look at it, at most once a minute, and each reading is written in the log.
+
+**It has not been tried** with WSL2, a Windows browser or your real calendar. It needs Chrome 123,
+or Safari 17.5, or newer. **Check this** for any other browser, such as Edge or Firefox: its "About"
+page shows its version. Of these, only the engine of Chrome has been tried, on Linux.
+
+### Switch it on
+
+1. If you set up Inky before the page existed, first get the new version of this repository and run
+   `pnpm install`. An older program refuses a settings file with this entry, and then refuses
+   everything. So take the line out before you go back to an older version.
+2. In `~/.inky/config/settings.yaml`, on a line of its own, with no spaces in front:
+
+       webPage: { port: 8737 }
+
+   A new folder has this line at the end of the file, with `#` in front: remove the `#` and the
+   space.
+3. Restart Inky (see "Restarting Inky").
+
+The gate's window should say `The web page is on at http://127.0.0.1:8737. For a link:
+pnpm run page-link`.
+
+### Open it
+
+In a second window, in the folder of this repository (the gate's window is busy, and Ctrl+C there
+ends Inky; no secrets file is needed):
+
+    pnpm run page-link
+
+You should see a link that starts `http://127.0.0.1:8737/#k=` and the line
+`It signs in one browser, once, within 5 minutes.` Copy the whole link, open a **new tab** in your
+browser (on Windows: your Windows browser), paste it into the address bar and press Enter. You
+should see `Inky is on`.
+
+Pasting it into a tab that already shows `You are not signed in.` seems to do nothing: press
+reload there, or use a new tab.
+
+- A link works once, for 5 minutes. A new link ends an unused earlier one, and so does a start of
+  the gate.
+- The browser stays signed in, also after you close it, until the gate ends, for at most 7 days.
+  **After every restart of Inky you need a new link.**
+- At most 8 browsers are signed in. A ninth signs out the one that signed in first.
+- To open the page again in a signed-in browser, go to `http://127.0.0.1:8737`. Type it just so:
+  with `localhost` in its place the page is refused.
+
+### Sign out, another port, switch it off
+
+**Sign out every browser:** restart Inky. **Sign out one browser:** clear that browser's site data
+for `127.0.0.1` (**check this** in its help). Closing the tab does not sign out.
+
+**Another port.** If the gate's window says `The web page could not start (EADDRINUSE). The gate
+goes on without it.`, another program has the port. Change `8737` in `settings.yaml` to a number
+from 1024 to 65535, such as `8738`, restart Inky and get a new link. The address and the window
+then show the new number. A number outside that range, or a mistake in the line, makes the whole
+settings file invalid: **Inky then refuses everything** until you fix it.
+
+**Switch it off:** put `#` in front of the line, or delete it, and restart Inky. You should see
+`The web page is off.` Until the restart the page stays on. `stop` does not switch it off: a
+stopped Inky's page still shows what Inky did, but no events.
+
+### What the window says
+
+| You see | What it means, and what to do |
+|---|---|
+| `The web page is on at ...` | It works. Get a link |
+| `The web page is off.` | The line is not in `settings.yaml`, or the file is invalid (the window then says so too). Fix it and restart Inky |
+| `The web page could not start (CODE). The gate goes on without it.` | With `EADDRINUSE`, use another port. With another code, restart Inky; if it stays, report the code. Do not open a link meanwhile |
+| `The web page failed. The gate goes on.` | Restart Inky when it suits you |
+| `The web page is off. To switch it on, ...` (from `page-link`) | See "Switch it on" |
+| `The settings are invalid (...): there is no link.` (from `page-link`) | Fix `settings.yaml` |
+| `Inky is not set up in ...` (from `page-link`) | See step 1 |
+
+`page-link` reads the settings file, not the running gate. If you changed the line and did not
+restart, or the gate is not running, the link does not open.
+
+### What the page says
+
+| You see | What it means, and what to do |
+|---|---|
+| `You are not signed in.` | Get a link. Also shown after a restart of Inky. Where the page says "Inky's folder", run the command in the folder of this repository, not in `~/.inky` |
+| `That link did not work.` | It was used, is older than 5 minutes, or a newer one or a restart ended it. Get a new one |
+| `Inky is on` | Inky is not stopped. It does **not** mean that Telegram, Google or the assistant can be reached |
+| `Inky is stopped` | To start again, send `start` to Inky's bot |
+| `No connection to Inky since ...`, `Inky's state is unknown` | The page heard nothing for 15 seconds. What it still shows may be old. Is the gate running? |
+| `The policy file is missing or invalid, ...`, `The settings file is missing or invalid, ...` | Fix the file. With invalid settings, times are in UTC |
+| `The action log cannot be written, so actions are refused.` | See "When something is wrong" |
+| `No calendar is connected.` | See step 5 |
+| `No chat is connected.` | Restart Inky with your secrets file (see "Restarting Inky") |
+| `The assistant's tool limit is not confirmed.` | See "When the tool limit is not confirmed", or "When the tool limit is lost" if Inky's bot warned of that |
+| `Needs your OK` | Read all details and answer in the chat with Inky's own bot. The page shows no title or guest of a question |
+| `No question is open.` | Nothing waits for you. `stop` cancels all questions |
+| `No chat is connected, so Inky cannot ask you anything.` | As for `No chat is connected.` |
+| `I could not read the open questions.`, `I could not read the log.` | Look in the chat with Inky's bot, or in your calendar. If it stays, restart Inky |
+| `Reading your calendar...` | Wait |
+| `I could not read your calendar, so I do not know what is on today.` | Also shown for up to a minute after `start`: wait. If it stays, check your internet and the Google values (step 5) |
+| Another sentence in the place of the events, such as `The policy does not allow reading your calendar.` | It says why the calendar is not read |
+| `The day has changed.` | Midnight passed while there was no connection |
+| `And 7 more. See your calendar.` | At most 100 events are listed |
+| Words in `« »` | They come from your calendar. Other people can write them |
+
+The rows of what Inky did:
+
+| You see | What it means, and what to do |
+|---|---|
+| `Done` | The log holds that it succeeded |
+| `Waiting for your answer` | Its question is open |
+| `Not answered, no longer open`, `Declined`, `Expired` | Nothing was done. Ask again if you still want it |
+| `Refused`, `Failed`, `Not sent` | It was not done. The words beside it say why |
+| `Result unknown`, `No result recorded` | It may or may not have happened. **Look at your calendar** (for the morning summary, at your chat) |
+| `Stopped`, `Start received` | A `stop` or `start` reached Inky. Whether it is on now is at the top |
+| `Entry not understood`, `An operation Inky does not have` | The page does not guess. The second is a request for something Inky cannot do |
+| `Lines of the log that could not be read: ...` | Some lines are damaged. Do not edit the log |
+| `Older ones are in the log file.` | The page looks only at the end of a long log |
+
+### What it does not protect against
+
+- **Whoever uses the computer as you.** They can use a signed-in browser, make a link themselves,
+  or read Inky's files. So can a program that runs as you, and a browser extension that may read
+  pages. Lock the screen, and mind who sees it: the page shows your day.
+- **The link stays behind**, in the second window and in your browser's history. Once used, or
+  after 5 minutes, it opens nothing. An unused one works for anyone who reads it until then.
+- **Another program at the address.** Your browser cannot tell that the page is Inky's. While the
+  gate is not running, or could not take the port, another program there could show a page of its
+  own or take your link. Open a link only when the gate's window said that the page is on. The page
+  never asks you to type anything: one that does is not Inky's.
+- **The network.** The page is for this computer only, without encryption. **Do not forward or
+  publish the port** (no `netsh portproxy`, no tunnel).
+
+The assistant has no operation that opens the page or makes a link. Whether its container can reach
+the address at all is **not confirmed**; without a link it gets nothing about you.
+
+### If the Windows browser cannot open it
+
+In the Linux window, run `curl -s http://127.0.0.1:8737/ | head -n 3`. If it prints lines starting
+`<!doctype html>`, the page works inside Linux, and WSL2 does not pass the address on to Windows.
+This has not been tried. **Check this** in Microsoft's page
+<https://learn.microsoft.com/windows/wsl/networking>. No setting of Inky's changes the address:
+switch the page off and report what you saw. Inky works without it.
+
 ## Stopping Inky
 
 1. `stop` in the chat with Inky's bot.
@@ -741,6 +890,8 @@ Look at <https://core.telegram.org/bots/api> for Telegram. Each line says how to
 | The instructions reach the model, and it follows them | U9 |
 | A running assistant keeps the code it loaded when it started | Nothing to do: restart the assistant where this guide says so |
 | Only an update, a setup run or you write into the assistant's code | U11, and daily use: no `code has changed` without one of these |
+| A Windows browser reaches the page in WSL2 | U12, step 1 |
+| No other device reaches the page | U12, step 6 |
 
 ## U9. Personality
 
@@ -916,3 +1067,31 @@ In the commands, `INKY` and `ID` are as in step 7. Run `git` in `~/nanoclaw`, wh
    The second command prints nothing. **You should see** within about a minute that Inky's bot says
    the limit is there again. Then restart the assistant (`bin/ncl groups restart --id ID`) and ask.
    **You should see** the events.
+
+## U12. The web page
+
+This check needs your Windows computer with Inky in WSL2, your real calendar and Telegram, so only
+you can do it. Use made-up events. Do steps 1 to 8 first, and have one made-up event later today.
+It has only been tried with a fake calendar and chat, in a browser without a screen on Linux.
+
+1. Do "Switch it on" and "Open it" under "The web page". **You should see**, in the Windows browser,
+   the state, `No question is open.`, today's events as in your calendar, and what Inky did. The
+   seven other tabs say `Not built yet.`
+2. Paste the same link into a second browser. **You should see** `That link did not work.` and how
+   to get a link, and nothing else of Inky's.
+3. In the assistant's chat: `add a call with Sam tomorrow at 15:00`. **You should see** on the page,
+   within a few seconds, `Needs your OK`, without a code. Load the page again: the question is in
+   view without scrolling. Answer in the chat with Inky's bot. **You should see** the question go,
+   and a row with the result (`Done` after `yes`, `Declined` after `no`).
+4. Send `stop` to Inky's bot. **You should see** within 5 seconds `Inky is stopped`, and the events
+   gone. Send `start` (maybe twice). **You should see** `Inky is on`, and within about a minute the
+   events again. Until then it may say that it could not read your calendar.
+5. End the gate (Ctrl+C). **You should see** within about 15 seconds `No connection to Inky since
+   ...`. Then restart Inky (see "Restarting Inky"). **You should see** `You are not signed in.`
+6. Get a new link and check that the page opens on the computer. Then find the computer's own
+   network address: in a Windows window run `ipconfig` and read `IPv4 Address` of your Wi-Fi or
+   network cable. With your phone on the same Wi-Fi, open `http://ADDRESS:8737`. **You should see**
+   no page at all: the phone cannot connect. If anything of Inky's appears, switch the page off.
+
+If a step is not as written here, switch the page off and report the step, what you saw and the
+gate's window.
