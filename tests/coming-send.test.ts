@@ -33,6 +33,8 @@ import { inPlace } from './support/tool-limit.ts';
 
 /** `before`: nothing is written. `after`: the file is replaced, and the save still fails. */
 let saving: 'before' | 'after' | undefined;
+/** Called once, as soon as the record of event reminders is saved. */
+let onSave: (() => void) | undefined;
 vi.mock('../src/gate/saved.ts', async (original) => {
   const real = await original<typeof import('../src/gate/saved.ts')>();
   return {
@@ -41,6 +43,11 @@ vi.mock('../src/gate/saved.ts', async (original) => {
       const ours = path.endsWith('event-reminders.json');
       if (!ours || saving !== 'before') real.writeSaved(path, data);
       if (ours && saving) throw new Error('disk full');
+      if (ours) {
+        const seen = onSave;
+        onSave = undefined;
+        seen?.();
+      }
     },
   };
 });
@@ -196,6 +203,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   saving = undefined;
+  onSave = undefined;
   await running?.close();
   running = undefined;
   vi.restoreAllMocks();
@@ -489,6 +497,19 @@ describe('"stop" and "start" (R67.2)', () => {
     await to('09:40');
     await resume();
     expect(heard()).toEqual([]);
+  });
+
+  test('a stop between the claim and the send', async () => {
+    await to('09:29');
+    let stopped: Promise<unknown> | undefined;
+    onSave = () => {
+      stopped = chat.asUser('stop');
+    };
+    await to('09:30');
+    await stopped;
+    expect(heard()).toEqual([]);
+    expect(logged()).toContain('result stopped not_sent');
+    expect(saved()).toMatchObject({ count: 0, sent: [] });
   });
 
   test('one that came due while stopped is dropped, also after a restart', async () => {
