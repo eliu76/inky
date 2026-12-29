@@ -119,7 +119,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | CM2b | blocked | the user | 0 | The four small findings repaired (cm2b.patch), read by the lead. The developer's run: 3931 pass, 1 skipped, 68 of 68 blocked. Applied after CM2 |
 | CM4 | blocked | the user | 0 | Adapter for the calendar's MCP server (cm4.patch), read by the lead, not switched on. Fits on CM1, CM2, CM2b: scratchpad stack-YHd3/stack.patch holds all. To be reviewed with CM6 |
 | CM5 | done | reviewer | 0 | Gate: second look, ID from the reply, R7.14: review PASS, 7,500 random timings without a violation |
-| CM5b | doing | backend-dev | 0 | Four small findings of that review (tasks/cm5b.md) |
+| CM5b | done | lead | 0 | Three findings repaired, one in part. Read, applied and run by the lead: 3815 pass, 1 skipped, 68 of 68 blocked. Left for CM7: with IDs given by the calendar, the log's question, approval and unknown-result entries of a create still name Inky's own proposed ID |
+| CM6 | doing | backend-dev | 0 | Google's approval forms, attacks A69 to A74, in its own copy on top of the held patches (tasks/cm6.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
