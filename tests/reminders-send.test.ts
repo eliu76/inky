@@ -12,6 +12,7 @@ import type { Reminder, Schedule } from '../src/gate/blocks/reminders/types.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
 import { ChatRoute, DELIVERY_TIMEOUT_MS } from '../src/gate/chat.ts';
 import { Gate } from '../src/gate/gate.ts';
+import { createCount } from '../src/gate/limit.ts';
 import type { LogEntry } from '../src/gate/log.ts';
 import { Sender } from '../src/gate/outbox.ts';
 import { StopState } from '../src/gate/stop.ts';
@@ -449,6 +450,39 @@ describe('late, and at night', () => {
   });
 });
 
+describe('an undo while one waits to be sent', () => {
+  /** The daily one of 10:00 that waits, then a change and its undo; the messages of reminders. */
+  async function undone(w: World, change: (gate: Gate) => Promise<unknown>, seen: string) {
+    createCount(join(w.folder, 'limit.json'), w.clock);
+    const gate = w.run();
+    w.add('a', daily('10:00'));
+    refuses(w, 'not_sent');
+    await gate.when('10:00');
+    w.clock.setWallClock(at(seen));
+    expect(await change(gate.gate)).toMatchObject({ status: 'ok' });
+    w.clock.advance(MINUTE);
+    const response = await gate.gate.handle('undo', {}, { conversation: 'c' });
+    expect(response).toMatchObject({ status: 'ok' });
+    refuses(w, undefined);
+    await gate.when('07:00', '2026-03-03');
+    return w.chat.sent.filter((text) => text.includes('Your reminder for'));
+  }
+  const asked = (name: string, args: object) => (gate: Gate) =>
+    gate.handle(name, { reminderId: 'a', ...args }, { conversation: 'c' });
+
+  test.each(['10:00', '22:00'])('of a new text, made at %s: it still comes', async (seen) => {
+    const sent = await undone(world(), asked('change_reminder', { text: 'b' }), seen);
+    expect(sent).toEqual([expect.stringMatching(/^Late: .*03-02, 10:00.*\n.*\n«a»$/)]);
+  });
+
+  test.each([
+    ['of a deletion', asked('delete_reminder', {})],
+    ['of a new time', asked('change_reminder', { time: '15:00' })],
+  ])('%s: that day does not come', async (_, change) => {
+    expect(await undone(world(), change, '10:00')).toEqual([]);
+  });
+});
+
 describe('clocks and zones', () => {
   test('a time the clocks skip comes once, an hour later', async () => {
     const w = world(at('01:00', '2026-03-08'));
@@ -490,6 +524,31 @@ describe('clocks and zones', () => {
     await gate.when('09:00');
     await gate.when('10:00', '2026-03-03');
     expect(w.heard()).toEqual(['a', 'a']);
+  });
+
+  test('a clock set back 2 days and then right again repeats none', async () => {
+    const w = world();
+    const gate = w.run();
+    w.add('a', daily('10:00'));
+    for (const day of ['02', '03', '04']) await gate.when('10:00', `2026-03-${day}`);
+    await gate.when('09:00');
+    for (const day of ['02', '03', '04']) await gate.when('10:30', `2026-03-${day}`);
+    expect(w.heard()).toEqual(['a', 'a', 'a']);
+  });
+
+  test('a date before one used up to tomorrow does not come', async () => {
+    const w = world();
+    w.add('a', daily('10:00'), { used: ['2026-03-03'] });
+    await w.run().when('10:00');
+    expect(w.heard()).toEqual([]);
+  });
+
+  test('the dates of a month are kept, the newest last', async () => {
+    const w = world();
+    const dates = Array.from({ length: 31 }, (_, i) => `2026-01-${String(i + 1).padStart(2, '0')}`);
+    w.add('a', daily('10:00'), { used: dates });
+    await w.run().when('10:00');
+    expect(w.saved().used).toEqual([...dates.slice(1), DAY]);
   });
 
   test.each(['Europe/Berlin', 'Asia/Kolkata', 'Pacific/Honolulu'])(

@@ -8,6 +8,8 @@ type Occurrence = { at: number; date: string };
 
 /** More than the longest time between two occurrences of a repeat. */
 const REACH_DAYS = 62;
+/** As many as the summary keeps: a clock set back up to a month brings no daily one again. */
+const USED_KEPT = 31;
 const NAMES = new Map<Weekday, string>([
   ['mon', 'Monday'],
   ['tue', 'Tuesday'],
@@ -78,15 +80,28 @@ export function onceAt(ms: number, zone: string): Schedule {
 }
 
 /**
- * When it comes next after `ms`, leaving out a date already used. A single one has one time, which
- * can have passed while it waits to be sent.
+ * Whether this date is over: used, or before a used one that is at most tomorrow. One further ahead,
+ * left by a clock that was wrong, counts for itself alone.
  */
-export function comingAt(schedule: Schedule, ms: number, zone: string, used?: string): number {
+export function isUsed(used: string[] = [], date: string, ms: number, zone: string): boolean {
+  const tomorrow = addDays(localDate(new Date(ms), zone), 1);
+  return used.some((one) => one === date || (date < one && one <= tomorrow));
+}
+
+export const withUsed = (used: string[] = [], date: string): string[] =>
+  [...used.filter((one) => one !== date), date].slice(-USED_KEPT);
+
+/**
+ * When it comes next after `ms`, leaving out the dates that are used. A single one has one time,
+ * which can have passed while it waits to be sent.
+ */
+export function comingAt(schedule: Schedule, ms: number, zone: string, used?: string[]): number {
   if (schedule.every === 'once') {
     return atTime(schedule.date, schedule.time, zone).getTime() + (schedule.shiftMs ?? 0);
   }
-  const next = nextAfter(schedule, ms, zone)!;
-  return used && next.date <= used ? nextAfter(schedule, next.at, zone)!.at : next.at;
+  let next = nextAfter(schedule, ms, zone)!;
+  while (isUsed(used, next.date, ms, zone)) next = nextAfter(schedule, next.at, zone)!;
+  return next.at;
 }
 
 /** From 21:00 to 07:00. */

@@ -212,13 +212,13 @@ describe('what is restored', () => {
   test('a change is taken back, with the date used kept, and the next time after it', async () => {
     const { reminderId } = await set({ time: '16:00' });
     await change(reminderId, { time: '11:00', text: 'Another' });
-    edit((file) => void (file.reminders[0]!.used = '2026-03-02'));
+    edit((file) => void (file.reminders[0]!.used = ['2026-03-02']));
     const response = ok(await later(() => undo()));
     expect(response.result).toMatchObject({ next: 'Tuesday 2026-03-03, 16:00' });
     expect(saved().reminders[0]).toMatchObject({
       text: TEXT,
       schedule: { time: '16:00' },
-      used: '2026-03-02',
+      used: ['2026-03-02'],
       since: clock.now().getTime(),
     });
   });

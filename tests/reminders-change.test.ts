@@ -193,6 +193,7 @@ describe('setting', () => {
       'ping 10.0.0.1',
       'call 555 123 4567',
       'by 2027-01-03',
+      'see cafe\u0301.com',
     ].map((text): [string, object] => ['reminder_address', { text }]),
   ])('refused as %s, with why, and nothing saved: %j', async (rule, args) => {
     const response = await set(args);
@@ -217,6 +218,11 @@ describe('setting', () => {
     '($5)',
   ])('a mark inside or after a word, or before a number, is taken: %s', async (text) => {
     expect(await set({ text })).toMatchObject({ status: 'ok' });
+  });
+
+  test('the text is saved as it was given', async () => {
+    expect(await set({ text: 'Cafe\u0301 at noon' })).toMatchObject({ status: 'ok' });
+    expect(saved().reminders[0]!.text).toBe('Cafe\u0301 at noon');
   });
 
   test('the same one twice, and a 21st, are refused', async () => {
@@ -304,9 +310,9 @@ describe('changing and deleting', () => {
 
   test('a new time forgets the date used and what was open; a new text keeps them', async () => {
     const open = { at: 1, actionId: 'a', sending: false, unsure: false };
-    seed(1, { used: '2026-03-02', open } as Partial<Content>);
+    seed(1, { used: ['2026-03-02'], open } as Partial<Content>);
     await handle('change_reminder', { reminderId: 'r0', text: 'Another' });
-    expect(saved().reminders[0]).toMatchObject({ used: '2026-03-02', since: 0, open });
+    expect(saved().reminders[0]).toMatchObject({ used: ['2026-03-02'], since: 0, open });
     await handle('change_reminder', { reminderId: 'r0', time: '13:00' });
     expect(saved().reminders[0]).toMatchObject({ since: clock.now().getTime() });
     expect(saved().reminders[0]).not.toHaveProperty('used');
@@ -436,7 +442,7 @@ describe('after "yes" it is checked again', () => {
     const schedule = { every: 'day' as const, time: '12:00' };
     const before = { text: 'New', schedule };
     const after = { text: 'Old', schedule };
-    seed(1, { text: 'New', used: '2026-03-02' } as Partial<Content>);
+    seed(1, { text: 'New', used: ['2026-03-02'] } as Partial<Content>);
     const store = new ReminderStore(filePath, clock);
     store.update((file) => {
       file.changes.push({
@@ -470,7 +476,7 @@ describe('after "yes" it is checked again', () => {
     expect(next.claim!()).toBeNull();
     expect(await next.send(undefined as never)).toMatchObject({ result: { undone: true } });
     expect(saved()).toMatchObject({
-      reminders: [{ text: 'Old', used: '2026-03-02', since: clock.now().getTime() }],
+      reminders: [{ text: 'Old', used: ['2026-03-02'], since: 0 }],
       changes: [{ actionId: 'a1', undone: true }],
     });
     expect(next.claim!()).toMatchObject({ reason: 'event_changed' });

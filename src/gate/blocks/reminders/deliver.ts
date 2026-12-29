@@ -1,14 +1,14 @@
 // Which reminders are due, and what became of each. An occurrence is named by its local date, which
 // is saved as used before its message is handed to the chat. So a restart, a clock set back or
-// another time zone cannot bring it again. What cannot be saved is kept in memory and made on every
+// another time zone does not bring it again. What cannot be saved is kept in memory and made on every
 // copy read, so that in this run nothing goes out again for it.
 
 import { randomUUID } from 'node:crypto';
-import { addDays, localDate, toLocal } from '../../../time.ts';
+import { toLocal } from '../../../time.ts';
 import type { Message, Outbox, Outcome } from '../../block.ts';
 import { shown } from '../../message.ts';
 import type { ReminderParts } from './operations.ts';
-import { isNight, latestUpTo, whenInWords } from './times.ts';
+import { isNight, isUsed, latestUpTo, whenInWords, withUsed } from './times.ts';
 import type { Reminder, Saved } from './types.ts';
 
 const LATE_MS = 5 * 60_000;
@@ -23,7 +23,7 @@ const byId = (saved: Saved, id: string) => saved.reminders.find((one) => one.id 
 /** The occurrence that has come and has not been used. */
 function unused({ schedule, since, used }: Reminder, ms: number, zone: string) {
   const found = latestUpTo(schedule, ms, zone);
-  return found && found.at > since && (used === undefined || found.date > used) ? found : undefined;
+  return found && found.at > since && !isUsed(used, found.date, ms, zone) ? found : undefined;
 }
 
 /** What is open, unless the time or repeat was changed since. */
@@ -64,21 +64,13 @@ export function reminderOutbox({ store, clock }: ReminderParts): Outbox {
     }
   };
 
-  /** The reminders that have not ended, after what is to be set right in them. */
-  function standing(ms: number, zone: string): Reminder[] {
+  /** The reminders that have not ended. */
+  function standing(): Reminder[] {
     if (unsaved.length > 0) {
       const last = unsaved.pop()!;
       save(last);
     }
-    const today = localDate(new Date(ms), zone);
-    // A clock that was far ahead must not silence a reminder for as long.
-    const ahead = ({ used }: Reminder) => used !== undefined && used > addDays(today, 1);
-    let found = view().reminders;
-    if (found.some(ahead)) {
-      save((saved) => saved.reminders.filter(ahead).forEach((one) => (one.used = today)));
-      found = view().reminders;
-    }
-    return found.filter(({ ended }) => !ended);
+    return view().reminders.filter(({ ended }) => !ended);
   }
 
   function message(
@@ -105,12 +97,13 @@ export function reminderOutbox({ store, clock }: ReminderParts): Outbox {
           write((saved) => {
             const one = of(saved);
             // Such as dropped for a "stop" since it was found due.
-            if (!one || one.used !== reminder.used || one.open?.actionId !== before?.actionId) {
+            const changed = String(one?.used) !== String(reminder.used);
+            if (!one || changed || one.open?.actionId !== before?.actionId) {
               throw new Error('no longer due');
             }
             const older = openOf(one);
             if (older && older.actionId !== actionId) one.lastMissed = older.at;
-            one.used = date;
+            one.used = withUsed(one.used, date);
             one.open = { at, actionId, sending: true, unsure };
           });
         } catch {
@@ -155,7 +148,7 @@ export function reminderOutbox({ store, clock }: ReminderParts): Outbox {
   function drop(now: Date, zone: string): void {
     const ms = now.getTime();
     try {
-      for (const reminder of standing(ms, zone)) {
+      for (const reminder of standing()) {
         const { id } = reminder;
         const flight = sending.get(id);
         if (flight) flight.stopped = true;
@@ -169,8 +162,8 @@ export function reminderOutbox({ store, clock }: ReminderParts): Outbox {
           if (!one || one.ended) return;
           if (!fresh) {
             if (one.open?.actionId !== open!.actionId) return;
-          } else if (one.used !== undefined && one.used >= fresh.date) return;
-          else one.used = fresh.date;
+          } else if (isUsed(one.used, fresh.date, ms, zone)) return;
+          else one.used = withUsed(one.used, fresh.date);
           if (!perhaps) {
             one.lastMissed = (fresh ?? open!).at;
             saved.untold++;
@@ -190,7 +183,7 @@ export function reminderOutbox({ store, clock }: ReminderParts): Outbox {
     const ms = now.getTime();
     const night = isNight(`${String(toLocal(now, zone).hour).padStart(2, '0')}:00`);
     try {
-      return standing(ms, zone).flatMap((reminder) => {
+      return standing().flatMap((reminder) => {
         const { id, since, schedule } = reminder;
         if (sending.has(id)) return [];
         const fresh = unused(reminder, ms, zone);
@@ -203,7 +196,7 @@ export function reminderOutbox({ store, clock }: ReminderParts): Outbox {
           });
           return [];
         }
-        const occurrence = fresh ?? (open && { at: open.at, date: reminder.used! });
+        const occurrence = fresh ?? (open && { at: open.at, date: reminder.used!.at(-1)! });
         if (!occurrence) return [];
         const late = ms - occurrence.at > LATE_MS;
         // At night only one that is on time, and was set for the night.

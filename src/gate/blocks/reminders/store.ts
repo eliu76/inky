@@ -37,7 +37,7 @@ const file: z.ZodType<Saved> = z.strictObject({
       ...content,
       id: z.string(),
       since: instant,
-      used: date.optional(),
+      used: z.array(date).optional(),
       open: z
         .strictObject({
           at: instant,

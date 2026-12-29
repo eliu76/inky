@@ -281,9 +281,15 @@ describe('the tab of the page', () => {
 
   test('a date that was used already is not given as the next one', () => {
     const lines = tabOf(
-      reminder('r1', 'Stretch', { every: 'day', time: '10:00' }, { used: '2026-12-27' }),
+      reminder('r1', 'Stretch', { every: 'day', time: '10:00' }, { used: ['2026-12-27'] }),
     );
     expect(lines).toEqual(['every day, next Monday 2026-12-28, 10:00: «Stretch»']);
+  });
+
+  test('nor is any of several, after a clock that was set back', () => {
+    const used = ['2026-12-27', '2026-12-28', '2026-12-29'];
+    const lines = tabOf(reminder('r1', 'Stretch', { every: 'day', time: '10:00' }, { used }));
+    expect(lines).toEqual(['every day, next Wednesday 2026-12-30, 10:00: «Stretch»']);
   });
 
   test('a stopped Inky is said to send none', () => {

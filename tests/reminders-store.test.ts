@@ -249,7 +249,7 @@ describe('the file', () => {
       version: 1,
       reminders: [
         laundry({
-          used: '2027-01-03',
+          used: ['2027-01-03'],
           open: { at: 1, actionId: 'a', sending: true, unsure: false },
           lastMissed: 2,
         }),

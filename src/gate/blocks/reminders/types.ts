@@ -14,7 +14,8 @@ export type Content = { text: string; schedule: Schedule };
 export type Reminder = Content & {
   id: string;
   since: number;
-  used?: string;
+  /** The dates of the occurrences that were used, the last one last. */
+  used?: string[];
   open?: { at: number; actionId: string; sending: boolean; unsure: boolean };
   lastMissed?: number;
   ended?: { at: number; how: 'sent' | 'unsure' | 'missed' | 'deleted' };

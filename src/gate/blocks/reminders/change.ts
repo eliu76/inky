@@ -269,7 +269,8 @@ function proposed(
   const schedule = scheduleOf(when, before?.schedule, now, zone);
   if (!schedule) return 'reminder_time';
   if (text === undefined || !text.trim() || text.length > MAX_TEXT) return 'reminder_text';
-  if (TAPPABLE.test(text)) return 'reminder_address';
+  // Also composed: an accent typed after its letter would otherwise end a name before its dot.
+  if ([text, text.normalize()].some((one) => TAPPABLE.test(one))) return 'reminder_address';
   const after = { text, schedule };
   if (key(after) === key(before)) return 'reminder_same';
   return { action, reminderId, ...(before ? { before } : {}), after };
@@ -334,8 +335,10 @@ function save(
         const moved = found.ended || key({ ...found, text: after.text }) !== key(after);
         Object.assign(found, after);
         delete found.ended;
-        if (moved || undoes) found.since = now;
-        if (moved) delete found.open;
+        if (moved) {
+          found.since = now;
+          delete found.open;
+        }
         // An undo keeps it, so that it cannot bring a time that was used.
         if (moved && !undoes) delete found.used;
       }
@@ -356,7 +359,7 @@ const notSaved = (actionId: string): GateResponse => ({
   message: 'The reminders could not be saved. List them to see what is saved now.',
 });
 
-/** The date used already, which an undo keeps: the next time comes after it. */
+/** The dates used already, which an undo keeps: the next time is none of them. */
 const usedBy = (saved: Saved, { reminderId, undoes }: ReminderProposal) =>
   undoes ? saved.reminders.find((one) => one.id === reminderId)?.used : undefined;
 
@@ -366,7 +369,7 @@ function done(
   { reminderId, before, after, undoes }: ReminderProposal,
   now: number,
   zone: string,
-  used: string | undefined,
+  used: string[] | undefined,
 ): GateResponse {
   const content = (after ?? before)!;
   const result = {
