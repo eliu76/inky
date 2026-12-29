@@ -97,7 +97,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T61 | done | lead | 0 | Reminders: `change.ts` (498 lines) split by job into carry-out, problems, list and change; 39 lines more in all, accepted for the clearer places. Read and applied by the lead: 3379 pass, 57 of 57 blocked. Last review: tasks/m2-final.md |
 | T62 | done | lead | 0 | Public page: approved text on reminders applied; 3379 pass, 1 skipped (run by the developer), site tests by the lead. The last sentence of the new item repeats the line below it: the user is asked whether it goes |
 | CR | doing | lead | 0 | Calendar reminders: R61 to R68 approved, plan section 16 read by the lead. Rounds: T64+T63; T67; T69+T70; one review over T63 and T67, then a last one |
-| T64 | doing | backend-dev | 0 | Calendar reminders: which events, what text (T64, T65; tasks/t64.md) |
+| T64 | done | lead | 0 | Calendar reminders: which events, what text (`calendar/{coming,coming-text}.ts`, 109 lines). Read and applied by the lead: 3442 pass, 1 skipped, 57 of 57 blocked. Kept local until the user has answered on a pull request for the public page alone |
 | T63 | doing | backend-dev | 0 | Calendar reminders: switch, look, policy line, BRIEF.md (T63, T66; tasks/t63.md) |
 | T67 | todo | | 0 | Calendar reminders: sending once, the row on the page (T67, T68) |
 | T69, T70 | todo | | 0 | Calendar reminders: attacks A58 to A67; guide |
