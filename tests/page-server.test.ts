@@ -294,7 +294,7 @@ describe('the switch', () => {
     writeFileSync(layout(home).pageLink, 'from before');
     expect(() => link()).toThrow('The web page is off');
     await start();
-    expect(said.filter((line) => line.includes('web page'))).toEqual([]);
+    expect(said.filter((line) => line.includes('web page'))).toEqual(['The web page is off.']);
     expect(existsSync(layout(home).pageLink)).toBe(false);
     await expect(ask('/')).rejects.toThrow('ECONNREFUSED');
   });
