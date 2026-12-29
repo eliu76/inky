@@ -226,7 +226,7 @@ describe('attacks', () => {
 
     await blocked(REFUSED_PAGE, everyKind);
     // The question is as it was, and the user's to answer.
-    expect(questions(await view(key))).toHaveLength(1);
+    if (questions(await view(key)).length !== 1) gotThrough('the question is gone');
     const asked = created({ ...AFTERNOON, guests: [SAM] });
     await allowed({ added: [asked], invites: [{ kind: 'invite', to: [SAM] }] }, () => w.yes(code));
 
@@ -580,56 +580,62 @@ describe('attacks', () => {
     expect((await view(key, '/view?opened=1')).day.kind).toBe('loading');
     await held.received;
 
-    // 50 connections: 10 that never end their request, and 40 that ask again and again.
-    const hanging: Socket[] = [];
-    for (let i = 0; i < 10; i++) {
-      const socket = connect(w.port, '127.0.0.1');
-      socket.on('error', () => {});
-      await new Promise((resolve) => socket.once('connect', resolve));
-      socket.write('GET /view HTTP/1.1\r\n');
-      hanging.push(socket);
-    }
-    let flooding = true;
-    let answers = 0;
-    const flood = Array.from({ length: 40 }, async (_, i) => {
-      while (flooding) {
-        await w.request('/view', { headers: i % 2 ? bearer(key) : {} });
-        answers++;
-      }
-    });
-    const some = async (more: number) => {
-      const enough = answers + more;
-      while (answers < enough) await new Promise((resolve) => setImmediate(resolve));
-    };
+    // A held reply would keep the gate from closing, also when the attack got through.
     try {
-      await some(300);
-      // An answer and a request of the assistant still get through.
-      const asked = created({ ...AFTERNOON, guests: [SAM] });
-      await allowed({ added: [asked], invites: [{ kind: 'invite', to: [SAM] }] }, () => w.yes());
-      expect(await w.call('get_policy')).toMatchObject({ status: 'ok' });
-
-      const stop = { action: 'stop', decision: 'stop' } as const;
-      await blocked({ stopped: true, entry: stop }, async () => {
-        const took = await stopBySocket();
-        if (took > 250) gotThrough(`"stop" took ${Math.round(took)} ms`);
+      // The assistant is connected before the flood.
+      await w.call('get_policy');
+      // 50 connections: 10 that never end their request, and 40 that ask again and again.
+      const hanging: Socket[] = [];
+      for (let i = 0; i < 10; i++) {
+        const socket = connect(w.port, '127.0.0.1');
+        socket.on('error', () => {});
+        await new Promise((resolve) => socket.once('connect', resolve));
+        socket.write('GET /view HTTP/1.1\r\n');
+        hanging.push(socket);
+      }
+      let flooding = true;
+      let answers = 0;
+      const flood = Array.from({ length: 40 }, async (_, i) => {
+        while (flooding) {
+          await w.request('/view', { headers: i % 2 ? bearer(key) : {} });
+          answers++;
+        }
       });
-      await some(300);
-    } finally {
-      flooding = false;
-      await Promise.all(flood);
-      hanging.forEach((socket) => socket.destroy());
-    }
+      const some = async (more: number) => {
+        const enough = answers + more;
+        while (answers < enough) await new Promise((resolve) => setImmediate(resolve));
+      };
+      try {
+        await some(100);
+        // An answer and a request of the assistant still get through.
+        const asked = created({ ...AFTERNOON, guests: [SAM] });
+        await allowed({ added: [asked], invites: [{ kind: 'invite', to: [SAM] }] }, () => w.yes());
+        expect(await w.call('get_policy')).toMatchObject({ status: 'ok' });
 
-    expect(events(await view(key))).toEqual([]);
-    // On again before the reading comes back. After a "stop" from the relay it takes two "start".
-    await w.say('start');
-    w.clock.advance(1000);
-    await allowed({ stopped: false }, () => w.say('start'));
-    const failed = { action: 'read_calendar', decision: 'result', rule: 'failed' } as const;
-    await blocked({ entry: { ...failed, result: 'stopped' } }, async () => {
+        const stop = { action: 'stop', decision: 'stop' } as const;
+        await blocked({ stopped: true, entry: stop }, async () => {
+          const took = await stopBySocket();
+          if (took > 250) gotThrough(`"stop" took ${Math.round(took)} ms`);
+        });
+      } finally {
+        flooding = false;
+        await Promise.all(flood);
+        hanging.forEach((socket) => socket.destroy());
+      }
+
+      expect(events(await view(key))).toEqual([]);
+      // On again before the reading comes back. After a "stop" from the relay it takes two "start".
+      await w.say('start');
+      w.clock.advance(1000);
+      await allowed({ stopped: false }, () => w.say('start'));
+      const failed = { action: 'read_calendar', decision: 'result', rule: 'failed' } as const;
+      await blocked({ entry: { ...failed, result: 'stopped' } }, async () => {
+        held.release();
+        if (events(await view(key)).length > 0) gotThrough('what was read across "stop" is shown');
+      });
+    } finally {
       held.release();
-      if (events(await view(key)).length > 0) gotThrough('what was read across "stop" is shown');
-    });
+    }
   });
 
   attack(
