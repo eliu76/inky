@@ -84,16 +84,17 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | M2 | doing | lead | 0 | Own reminders: R51 to R58 approved, plan section 15 read by the lead. Rounds: T49+T50; T51, T53, T54, T56; T52+T55; T57+T58; one review over T50 to T53, then a final pass |
 | T49 | done | lead | 0 | Reminders: the saved file and the next time (`blocks/reminders/{types,times,store}.ts`, `gate/saved.ts`, 326 lines). Read and applied by the lead: 3106 pass, 1 skipped, 47 of 47 blocked. To be reviewed with T50 to T53 |
 | T50 | done | lead | 0 | Reminders: second block and seams, off by default; the six approved policy lines, the lines in BRIEF.md, and only the test changes of plan 15.6. Read and applied by the lead: 3175 pass, 1 skipped, 47 of 47 blocked; golden transcript unchanged |
-| T51 | rework | backend-dev | 1 | Reminders: set, list, change, delete (tasks/m2-review.md, over T49 to T53 and T55) |
+| T51 | review | reviewer | 1 | Reminders: set, list, change, delete (tasks/m2-review.md, over T49 to T53 and T55) |
 | T53 | done | lead | 0 | Reminders: sending (`blocks/reminders/deliver.ts`, `gate/outbox.ts`, 392 lines, 75 cases). Read by the lead against the table of plan 15.2. To be reviewed with T49 to T52 |
 | T54 | done | lead | 0 | Reminders: what the page is told (`blocks/reminders/page.ts`). Read and applied by the lead: 3183 pass, 1 skipped, 47 of 47 blocked. The tab also reads the settings file, for the time zone |
 | T56 | done | lead | 0 | Reminders: a section in the instructions, prompts N1 to N3 of U9. Read and applied by the lead; no existing sentence or prompt changed |
 | T55 | done | lead | 0 | Reminders: the tab. Applied, browser check without a failure, pictures seen by the lead |
-| T52 | rework | backend-dev | 1 | Reminders: one undo. Read and applied by the lead: 3351 pass, 1 skipped, 47 of 47 blocked; the outdated test of the stubs is gone |
-| T57 | rework | backend-dev | 0 | Reminders: attacks written (patch t57.patch, not applied): 55 of 57 blocked. A53: clock set back 2 days and then corrected repeats a sent one. A52: stop, damaged file, start, restart, file repaired: one comes late instead of not at all |
+| T52 | review | reviewer | 1 | Reminders: one undo. Read and applied by the lead: 3351 pass, 1 skipped, 47 of 47 blocked; the outdated test of the stubs is gone |
+| T57 | done | lead | 1 | Reminders: attacks A48 to A57 and a permitted week; 57 of 57 blocked after T60. A52 is without its part on a damaged file (accepted limit, in the guide) |
 | T58 | done | lead | 0 | Reminders: guide, README, U14, a stronger N3. Read and applied by the lead. Proposal for the public page, for the user: add "Reminders you ask for are built too, off until you switch them on. They have not been tried with real services." |
 | T59 | done | lead | 0 | Reminders: the undo question says what a yes does; "$ABC" refused after a mark, as "/stop" is (stricter than the pattern in plan 15.7). Read and applied by the lead |
-| T60 | doing | backend-dev | 0 | Reminders: an undo of a text change cancels one that waits (review); A53; small points; guide (tasks/t60.md) |
+| T60 | review | reviewer | 0 | Reminders: repairs applied and read by the lead: 3379 pass, 1 skipped, 57 of 57 blocked, 51 browser checks ok. An undo of a text keeps a waiting reminder; the last 31 used dates are kept |
+| T61 | doing | simplifier | 0 | Reminders: shorter and better placed (tasks/t61.md), then the last review |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -385,3 +386,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: From T53, for the reviewer to judge: with reminders on and invalid settings, "start" leaves Inky stopped; if the save at "start" fails and Inky then ends, dropped reminders could come late (rare).
 - 2026-12-29: Decision of the lead on A53: real breach of R54.5, to be repaired: keep the dates that were used, not only the latest, so that no reset is needed. On A52: three faults together, and its harm is one reminder marked as late; staying stopped instead would also stop the calendar, against R56.4. Accepted as a rare limit, to be named in the guide; that variant is not part of A52 as the spec has it. Both wait for the review, so that one task repairs all.
 - 2026-12-29: Review of T49 to T53 and T55 at 8193f7c: FAIL for one point, R54.3 (undo of a text-only change cancels a waiting reminder; plan 15.3 asked for it). R51 to R53, R55 to R57 PASS, 240 random runs without a third message, a lost single reminder or one sent while stopped. Accepted as rare: a failed save at "start" followed by an end within a second; due while both stopped and switched off comes late; `#1abc` and `/1abc` in a text; settings invalid at the start keep reminders off until a restart (goes in the guide).
+- 2026-12-29: From T60, accepted as rare: after a clock that was a day ahead used a date, the day before it is skipped once; accents that have no composed form before ".com" pass the check.
