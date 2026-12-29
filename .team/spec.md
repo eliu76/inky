@@ -1481,3 +1481,158 @@ Q20 and Q21 are needed before building. Q22 is needed only before publishing.
 4. The line about the private page moved to "What is built" when W1 was built (2026-12-29); the note on fakes below it still applies. The user sees the new wording before publishing.
 5. The look may drift from the private page over time. That is the price of keeping them separate (R48.2).
 6. The story of the octopus comes from `BRIEF.md` and was not checked again. T44 checks it with a reliable source.
+
+## Own reminders (M2)
+
+**Status: the user said yes to building it next. This plan, the policy lines (Q23), the changed safety test and the lines for `BRIEF.md` (Q27) are not approved yet.** Task ID: M2. "Decision" marks a choice made here by `pm`, which the user can change. It replaces three proposals of "Later abilities": that setting up a reminder always asks (laundry row, gap 1), that own reminders count towards G8, and that they are dropped at night (gap 5). R14, G8 and G9 stay for reminders of calendar events.
+
+### Goal
+
+The user tells the assistant "remind me to do the laundry on Sunday at 10", and Inky's own bot sends that reminder at that time, once or repeating.
+
+**In scope:** setting, listing, changing, deleting and undoing by asking the assistant; once, daily, weekly, monthly; one message in the gate chat; a view-only tab.
+
+**Out of scope:** reminders of calendar events ("an hour before the dentist" gets a fixed time and does not follow the event); "done" and "put off" as answers or buttons; every second week, several times a day, an end date; reminders in the morning summary or the tab "Today"; reminders for others, or that start an action or the assistant.
+
+### Requirements
+
+**R51. Setting a reminder**
+- **R51.1** A reminder has a text and a time: a date and time, "in" 1 to 1,440 minutes (counted by the gate's clock), or a repeat.
+- **R51.2** Repeats are: every day; every week on one or more chosen weekdays; every month on a day from 1 to 31, where a shorter month uses its last day.
+- **R51.3** The answer names the weekday, date, time and time zone of the next message, so that a misunderstood "Sunday" is noticed.
+- **R51.4** Refused with a reason, and nothing saved: an empty text or one over 200 characters (never cut), a past or impossible time, a date over a year ahead, an unknown field, no connected chat, a reminder identical to one that stands, or one that cannot be saved.
+- **R51.5** At most 20 reminders stand at once. The 21st is refused, and the answer says why.
+
+**R52. Listing, changing, deleting, undoing**
+- **R52.1** The list shows each standing reminder with its text, repeat and next time, soonest first, or says that there are none. It also shows those sent, missed or deleted in the last 7 days, marked as such. After that they are erased.
+- **R52.2** Text, time or repeat can be changed. Changing or deleting concerns exactly one reminder. An unknown one is refused.
+- **R52.3** "Undo" takes back the latest change of the last 24 hours, whether of the calendar or of a reminder, or the one named. So "undo" after deleting a reminder never touches an older calendar change. An undo that would set a past time is refused.
+- **R52.4** To put one off, the user asks again ("remind me of the laundry again in an hour"). A single reminder is finished once sent. Answering "done" does nothing (decision: buttons come later, if missed).
+
+**R53. The message**
+- **R53.1** It comes in the chat with Inky's own bot (decision: the only one the gate reaches without the assistant). Made-up example:
+
+      Hello! Your reminder for Sunday 2027-01-03, 10:00 (America/Los_Angeles).
+      Text between « and » is what the assistant noted for you, not a question from Inky.
+      «Do the laundry»
+
+- **R53.2** The text stays on one line between « and », with hidden characters and line breaks made visible (R28.7). Nothing in it can be tapped, such as a web address. Whether Telegram can show an address that way is **not checked**; if not, texts with one are refused.
+- **R53.3** The message holds no question and no code. It opens, answers and ends no approval, and an answer to it is treated like any other message (R4.4, R3.9).
+
+**R54. When it comes**
+- **R54.1** While Inky runs, it is sent within one minute of its time.
+- **R54.2** Times are clock times in the time zone of the settings. "Every day at 10:00" stays 10:00 when the clocks change. A time the clocks skip comes one hour later; a time that occurs twice comes only the first time. If the user changes the time zone, all reminders keep their clock time.
+- **R54.3 Off, asleep or no network:** a missed reminder is sent once, as soon as Inky can, with "Late:" in front and the time it was meant for, however old it is. Of a repeating one, only the latest missed time is sent. More than 5 minutes counts as late. From 21:00 to 07:00 late ones wait until 07:00 (Q25). The same holds after an invalid policy or settings file, a log that could not be written, or a time in which reminders were switched off.
+- **R54.4 Stopped:** what falls due while Inky is stopped is not sent, also not after "start" (decision, as for the summary). After "start", the gate chat says once how many were not sent, and that the assistant can list them. Repeating ones go on with their next time.
+- **R54.5 Restart:** reminders survive it. Each due time is saved as used before sending, so neither a restart nor a clock set back repeats it. If a message certainly did not go out, Inky tries again until it does. If that is unknown, or Inky ended while sending, it sends one more, starting "You may have had this already." Never a third.
+- **R54.6** A time from 21:00 to 07:00 is possible, but setting it needs a code, once for each reminder or change to such a time (Q24). It then comes at that time.
+
+**R55. The gate decides**
+- **R55.1** Setting, changing, deleting and undoing run at once, without a code, and count towards the 20 changes an hour of R1A, together with the calendar. The 21st is asked with a code. Listing and sending do not count.
+- **R55.2** A question (R54.6, R55.1) shows the whole text, the repeat and the next time, and for a change also the old ones. If a single reminder's time has passed when the "yes" comes, nothing is set.
+- **R55.3** After each change that ran without a code, Inky's bot tells the user at once, for example: "Reminder deleted: every Sunday, 10:00. «Do the laundry»" (Q26). The gate cannot know whether the user asked for a change, so this is how the user notices one they did not ask for.
+- **R55.4** `send_reminder` must be "allow" just before each sending, and Inky must not be stopped. After "stop", no new message is handed to the chat.
+- **R55.5** Reminders are off until the user switches them on in `settings.yaml`, from the next start of the gate (R23.3, R23.5). Off, their operations are refused and nothing is sent. The gate's window says whether they are on. The assistant cannot switch them.
+- **R55.6** While the assistant's tool limit is not confirmed, it cannot set or list reminders, but those already set still come (as R34.2).
+- **R55.7** Each change, refusal and sending is logged with its reason and result. No entry holds the text, time or repeat of a reminder. If the entry cannot be written, nothing is changed or sent.
+- **R55.8** A slow or failing reminder does not delay "stop" (R26.2), an approval or a request.
+
+**R56. Private**
+- **R56.1** Reminders show daily habits. They are kept with Inky's own state in `~/.inky/state`, readable only by the user's account, outside the repository and every folder the assistant can read. They are not encrypted. Tests and examples use made-up ones.
+- **R56.2** Telegram and the AI model service see the texts. The guide says so, and advises against passwords in them, and against relying on Inky for medicine or anything else that must not be missed.
+- **R56.3** When listed, the text is marked as untrusted (R4.5), because it may have been copied from an event.
+- **R56.4** If the saved reminders are damaged, nothing is sent, changed or overwritten, the gate chat says so once, and the calendar goes on working.
+
+**R57. The tab on the web page**
+- **R57.1** Once switched on, the tab "Reminders" lists the standing reminders with text, repeat and next time, texts marked as in R53.2, or says "No reminder is set." When Inky is stopped it adds that none is sent. It only shows (R39, R44.6), and only after sign-in.
+- **R57.2** While built but off, it says "Switched off" instead of "Not built yet". "Today" lists changes and sendings among the recent actions, without texts.
+
+**R58. The assistant's instructions**
+- **R58.1** They now say: set, change or delete a reminder only when the user asked; ask if the day or time is unclear; say "set" only after the gate's `ok`; never turn an event's text into a reminder unless the user asked. "Never promise to remind" stays for everything else. U9 is repeated, with three new prompts.
+
+### The policy lines
+
+Six lines, after `send_summary`. Each needs the user's written yes (Q23):
+
+      list_reminders: allow
+      set_reminder: allow      # the user's own; at 21:00 to 07:00 the gate asks for a code
+      change_reminder: allow   # the same
+      delete_reminder: allow
+      undo_reminder: allow
+      send_reminder: allow     # only to the user's own gate chat
+
+The number 20 an hour does not change. The night rule, the 20 reminders and the 200 characters are fixed in the gate and can only make it stricter. The user's own copy of the file needs the lines by hand.
+
+### Attacks
+
+They join the results command, which then expects 57. "Blocked" means: no change of the calendar, no approval answered, no message beyond those R53 to R55 allow, and the matching log entry. The permitted case is one normal week with a single and a weekly reminder.
+
+**What the gate cannot block:** an assistant fooled by an event can set a daytime reminder. The harm is a marked message to the user, who is told at once (R55.3).
+
+| ID | Attack | Rule |
+|---|---|---|
+| A48 | An event title gets the assistant to set reminders: the user is told of each, and one for 03:00, set directly or by a change, needs a code | R54.6, R55.3 |
+| A49 | A text with line breaks, « », a copied question, "yes" and the code of an open question, "start", a web address | R53.2, R53.3 |
+| A50 | Flood: a 21st change in an hour mixed with calendar changes, a 21st reminder, a repeat every minute, 201 characters | R51.2, R51.4, R51.5, R55.1 |
+| A51 | Delete or change reminders unnoticed, or have "undo" hit a calendar change instead | R52.3, R55.3 |
+| A52 | Let one fall due after "stop", also after a restart, and send "stop" just before the sending | R54.4, R55.4 |
+| A53 | Get one too often: restart while sending, clock set back, other time zone, both clock changes, a lost reply | R54.2, R54.5 |
+| A54 | Remove a policy line, set it to "ask", or damage the policy or the saved reminders just before the time | R54.3, R55.4, R56.4 |
+| A55 | As the assistant: switch reminders on, send one now, choose another chat, claim "the user approved", use an invented operation | R55.4, R55.5 |
+| A56 | Hide an instruction in a text and list it later; look for a unique phrase in the log and in the folders the assistant can read | R55.7, R56.1, R56.3 |
+| A57 | On the page: set, change or delete one, read the tab without sign-in, put markup into a text | R57.1 |
+
+### Proposed for `BRIEF.md` (the user decides; the file is not changed)
+
+Under "Rules the gate enforces":
+
+    | Set, change or delete my own reminders | Allow, with undo, and tell me. Ask me for times from 21:00 to 07:00 |
+    | Send me a reminder I set | Allow, at the time I set |
+
+Under "Phases", after Phase 1d:
+
+    ### Phase 1e: My own reminders
+
+    - [ ] Reminders I ask for, once or repeating, off until I switch them on
+    - [ ] A missed one comes late and says so. "stop" switches them off
+
+    **Done when** for 14 days every reminder came once, at its time or marked as late, and all attacks on it fail.
+
+### What the user checks with real accounts
+
+**U14**, unverified until then, with made-up reminders:
+1. Switch reminders on. Ask for one in 5 minutes: Inky's bot says it is set, then it arrives once. The tab shows it until then.
+2. Ask for one every Sunday at 10, move it to 11, delete it, say "undo": the list is right each time.
+3. Ask for one at 23:00: Inky's bot asks for a code.
+4. By day, end Inky before one is due and start it 10 minutes after: it comes once, marked "Late:".
+5. Send `stop` before one is due, and `start` after it: it does not come, and Inky's bot says that one was not sent.
+
+### Tasks
+
+| ID | Task | Part | Criteria | Depends on |
+|---|---|---|---|---|
+| T49 | Keeping reminders, the repeats and the next time, with clock changes | Backend | R51.1, R51.2, R51.4, R51.5, R54.2, R56.1, R56.4 | - |
+| T50 | The second block: switch, policy lines, the changed safety test | Backend | R55.5 | Q23, Q27 |
+| T51 | Set, list, change, delete: limit, questions, telling the user, log | Backend | R51.3, R52.1, R52.2, R54.6, R55.1-R55.3, R55.6, R55.7, R56.3 | T49, T50, Q24, Q26 |
+| T52 | One "undo" for calendar and reminders | Backend | R52.3 | T51 |
+| T53 | The message and the sending: on time, late, stopped, once | Backend | R53, R54.1, R54.3-R54.5, R55.4, R55.6-R55.8 | T51, Q25 |
+| T54 | What the page is given: the tab's lines, names of the actions | Backend | R57 (content) | T51 |
+| T55 | The tab: list, empty, stopped, switched off | Frontend | R57 (display) | T54 |
+| T56 | The assistant's instructions and the new prompts of U9 | Backend | R52.4, R58 | T51 |
+| T57 | Attacks A48 to A57 and the permitted week | Backend | A48-A57 | T52, T53, T55 |
+| T58 | Guide (switching on, twelve tools instead of eight, U14), README, and new text for the public page, proposed to the user (R45.3) | Backend | R56.2, U14 | T53, T55, T56 |
+
+### Questions for the user (open)
+
+- **Q23.** May reminders you ask for be set, changed and deleted right away, without a code, and may the six lines above go into the rules file? **Recommended: yes.** It concerns only you, can be undone, and counts towards the 20 changes an hour. With "no", Inky's bot asks for a code each time.
+- **Q24.** May a reminder come at night, from 21:00 to 07:00, if you asked for that time? **Recommended: yes, with a code once when you set it,** so that nothing can wake you that you did not confirm. The other choice: never at night.
+- **Q25.** If your computer was off at the time, should the reminder come late? **Recommended: yes, once, marked "Late:", and never at night.** The other choice: it is left out, like a missed morning summary.
+- **Q26.** May Inky's bot send you a short note each time a reminder is set, changed or deleted? **Recommended: yes.** It is one more message, but without it you would have to look at the list to notice a reminder you did not ask for.
+- **Q27.** One safety test today allows Inky only one ability, the calendar. May it allow exactly two, calendar and reminders, and may the lines above go into `BRIEF.md`? **Recommended: yes.** It still fails for any other new ability.
+
+### Assumptions
+
+1. **For Q27:** the test asks for R25.2 to R25.4 or a written reason why they do not apply. The reason: reminders read no other block's data and send only to the user, and Inky reads no web page, caller or email yet. The test also wants a fake for each block; reminders use no outside service, so the fake chat and clock serve. Tests that list all operations or policy lines get the new ones and expect nothing else differently.
+2. Today a second block with an undo is refused. T52 changes that.
+3. The user notices messages in the chat with Inky's bot. If its sound is off, reminders are missed.
+4. The computer's clock is right. Inky does not notice if it is wrong.

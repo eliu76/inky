@@ -81,6 +81,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T47 | done | lead | 0 | Public page: the private page now stands under "What is built"; docs/publish.md follows |
 | Final pass | done | reviewer | 0 | The whole branch at 8c294a0: PASS for the merge. 3048 pass, 1 skipped, 47 of 47 blocked three times in a row, 32 browser checks; summary, page, tool-limit check, "stop", unwritable log and restart tried at the same time ("stop" 5 ms) |
 | T48 | done | lead | 0 | Last small corrections after the final pass. Read and applied by the lead: 3048 pass, 1 skipped, 47 of 47 blocked |
+| M2 | blocked | user | 0 | Own reminders: requirements R51 to R58, attacks A48 to A57, tasks T49 to T58 in spec.md. A proposal: waits for Q23 to Q27. Nothing is built |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -364,3 +365,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: The octopus story: agrees with search results of several news sites and Wikipedia (Inky, male, National Aquarium of New Zealand, Napier, public in April 2016); no page could be opened here.
 - 2026-12-29: Without a lasting test, measured once by the reviewers: contrast (R42.4, R50.2), widths and focus of the public page (R46.3, R50.1, R50.3). Never run: the guide's ways out of a lost or unconfirmed limit (R35.2, R35.3), a real screen reader, WSL2, the publishing workflow.
 - 2026-12-29: The user said yes to: a pull request for this branch, own reminders as the next ability (a plan to approve first), and short summaries in place of their quoted messages in `.team/`. The approvals keep their dates and what they cover; the earlier texts stay in the history.
+- 2026-12-29: Pull request 1 is open for this branch; the merge is the user's. The plan for own reminders (M2) is read by the lead and put to the user.
