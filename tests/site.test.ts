@@ -131,10 +131,11 @@ const APPROVED = [
   'Scheduling: finding free time, and adding, moving, cancelling and undoing events.',
   "A morning summary of the day's events, off until a time is set.",
   'A private page that shows the day, off until it is switched on. The example above follows its design.',
+  'Reminders you ask for are built too, off until you switch them on. They have not been tried with real services.',
   'All of this has been tested with fake services only. It is not yet proven with real accounts.',
   'Planned, not built',
   'Later: calling businesses, buying things and answering calls.',
-  'Ideas after that: help with films, reminders, restaurants, trips, meals and fitness.',
+  'Ideas after that: help with films, restaurants, trips, meals and fitness.',
   'Named after the octopus who escaped his tank at a New Zealand aquarium in 2016. This one has a gate.',
   'Source code on GitHub',
 ].join(' ');
