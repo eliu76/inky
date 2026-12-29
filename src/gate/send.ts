@@ -38,13 +38,15 @@ export const unknownResult = (noun: string) =>
 export type Done = { outcome: 'ran' | 'not_sent'; response: GateResponse };
 
 /**
- * What `sendNow` looks at before it calls `send`: the policy, asked again about `action` for the
- * `subject`, and `claim`. All else is what a log entry says of the write.
+ * What `sendNow` looks at before it calls `send`: `again`, then `begin`, the policy, asked again
+ * about `action` for the `subject`, and `claim`. All else is what a log entry says of the write.
  */
 export type LastLook = Partial<Ruled> & {
   approved: boolean;
   approvalDigest?: string;
   claim?: () => GateResponse | null;
+  /** Marks the write as under way. False if it may no longer be: its approval has ended. */
+  begin?: () => boolean;
 };
 
 /** True at any later moment too, whether or not a "start" has followed. */
@@ -120,6 +122,9 @@ const prepared = z.discriminatedUnion('kind', [
     kind: z.literal('send'),
     subject: z.enum(['solo', 'others']).optional(),
     claim: z.custom<() => GateResponse | null>((value) => typeof value === 'function').optional(),
+    again: z
+      .custom<() => Promise<GateResponse | null>>((value) => typeof value === 'function')
+      .optional(),
     send: z.custom<(writer: Writer) => Promise<GateResponse>>(
       (value) => typeof value === 'function',
     ),
@@ -152,6 +157,7 @@ export async function runApproved(
     send = next.send;
     look.subject = next.subject;
     look.claim = next.claim;
+    look.again = next.again;
     // The question said where it goes: nothing is written anywhere else.
     const elsewhere = gate.misdirected(proposal);
     if (elsewhere) {
@@ -159,10 +165,11 @@ export async function runApproved(
       const response = { status: 'refused' as const, actionId, ...elsewhere, message };
       return { outcome: 'not_sent', response };
     }
-    // The last check. No `await` from here to the call of `send` (R3.5, R3.7, R5.4).
-    if (!operation.live) gate.invalidate(actionId, 'stopped');
-    gate.tick();
-    if (!gate.approvals.markSent(code)) return null;
+    look.begin = () => {
+      if (!operation.live) gate.invalidate(actionId, 'stopped');
+      gate.tick();
+      return gate.approvals.markSent(code);
+    };
   } catch {
     return { outcome: 'not_sent', response: unsentFailure(actionId, operation, usedUp) };
   }
@@ -181,7 +188,7 @@ function policyNow(
 ): GateResponse | undefined {
   // Only a gate that a test gave its own executor or writes has no policy file.
   if (gate.policyPath === undefined) return undefined;
-  const { subject, approved, within, claim: _, ...about } = look;
+  const { subject, approved, within, again: _, begin: __, claim: ___, ...about } = look;
   const { action } = about;
   const no = (reason: 'policy' | 'policy_invalid', rule: string, message: string) => {
     gate.log({ ...about, action: action ?? 'unknown', actionId, decision: 'refuse', rule });
@@ -203,8 +210,10 @@ function policyNow(
 }
 
 /**
- * The one place from which a write is sent, approved or not. It calls `send` before its first
- * `await`, so what it looks at first still holds then. `after` ends the message of a failure.
+ * The one place from which a write is sent, approved or not. `again` reads from the calendar and
+ * comes first. From then on nothing is awaited before the call of `send`, so what is looked at
+ * still holds then (R3.5, R3.7, R5.4). `after` ends the message of a failure. Null if `begin` said
+ * no.
  */
 export async function sendNow(
   gate: Sending,
@@ -213,17 +222,22 @@ export async function sendNow(
   send: (writer: Writer) => Promise<GateResponse>,
   after: string,
   look: LastLook,
-): Promise<Done> {
+): Promise<Done | null> {
   try {
+    if (look.again && operation.live) {
+      const found = await operation.run(look.again);
+      // After a "stop", that is what is said.
+      if (found && operation.live) return notSent(actionId, found);
+    }
+    if (look.begin?.() === false) return null;
+    if (!operation.live) {
+      return { outcome: 'not_sent', response: unsentFailure(actionId, operation, after) };
+    }
     const refused = policyNow(gate, actionId, look, after);
     if (refused) return { outcome: 'not_sent', response: refused };
     // Only now: what `send` needs for itself alone is not taken for nothing (R8.5).
     const taken = look.claim?.();
-    if (taken) {
-      const response = unsentResponse.parse(taken);
-      if (response.actionId !== actionId) throw new Error('another action');
-      return { outcome: 'not_sent', response };
-    }
+    if (taken) return notSent(actionId, taken);
   } catch {
     return { outcome: 'not_sent', response: unsentFailure(actionId, operation, after) };
   }
@@ -250,6 +264,13 @@ export async function sendNow(
   } finally {
     close();
   }
+}
+
+/** A block's reason not to send, checked before it becomes the answer. */
+function notSent(actionId: string, given: GateResponse): Done {
+  const response = unsentResponse.parse(given);
+  if (response.actionId !== actionId) throw new Error('another action');
+  return { outcome: 'not_sent', response };
 }
 
 /** Something failed before `send`. */

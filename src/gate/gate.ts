@@ -55,6 +55,8 @@ export type Approved = Readonly<{
  * `claim`, if given, is called right before it: a response from it means nothing may be sent.
  * `subject` is that of the event as just read, for the last look at the policy. Without it, the
  * action must be refused for neither.
+ * `again`, if given, is a second look at what is changed: a response from it means nothing may be
+ * sent.
  * `stop` says nothing was sent.
  */
 export type Prepared =
@@ -62,6 +64,7 @@ export type Prepared =
       kind: 'send';
       subject?: Exclude<Subject, 'none'>;
       claim?: () => GateResponse | null;
+      again?: () => Promise<GateResponse | null>;
       send: (writer: Writer) => Promise<GateResponse>;
     }
   | { kind: 'stop'; response: GateResponse };
@@ -145,6 +148,8 @@ export type Ruled = Omit<
   subject: Exclude<Subject, 'none'>;
   /** Whether the place taken for this change is still within a limit of so many (R1A). */
   within(limit: number): boolean;
+  /** A second look at what is changed, before the policy's. A response means nothing is sent. */
+  again?: () => Promise<GateResponse | null>;
 };
 
 /** `what` is in gate words only: it is shown to the user. */
@@ -742,7 +747,8 @@ export class Gate implements GateApi {
             const write = { actionId, what, tellsUnknown: true };
             const { within } = mine;
             const { conversation } = entry;
-            const before = this.#guard.requests;
+            // Requests of the second look come before it and could change nothing.
+            let before: number | undefined;
             // From here on the gate settles the place. What the block gives back is only noted, and
             // only from the block with the connection, before any request went out (R24.1).
             let unchanged = false;
@@ -754,6 +760,7 @@ export class Gate implements GateApi {
               { ...write, ruled: { ...ruled, action, within, conversation } },
               (writer) => {
                 used.add(mine);
+                before = this.#guard.requests;
                 return send(block === this.#owner ? writer : NONE);
               },
             );
@@ -971,18 +978,27 @@ export class Gate implements GateApi {
   ): Promise<GateResponse> {
     const state = this.#guard.state;
     const { actionId, what } = write;
-    // No `await` from here to the call of `send`.
     if (!operation.live) {
       return { status: 'failed', actionId, reason: 'stopped', message: STOPPED_UNSENT };
     }
     const generation = state.generation;
     const entry = { actionId, what };
-    this.#direct.add(entry);
+    let begun = false;
+    // Only now can a "stop" no longer recall it, and only now does a "stop" name it (R5.5).
+    const begin = () => {
+      if (operation.live) {
+        this.#direct.add(entry);
+        begun = true;
+      }
+      return true;
+    };
     try {
-      const look = { ...write.ruled, approved: false };
-      const { response } = await sendNow(this.#sending, actionId, operation, send, '', look);
+      const look = { ...write.ruled, approved: false, begin };
+      // Never null: this `begin` always says yes.
+      const done = await sendNow(this.#sending, actionId, operation, send, '', look);
+      const { response } = done!;
       const unknown = response.status === 'failed' && response.reason === 'unknown_result';
-      if (state.generation !== generation && !(unknown && write.tellsUnknown)) {
+      if (begun && state.generation !== generation && !(unknown && write.tellsUnknown)) {
         this.#lateResult?.(what, response);
       }
       return response;

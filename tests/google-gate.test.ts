@@ -327,6 +327,8 @@ describe('what is given back after a write (criterion 5)', () => {
     await start();
     await ask('create_event', CREATE);
     const [made] = calendar.events();
+    // The read, and the second look before the write.
+    api.next((response) => reply(response, 200, asReply(made!)));
     api.next((response) => reply(response, 200, asReply(made!)));
     api.next((response) => reply(response, 429));
     expect(await ask('undo')).toMatchObject({ reason: 'try_again' });

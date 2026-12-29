@@ -40,7 +40,7 @@ export type QuestionContext = {
   overlapCount?: number;
   event?: StoredEvent;
   /** Set when the user is asked a second time, and why (R3.4). */
-  again?: 'changed' | 'busy';
+  again?: 'changed' | 'busy' | 'unlearned';
   /** Set when the policy allows the change, and the limit is why the user is asked (R1A.2). */
   limited?: Limited;
 };
@@ -66,7 +66,11 @@ export function visibilityLost({ was }: { was: string | null }): string {
 const ASKED_AGAIN = {
   changed: 'the event was changed after you were asked',
   busy: 'another event now takes that time',
+  unlearned: 'Inky never learned whether the same event was made before',
 };
+
+const UNLEARNED =
+  'Inky never learned whether this same event was made before, so it may now be made twice.';
 
 const actions: Record<FrozenProposal['action'], string> = {
   create_event: 'Create an event',
@@ -158,6 +162,7 @@ function closingLines(proposal: FrozenProposal, organizer: string | undefined): 
     `Calendar: ${shown(proposal.calendarId)}`,
     `Messages to guests: ${proposal.sendUpdates === 'all' ? 'sent' : 'not sent'}`,
   );
+  if (proposal.action === 'create_event' && proposal.unlearned) after.push(UNLEARNED);
   if (proposal.action === 'undo_cancel') {
     const { visibility, visibilityLost: lost } = proposal;
     if (lost) after.push(visibilityLost(lost));

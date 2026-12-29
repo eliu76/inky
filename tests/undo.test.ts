@@ -1287,7 +1287,15 @@ describe('a cancelled event comes back with its visibility', () => {
     boot();
   }
 
-  test.each(['public', 'private', 'confidential'])('%s', async (visibility) => {
+  test('confidential comes back as private, and the user is told', async () => {
+    await cancelled({ visibility: 'confidential' });
+    expect(stored()).toMatchObject({ visibility: 'confidential' });
+    expect(await undo()).toMatchObject({ status: 'ok', note: `${NOT_RESTORED} ${COPY_PRIVATE}` });
+    expect(insert()).toMatchObject({ visibility: 'private' });
+    expect(live()[0]).toMatchObject({ visibility: 'private' });
+  });
+
+  test.each(['public', 'private'])('%s', async (visibility) => {
     await cancelled({ visibility });
     expect(stored()).toMatchObject({ visibility });
     expect(await undo()).toMatchObject({ status: 'ok', note: NOT_RESTORED });
@@ -1539,7 +1547,7 @@ describe('a change stays cheap when there are many records', () => {
 
   test('a file changed by someone else is read again, also at the same length', () => {
     const store = new UndoStore(undoPath, clock);
-    record(store, 'first', proposal('a'), { sent: 'done', written: seed('made') });
+    record(store, 'first', proposal('a'), { sent: 'done', written: seed('a') });
     expect(store.read().map((one) => one.eventId)).toEqual(['a']);
     const file = readFileSync(undoPath, 'utf8');
     writeFileSync(undoPath, file.replace('"eventId":"a"', '"eventId":"b"'));

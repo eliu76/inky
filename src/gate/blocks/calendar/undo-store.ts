@@ -68,6 +68,15 @@ const record = z
     involvedOthers: z.boolean(),
     organizerIsUser: z.boolean(),
     before: snapshot.nullable(),
+    /** What a create asked for, kept while its result is not known. */
+    asked: z
+      .strictObject({
+        title: z.string(),
+        start: time,
+        end: time,
+        guests: z.array(z.string()),
+      })
+      .optional(),
     /** The fingerprint of the event as the action left it. A cancel leaves none. */
     after: z.string().nullable(),
   })
@@ -157,6 +166,8 @@ export class UndoStore {
   #unsaved: UndoRecord[] = [];
   /** Changes that were never made. Their records are left out, also while the file keeps them. */
   #unsent = new Set<string>();
+  /** Changes being sent now: their result is still to come. */
+  #sending = new Set<string>();
   /** The bytes the file had when last read or written, and the records they hold. */
   #known?: { bytes: Buffer; records: readonly UndoRecord[] };
   #json = new WeakMap<UndoRecord, string>();
@@ -220,6 +231,23 @@ export class UndoStore {
   }
 
   /**
+   * The changes whose result was never learned, not those still being sent. If the file cannot be
+   * read, only those that could not be saved are known.
+   */
+  unlearned(): readonly UndoRecord[] {
+    let all: readonly UndoRecord[];
+    try {
+      all = this.read();
+    } catch {
+      all = this.#unsaved;
+    }
+    return all.filter(
+      ({ actionId, state }) =>
+        !this.#sending.has(actionId) && (state === 'unknown' || state === 'unrecorded'),
+    );
+  }
+
+  /**
    * Records a change that is about to be sent. Nothing means that the record could not be saved, and
    * "full" that the file has no room for it: the change must then not be sent. Otherwise the result
    * must be told what became of it; it answers false if a change that was made cannot be undone.
@@ -249,6 +277,10 @@ export class UndoStore {
       before: null,
       after: null,
     };
+    if (proposal.action === 'create_event') {
+      const { title, start, end, guests } = proposal;
+      entry.asked = { title, start, end, guests: guests.map(({ email }) => email) };
+    }
     let saved = false;
     try {
       entry = frozen({ ...entry, before: before ? snapshotOf(before, userZone) : null });
@@ -264,13 +296,16 @@ export class UndoStore {
         return undefined;
       }
     }
+    this.#sending.add(actionId);
     return (outcome) => {
+      this.#sending.delete(actionId);
       if (outcome.sent === 'nothing') {
         if (saved) this.#discard(actionId);
         return true;
       }
       if (!saved) {
-        this.#remember({ ...entry, state: 'unrecorded', before: null });
+        const asked = outcome.sent === 'unknown' ? entry.asked : undefined;
+        this.#remember({ ...entry, state: 'unrecorded', before: null, asked });
         return false;
       }
       if (outcome.sent !== 'done') return false;
@@ -280,6 +315,9 @@ export class UndoStore {
         const after = !written ? null : oversized(written) ? '' : fingerprint(written, userZone);
         return this.#update(actionId, (one) => {
           one.state = 'done';
+          delete one.asked;
+          // The calendar says which ID the event it made has.
+          if (written) one.eventId = written.id;
           one.after = after;
           one.involvedOthers ||= written !== undefined && !isSolo(written);
         });

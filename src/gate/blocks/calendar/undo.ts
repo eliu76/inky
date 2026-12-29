@@ -9,6 +9,7 @@ import { decide } from '../../decide.ts';
 import type { Ruled } from '../../gate.ts';
 import type { Limited } from '../../limit.ts';
 import type { Settings } from '../../settings.ts';
+import { secondLook } from './again.ts';
 import type { UndoCheck } from './approved.ts';
 import { ownTurn } from './bounds.ts';
 import {
@@ -106,7 +107,8 @@ async function inspect(
 /** The visibility of a copy. Where the old one cannot be restored, the copy shows the least. */
 function restoring(was: string | undefined): Restoring {
   if (was === 'default') return {};
-  if (was === 'public' || was === 'private' || was === 'confidential') return { visibility: was };
+  if (was === 'public' || was === 'private') return { visibility: was };
+  // "confidential" too: what Google offers now for making an event has no such value.
   return { visibility: 'private', visibilityLost: { was: was ?? null } };
 }
 
@@ -305,6 +307,7 @@ export async function runUndo(
   return runDirect(context, {
     action,
     subject: found.subject,
+    again: found.target && secondLook(actionId, source, found.target, settings.timezone),
     within,
     eventId,
     proposal,

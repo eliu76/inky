@@ -279,7 +279,8 @@ describe('what counts (R1A.3, R1A.4)', () => {
   test('a change with a lost reply counts (A27)', async () => {
     for (let i = 0; i < 20; i++) {
       calendar.lostReply();
-      expect(await create()).toMatchObject({ reason: 'unknown_result' });
+      // Each another event: the same one again would be asked about (R7.14).
+      expect(await create({ title: `Lost ${i}` })).toMatchObject({ reason: 'unknown_result' });
     }
     await asked();
   });
@@ -445,12 +446,12 @@ describe('what counts (R1A.3, R1A.4)', () => {
   test('a write the calendar turned down was sent, so it counts', async () => {
     seed('mine');
     await run(19);
-    const hold = calendar.holdReply('listEvents');
-    const moving = move('mine');
-    await hold.received;
-    calendar.externalEdit('mine', { description: 'changed' });
-    hold.release();
-    expect(await moving).toMatchObject({ reason: 'conflict' });
+    // After the second look, so that the write goes out and the calendar turns it down.
+    calendar.afterNextRead(() =>
+      calendar.afterNextRead(() => calendar.externalEdit('mine', { description: 'changed' })),
+    );
+    expect(await move('mine')).toMatchObject({ reason: 'conflict' });
+    expect(writes()).toHaveLength(20);
     await asked();
   });
 

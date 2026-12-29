@@ -65,6 +65,8 @@ export class FakeCalendar implements CalendarConnection {
   #events = new Map<string, CalEvent>();
   #version = 0;
   #losses: (WriteMethod | undefined)[] = [];
+  #ownIds: boolean;
+  #afterRead: (() => void)[] = [];
   #holds: PendingHold[] = [];
 
   constructor(
@@ -74,8 +76,11 @@ export class FakeCalendar implements CalendarConnection {
       calendarId?: string;
       userEmail?: string;
       timeZone?: string;
+      /** A new event gets an ID of the calendar's own, whatever was sent. */
+      ownIds?: boolean;
     } = {},
   ) {
+    this.#ownIds = options.ownIds ?? false;
     this.beforeRequest = options.beforeRequest ?? (() => {});
     this.pageSize = options.pageSize ?? 250;
     this.calendarId = options.calendarId ?? 'primary';
@@ -108,6 +113,11 @@ export class FakeCalendar implements CalendarConnection {
     if (!event) throw new Error(`fake calendar: no event ${id}`);
     Object.assign(event, structuredClone(changes), { etag: this.#nextEtag() });
     return structuredClone(event);
+  }
+
+  /** Once, after the next `getEvent` has its reply: the calendar changes before the one after. */
+  afterNextRead(change: () => void): void {
+    this.#afterRead.push(change);
   }
 
   /** Everything stored, including cancelled events. */
@@ -152,7 +162,11 @@ export class FakeCalendar implements CalendarConnection {
 
   getEvent(id: string): Promise<CalEvent | null> {
     // A deleted event is still returned, with status "cancelled".
-    return this.#send('getEvent', [id], () => this.#events.get(id) ?? null);
+    return this.#send('getEvent', [id], () => {
+      const found = structuredClone(this.#events.get(id) ?? null);
+      this.#afterRead.shift()?.();
+      return found;
+    });
   }
 
   insertEvent(event: NewEvent, options: { sendUpdates: SendUpdates }): Promise<CalEvent> {
@@ -174,6 +188,7 @@ export class FakeCalendar implements CalendarConnection {
       if (this.#events.has(event.id)) throw new CalendarError('duplicate');
       const stored: CalEvent = {
         ...structuredClone(event),
+        ...(this.#ownIds ? { id: `own${String(this.#version).padStart(5, '0')}` } : {}),
         ...this.#range(event.start, event.end),
         etag: this.#nextEtag(),
         status: 'confirmed',

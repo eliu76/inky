@@ -3,7 +3,7 @@
 
 import { CalendarError, type CalendarConnection, type CalEvent } from '../../../calendar/types.ts';
 import type { GateResponse } from '../../../types.ts';
-import { UNCHANGED } from '../../block.ts';
+import { id, UNCHANGED } from '../../block.ts';
 import { StoppedError } from '../../calendar-guard.ts';
 import { ownTurn } from './bounds.ts';
 import type { FrozenProposal } from './operations.ts';
@@ -32,9 +32,10 @@ export async function perform(
   onWritten?: (event: CalEvent) => void,
 ): Promise<GateResponse> {
   const { eventId, sendUpdates } = proposal;
+  const creates = proposal.action === 'create_event' || proposal.action === 'undo_cancel';
   try {
     let written: CalEvent | undefined;
-    if (proposal.action === 'create_event' || proposal.action === 'undo_cancel') {
+    if (creates) {
       const { timeZone, guests, visibility } = proposal;
       written = await writer.insertEvent(
         {
@@ -59,10 +60,12 @@ export async function perform(
     }
     // A reply that holds no event, or another one, confirms nothing.
     const deletes = proposal.action === 'cancel_event' || proposal.action === 'undo_create';
-    if (!deletes && written?.id !== eventId) throw new CalendarError('unknown_result');
+    // A new event has the ID the calendar gave it, which must be one that can be asked for.
+    const confirms = creates ? id.safeParse(written?.id).success : written?.id === eventId;
+    if (!deletes && !confirms) throw new CalendarError('unknown_result');
     if (written) onWritten?.(written);
     const times = 'start' in proposal ? { start: proposal.start, end: proposal.end } : {};
-    return { status: 'ok', actionId, result: { eventId, ...times } };
+    return { status: 'ok', actionId, result: { eventId: written?.id ?? eventId, ...times } };
   } catch (error) {
     if (!(error instanceof CalendarError)) throw error;
     return { status: 'failed', actionId, reason: error.kind, message: CALENDAR_FAILED[error.kind] };

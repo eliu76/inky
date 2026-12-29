@@ -120,6 +120,8 @@ export type Proposal =
       timeZone: string;
       transparency: 'opaque' | 'transparent';
       sendUpdates: SendUpdates;
+      /** Set if Inky never learned whether this very event was made before. Then it asks. */
+      unlearned?: true;
     } & Restoring)
   | {
       action: 'move_event' | 'undo_move';
