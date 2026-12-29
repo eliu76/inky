@@ -108,8 +108,9 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
 | EM | blocked | the user | 0 | Reading email: a separate reader (an AI model that cannot act) may read the mail the user chooses (answer A); `.team/email-draft.md` is to be reworked for it. Waits for Google's own pages (network settings) and for I6 |
 | I6 | doing | lead | 0 | No way out through the assistant's messages: R91 approved; T86, then attack A68 and a review |
-| T86 | rework | backend-dev | 1 | I6: review FAIL: an address split by a carriage return, or put together again by Markdown (a code span loses its outer spaces), passes; slow on 100,000 dots. The check in `confirm` and the guide PASS |
-| T87 | review | reviewer | 0 | I6: repairs and attack A68, read and applied by the lead: 3678 pass, 1 skipped, every attack blocked. Second review: tasks/t87-review.md |
+| T86 | done | reviewer | 1 | I6: repaired by T87 |
+| T87 | done | reviewer | 0 | I6: second review PASS for R91.1 to R91.5 as far as the code shows; what Telegram shows is unverified until the user's check in step 8. 68 of 68 blocked |
+| T89 | doing | backend-dev | 0 | I6: a message could be sent twice after a code block; bold after a colon (tasks/t89.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -416,3 +417,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: From the review of T86, accepted as rare: the call line inside a comment still counts for `confirm`; whoever can edit NanoClaw's files can do worse. "p.m." and "R&D" look a little different (told to the user).
 - 2026-12-29: A63: the closing check of the harness expects the record unchanged after 24 hours, but R68.3 erases old entries. No message was sent. The check is corrected, the rule stays.
 - 2026-12-29: Correction: the lead had recorded that the library's plain-text fallback joins paragraphs and list items. Its source (`chat` 4.41.1, `plainTextNode`) puts line breaks between them and a tab between table cells. The protection against joining stays; it costs only an unseen space.
+- 2026-12-29: From the second review of I6, accepted: some dates, long numbers and "C#" gain a space; "x0:12abc" and circled letters stay whole, no link is expected there.
