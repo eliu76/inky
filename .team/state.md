@@ -112,7 +112,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T87 | done | reviewer | 0 | I6: second review PASS for R91.1 to R91.5 as far as the code shows; what Telegram shows is unverified until the user's check in step 8. 68 of 68 blocked |
 | T89 | done | lead | 0 | I6: repaired. Small change, read and applied by the lead: 3687 pass, 1 skipped, 68 of 68 blocked |
 | T90 | doing | backend-dev | 0 | Own reminders accept real full dates (tasks/t90.md) |
-| T91 | doing | frontend-dev | 0 | Public page: approved sentence on calendar reminders (tasks/t91.md) |
+| T91 | done | lead | 0 | Public page: approved sentence on calendar reminders applied; site tests and pictures by the lead |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
