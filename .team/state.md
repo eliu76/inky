@@ -118,7 +118,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | CM2 | blocked | the user | 0 | MCP client and fake server: review PASS together with CM1, no blocker or major. Four small findings in CM2b. Applied after CM1 |
 | CM2b | blocked | the user | 0 | The four small findings repaired (cm2b.patch), read by the lead. The developer's run: 3931 pass, 1 skipped, 68 of 68 blocked. Applied after CM2 |
 | CM4 | blocked | the user | 0 | Adapter for the calendar's MCP server (cm4.patch), read by the lead, not switched on. Fits on CM1, CM2, CM2b: scratchpad stack-YHd3/stack.patch holds all. To be reviewed with CM6 |
-| CM5 | review | reviewer | 0 | Gate: second look, ID from the reply, R7.14. Applied and read by the lead: 3799 pass, 1 skipped, 68 of 68 blocked. Review: tasks/cm5-review.md |
+| CM5 | done | reviewer | 0 | Gate: second look, ID from the reply, R7.14: review PASS, 7,500 random timings without a violation |
+| CM5b | doing | backend-dev | 0 | Four small findings of that review (tasks/cm5b.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -439,3 +440,5 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: How other assistants get at mail: `.team/email-others.md` (search summaries only). Offered to the user for Q38: a mailbox of its own, starting with two or three senders; the other way later stays possible.
 - 2026-12-29: Numbers: attacks A69 to A74 belong to the calendar move, so those of reading email (written as A69 to A79 in the draft) become A75 to A85 when it is planned.
 - 2026-12-29: Review of CM1 and CM2 PASS. Accepted by the plan: a refusal by status 400, 401, 403 or 429 is told as "nothing changed"; only real Google can show whether that always holds.
+- 2026-12-29: From the review of CM5, accepted: after a damaged undo file and a restart, or while the first attempt is still under way, the same create is not asked about; a step back to older code while an unknown create is on file makes undo refuse until the file is removed; a guest's answer between two looks makes a change fail as "changed" until CM7 removes the version check.
+- The held patches together (scratchpad stack-YHd3/stack.patch, run by the lead): 4005 pass, 1 skipped, 68 of 68 blocked.
