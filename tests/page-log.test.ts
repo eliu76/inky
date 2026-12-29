@@ -1,6 +1,13 @@
 // The "recent actions" of the web page (R36.5, R36.6, R37, R43.4).
 
-import { appendFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -233,6 +240,11 @@ describe('the file', () => {
     expect(actions()).toEqual({ rows: [], older: false, damaged: 0 });
     const part = recentActions(folder)(words, clock.now(), 'UTC', new Set());
     expect(part).toEqual({ ok: false, say: 'I could not read the log.' });
+    // Nor is a link followed, also to a log that could be read.
+    write('one', 'paint', 'result', 'ok', 'ok');
+    const link = join(folder, 'link.jsonl');
+    symlinkSync(path, link);
+    expect(recentActions(link)(words, clock.now(), 'UTC', new Set())).toEqual(part);
   });
 
   test('damaged lines are counted, and a change is seen', () => {
