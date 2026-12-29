@@ -596,8 +596,13 @@ While the gate runs, a reminder is sent within a minute of its time.
   is tried again every minute.
 - While the assistant's tool limit is not confirmed, it cannot set or list reminders. Those already
   set still come.
-- With reminders on and an invalid `settings.yaml`, `start` does not start Inky: it answers
-  `Still stopped: the stop state could not be read just now. ...`. Fix the file, then send `start`.
+- With an invalid `settings.yaml`, `start` does not start Inky: it answers
+  `That "start" was not taken: the settings file is invalid. Fix it, then send "start" again. ...`.
+- If `settings.yaml` was invalid when Inky started, reminders stay off until the next restart after
+  you repair it.
+- One rare case brings a reminder late although it fell due while Inky was stopped: the saved
+  reminders were damaged at that time, Inky was restarted after your `start`, and the file was
+  repaired later.
 
 As with the summary, **run it on one computer only**.
 
