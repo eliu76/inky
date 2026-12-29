@@ -24,6 +24,8 @@ export type LogWords = Readonly<{
   daily?: string;
   /** The action of the messages sent at their own times. */
   sent?: string;
+  /** The action of the messages about what is read first. */
+  watched?: string;
 }>;
 
 type Entry = {
@@ -135,7 +137,7 @@ function told(entry: Entry, words: LogWords, waiting: ReadonlySet<string>): Told
   if (!name) return notUnderstood;
   const what = name.words;
   const is = (outcome: Outcome, why?: string): Told => ({ outcome, what, why });
-  const daily = action === words.daily || action === words.sent;
+  const daily = [words.daily, words.sent, words.watched].includes(action);
   const unknown = () => ({ ...is('unknown'), note: `Check ${daily ? 'your chat' : words.noun}.` });
   switch (decision) {
     case 'result':

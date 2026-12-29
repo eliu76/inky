@@ -1,5 +1,105 @@
+diff --git a/container/agent-runner/src/db/messages-out.ts b/container/agent-runner/src/db/messages-out.ts
+index e24fa95..658ae0e 100644
+--- a/container/agent-runner/src/db/messages-out.ts
++++ b/container/agent-runner/src/db/messages-out.ts
+@@ -75,6 +75,53 @@ function decorateContent(msg: WriteMessageOut): string {
+   return changed ? JSON.stringify(payload) : msg.content;
+ }
+ 
++// Inky: no addresses, from here.
++// A chat app that loads a preview of an address, or a tap on one, would carry what is in it to
++// whoever runs that address. So none stays whole: each is broken with a space. What Markdown, the
++// chat library or the chat app may still take out must not put one together again.
++export function noAddresses(text: string): string {
++  return (
++    text
++      // Control characters may be dropped.
++      .replace(/\r\n?|[\u2028\u2029]/g, '\n')
++      .replace(/(?![\n\t])[\p{Cc}\uFEFF]/gu, '')
++      // A code span loses its outer spaces. Escapes, entities and tags are read as other signs.
++      .replace(/[\\`]/g, '')
++      .replace(/&(?=[#a-z])/gi, '＆')
++      .replace(/</g, '‹')
++      // A link behind a label, and a reference definition.
++      .replace(/\](?=[(:])/g, '] ')
++      // The first marks of a line can only open an emphasis, so there the space goes before them.
++      .replace(/^([^*_~\n]*[^*_~ \t\n][@.:\u3002\uFF0E\uFF61\uFE52\u2024])([*_~]{1,3})(?=[\p{L}\p{N}].*\2)/gmu, '$1 $2')
++      // An "@", or a dot, a look-alike of it or a colon, with more of the word behind it, but not
++      // as in 3.50 or 10:30. The space goes after marks of emphasis, so that they still work.
++      .replace(/[^ \t\n]+/g, (word) => {
++        const last = word.search(/[\p{L}\p{N}][^\p{L}\p{N}]*$/u);
++        return word.replace(
++          /(?:@|(?<!^)[.:\u3002\uFF0E\uFF61\uFE52\u2024](?!(?<=\d.)\d))[*_~]*/g,
++          (mark, at: number) => (at < last ? `${mark} ` : mark),
++        );
++      })
++      // Numbers as an address, such as 192.0.2.1.
++      .replace(/\d[^ \t\n]*/g, (word) =>
++        /^(?:[^.\u3002\uFF0E\uFF61\uFE52\u2024]*[.\u3002\uFF0E\uFF61\uFE52\u2024]){3}[^.]*\d/.test(word)
++          ? word.replace(/[.\u3002\uFF0E\uFF61\uFE52\u2024]/g, '$& ')
++          : word,
++      )
++      // Lines and table cells may be joined with nothing between them. So the last word of each
++      // gets a space that is not stripped, and so does an "@".
++      .replace(/[\p{L}\p{N}@][^\p{L}\p{N}@\s|#]*(?=[ \t#]*[\n|])/gu, '$&\u00A0')
++  );
++}
++
++/** Every text of a message, wherever it is in it. The two IDs name messages and are not shown. */
++function withoutAddresses(content: string): string {
++  return JSON.stringify(JSON.parse(content), (key, value) =>
++    typeof value === 'string' && key !== 'messageId' && key !== 'questionId' ? noAddresses(value) : value,
++  );
++}
++// Inky: to here.
++
+ function messageRow(message: OutboundMessage): MessageOutRow {
+   return {
+     id: message.id,
+@@ -101,7 +148,8 @@ export function writeMessageOut(msg: WriteMessageOut): Promise<number> {
+     platformId: msg.platform_id,
+     channelType: msg.channel_type,
+     threadId: msg.thread_id,
+-    content: decorateContent(msg),
++    // Inky: what is not an action for the host goes to a chat.
++    content: msg.kind === 'system' ? decorateContent(msg) : withoutAddresses(msg.content),
+   });
+ }
+ 
+diff --git a/container/agent-runner/src/poll-loop.ts b/container/agent-runner/src/poll-loop.ts
+index b145138..3699e99 100644
+--- a/container/agent-runner/src/poll-loop.ts
++++ b/container/agent-runner/src/poll-loop.ts
+@@ -6,7 +6,7 @@ import {
+   markScriptSkipped,
+   type MessageInRow,
+ } from './db/messages-in.js';
+-import { getUndeliveredMessages, writeMessageOut, type MessageOutRow } from './db/messages-out.js';
++import { getUndeliveredMessages, noAddresses, writeMessageOut, type MessageOutRow } from './db/messages-out.js';
+ import { clearStaleProcessingAcks } from './db/container-state.js';
+ import { resolveDestinationThread } from './db/session-routing.js';
+ import { touchHeartbeat } from './heartbeat.js';
+@@ -1276,7 +1276,8 @@ function wasWrittenInSeqWindow(dest: DestinationEntry, body: string, afterSeq: n
+   if (uptoSeq <= afterSeq) return false;
+   const platformId = dest.type === 'channel' ? dest.platformId! : dest.agentGroupId!;
+   const channelType = dest.type === 'channel' ? dest.channelType! : 'agent';
+-  const content = JSON.stringify({ text: body });
++  // Inky: as it was written.
++  const content = JSON.stringify({ text: noAddresses(body) });
+   // A lookup error reads as "not written": the guard falls through to
+   // delivery, and the write surfaces any real DB breakage loudly.
+   return chatRowsInWindow(afterSeq, uptoSeq).some(
+@@ -1297,7 +1298,7 @@ function wasWrittenInWindow(dest: DestinationEntry, body: string, window: SeqWin
+     if (message.platform_id !== platformId || message.channel_type !== channelType) return false;
+     try {
+       const content = JSON.parse(message.content) as { text?: unknown; operation?: unknown };
+-      return content.operation === undefined && typeof content.text === 'string' && content.text.trim() === body;
++      return content.operation === undefined && typeof content.text === 'string' && content.text.trim() === noAddresses(body).trim();
+     } catch {
+       return false;
+     }
 diff --git a/container/agent-runner/src/providers/claude.ts b/container/agent-runner/src/providers/claude.ts
-index 5a2b09e9..05177192 100644
+index 5a2b09e..0517719 100644
 --- a/container/agent-runner/src/providers/claude.ts
 +++ b/container/agent-runner/src/providers/claude.ts
 @@ -1,4 +1,5 @@

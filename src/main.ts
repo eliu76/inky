@@ -38,7 +38,7 @@ import { Daily, unpermitted } from './gate/daily.ts';
 import { countPathBeside, createCount } from './gate/limit.ts';
 import { assistantApi } from './gate/gate.ts';
 import { ActionLog, assertRuntimeLocation, LogError } from './gate/log.ts';
-import { Sender } from './gate/outbox.ts';
+import { Sender, unpermitted as unpermittedMessages } from './gate/outbox.ts';
 import { pageApi } from './gate/page.ts';
 import { loadPolicy } from './gate/policy.ts';
 import { loadSettings, userOf } from './gate/settings.ts';
@@ -171,7 +171,8 @@ export function init(home: string, clock: Clock = realClock): string[] {
 
   if (ownFolder(state)) {
     try {
-      createState(paths.stop, clock);
+      // The setup is no "start": nothing that came due before it counts as stopped.
+      createState(paths.stop, clock, new Date(0));
       createCount(paths.limit, clock);
     } catch (error) {
       // Left there, it would count as set up, and a second run could not repair it. It was made
@@ -428,6 +429,9 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       });
     const outbox = gate.outbox();
     const sender = route && outbox && new Sender({ clock, outbox, route, guard, log, config });
+    const coming = gate.coming();
+    const watcher =
+      route && coming && new Sender({ clock, ...coming, route, guard, log, config, say });
     // Left by a gate that did not end cleanly. The lock says that no other gate is using them.
     for (const socket of [paths.stopSocket, paths.socket]) {
       if (lstatSync(socket, { throwIfNoEntry: false })) unlinkSync(socket);
@@ -461,6 +465,17 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
         if (!chat) say('No chat is connected, so the morning summary cannot be sent.');
       }
     }
+    const minutes = settings.ok ? settings.settings.eventReminderMinutes : undefined;
+    if (coming && minutes !== undefined) {
+      say(`Event reminders are on, ${minutes} minutes before the start.`);
+      if (!policy.ok || unpermittedMessages(policy.policy, coming.outbox)) {
+        say('The policy does not allow event reminders, so none is sent.');
+      }
+      if (!chat) say('No chat is connected, so event reminders cannot be sent.');
+      if (!gate.calendarConnected) {
+        say('No calendar is connected, so event reminders cannot be sent.');
+      }
+    }
     const reminders = settings.ok ? settings.settings.reminders : undefined;
     if (reminders !== undefined) say(`Reminders are ${reminders ? 'on' : 'off'}.`);
     if (gate.stopped) say('Inky is stopped.');
@@ -485,6 +500,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       else gate.retryStopSave();
       daily?.tick();
       sender?.tick();
+      watcher?.tick();
       watch.tick();
       notices.tick();
     };
@@ -497,6 +513,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       const paged = web?.close();
       daily?.close();
       sender?.close();
+      watcher?.close();
       // Requests that wait for a look are refused.
       watch.close();
       // A write under way ends here, as unknown.
@@ -508,6 +525,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
         await route?.idle();
         await daily?.idle();
         await sender?.idle();
+        await watcher?.idle();
         await notices.idle();
       };
       if (!(await endsWithin(ended(), CLOSE_WAIT_MS))) {
@@ -528,7 +546,8 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       socketPath: paths.socket,
       tick,
       idle: async () => {
-        await Promise.all([route?.idle(), daily?.idle(), sender?.idle(), notices.idle()]);
+        const senders = [sender?.idle(), watcher?.idle()];
+        await Promise.all([route?.idle(), daily?.idle(), ...senders, notices.idle()]);
       },
       close: () => (closing ??= close()),
     };

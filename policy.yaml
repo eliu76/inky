@@ -6,6 +6,7 @@ actions:
   read_calendar: allow
   find_free_time: allow
   send_summary: allow   # the morning summary, only to the user's own gate chat
+  send_event_reminder: allow   # before an event, only to the user's own gate chat
   list_reminders: allow
   set_reminder: allow      # the user's own; at 21:00 to 07:00 the gate asks for a code
   change_reminder: allow   # the same

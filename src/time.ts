@@ -80,6 +80,9 @@ export function formatRfc3339(instant: Date, timeZone: string): string {
   );
 }
 
+/** From 21:00 to 07:00, of a time written "HH:MM". */
+export const isNight = (time: string): boolean => time >= '21:00' || time < '07:00';
+
 /** True for a real calendar date written as YYYY-MM-DD. */
 export function isDate(value: string): boolean {
   const ms = Date.parse(`${value}T00:00:00Z`);

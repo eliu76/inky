@@ -5,27 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { isDate } from '../../../time.ts';
 import type { GateResponse } from '../../../types.ts';
 import type { BlockContext } from '../../block.ts';
+import { tappableInReminder } from '../../message.ts';
 import { carryOut, key, standing } from './carry-out.ts';
 import type { ChangeRequest, ReminderParts, ReminderProposal } from './operations.ts';
 import { MAX_TEXT, refuse, type Rule } from './problems.ts';
 import { CLOCK_TIME, onceAt, WEEK } from './times.ts';
 import type { Saved, Schedule } from './types.ts';
-
-// What a chat may show as something to tap: addresses, names, tags, commands and numbers (R53.2).
-const TAPPABLE = new RegExp(
-  [
-    ':\\/\\/',
-    'www\\.',
-    '(mailto|tel|tg|sms):',
-    '@',
-    // After anything but a word, so also after a bracket or a quote.
-    '(?<![\\p{L}\\p{N}]\\p{M}*)[#\\/$]\\p{L}',
-    '[\\p{L}\\p{N}-][.。．｡]\\p{L}{2}',
-    '\\d{1,3}(\\.\\d{1,3}){3}',
-    '\\d([\\s().-]?\\d){6}',
-  ].join('|'),
-  'iu',
-);
 
 type When = Extract<ChangeRequest, { name: 'change_reminder' }>['args'];
 type Repeat = NonNullable<When['repeat']>;
@@ -97,8 +82,7 @@ function proposed(
   const schedule = scheduleOf(when, before?.schedule, now, zone);
   if (!schedule) return 'reminder_time';
   if (text === undefined || !text.trim() || text.length > MAX_TEXT) return 'reminder_text';
-  // Also composed: an accent typed after its letter would otherwise end a name before its dot.
-  if ([text, text.normalize()].some((one) => TAPPABLE.test(one))) return 'reminder_address';
+  if (tappableInReminder(text)) return 'reminder_address';
   const after = { text, schedule };
   if (key(after) === key(before)) return 'reminder_same';
   return { action, reminderId, ...(before ? { before } : {}), after };

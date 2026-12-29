@@ -16,6 +16,7 @@ limit.json
 telegram.json
 summary.json
 reminders.json
+event-reminders.json
 nanoclaw.json
 page-link
 settings.yaml

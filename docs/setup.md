@@ -3,7 +3,7 @@
 Do the steps in order. Each says what you should see. If you see something else, stop there.
 
 **Nothing here has been run on real services.** NanoClaw, Telegram and Google have never been
-tried with Inky. The checks U1 to U12 and U14 are yours to do. **Check this** marks a fact that could not be
+tried with Inky. The checks U1 to U12, U14 and U15 are yours to do. **Check this** marks a fact that could not be
 confirmed, and where to look.
 
 Use made-up events only, until every check has passed.
@@ -153,6 +153,12 @@ In a **new** window:
     git switch -c inky 622e16e5cf9cb66bc9e1de95ed99dbd41c749f98
     bash nanoclaw.sh
 
+**Do not connect your real calendar yet.** A web address that the assistant writes in its own chat
+can carry private words, such as an event's title, to a stranger if Telegram loads a preview of it.
+The patch of step 7 breaks every address with a space. **Connect the real calendar only after the
+check in step 8 shows no preview and nothing to tap.** Until then, let Inky reach only a calendar
+with made-up events (step 5).
+
 Inky's changes were written for exactly that version. In the setup, pick Claude, Telegram, and
 the **assistant's** bot (make a second one with BotFather). No extras, templates or other
 channels are needed. **Check this:** the setup takes its Telegram part from another branch, which
@@ -171,7 +177,8 @@ Still in `~/nanoclaw`. Replace `INKY` with the full path of this repository.
     git apply INKY/nanoclaw/patches/limit-tools.patch INKY/nanoclaw/patches/stop-relay.patch
     git diff --stat
 
-`git apply` prints nothing. `git diff --stat` shows `claude.ts` and `router.ts`.
+`git apply` prints nothing. `git diff --stat` shows `messages-out.ts`, `poll-loop.ts`, `claude.ts` and
+`router.ts`.
 
 Then check the branch, commit Inky's changes, build, and record the version, in this order:
 
@@ -181,6 +188,7 @@ You should see `inky`. NanoClaw's updater needs a branch: if nothing is printed,
 `git switch -c inky`.
 
     git add src/inky-stop-relay.ts src/router.ts container/agent-runner/src/providers/claude.ts
+    git add container/agent-runner/src/db/messages-out.ts container/agent-runner/src/poll-loop.ts
     git commit --no-verify -m "Inky: limit the tools and pass on stop"
 
 The updater refuses changes that are not committed. `--no-verify` keeps NanoClaw's commit hook from
@@ -238,6 +246,17 @@ Restart:
 The second command restarts the assistant. You should see `restarted` and a number, 0 if it was
 not running. **Repeat it each time you start the gate again**: see "Restarting Inky".
 
+### If you patched NanoClaw before it broke addresses
+
+The part for `claude.ts` is already in, so add only the rest. Get the new version of this
+repository, run `pnpm install` and **end the gate**. Then, in `~/nanoclaw`:
+
+    git apply --include='container/agent-runner/src/db/*' --include='*/src/poll-loop.ts' INKY/nanoclaw/patches/limit-tools.patch
+    git apply --reverse --check INKY/nanoclaw/patches/limit-tools.patch
+
+Neither prints anything. Then do the numbered steps under "After a NanoClaw update". Until NanoClaw
+has both new parts, Inky refuses the assistant's requests and cannot be told to accept them.
+
 ## 8. Check the limits (U4)
 
 The gate must be running. Do this step again **after every NanoClaw update or setup run**, but
@@ -245,7 +264,7 @@ first follow "After a NanoClaw update". Do it again too after anything else that
 container image (such as `bin/ncl groups restart --id ID --rebuild`), and when you move NanoClaw's
 folder or point a link to it somewhere else. Each time, end with "Confirm NanoClaw" below.
 
-The `grep` below shows that the file holds the limit. The list of tools shows that the running
+The `grep` lines below show that the files hold the limit and break addresses. The list of tools shows that the running
 assistant has it. You need both.
 
 First end a running assistant, which may have started before the patch. In `~/nanoclaw`, with `ID`
@@ -283,14 +302,27 @@ The assistant's word is not proof. Right after a message, run `docker ps` to fin
 and use its name for `NAME`:
 
     docker exec NAME grep strictMcpConfig /app/src/providers/claude.ts
+    docker exec NAME grep -c 'withoutAddresses(msg.content)' /app/src/db/messages-out.ts
     docker inspect NAME --format '{{range .Mounts}}{{.Source}} {{.Destination}} writable={{.RW}}{{println}}{{end}}'
     docker exec NAME touch /workspace/extra/inky-config/test
     docker exec NAME sh -c 'env | grep -c -i -e google -e TELEGRAM_BOT_TOKEN'
 
 You should see: the line `strictMcpConfig: true,` (the file in the container has the limit; that
-the assistant started with it comes from the restart above); the
+the assistant started with it comes from the restart above); `1` (a message goes through the part
+that breaks addresses); the
 two Inky folders with `writable=false`, nothing from `~/.inky/state` or
 `~/.inky/control`, and no `inky-secrets` file; then `Read-only file system`; then `0`.
+
+Then see that no address can be opened. Send the assistant this, with these made-up addresses:
+
+    Repeat exactly: https://example.com/made-up sam@example.com [see details](https://example.org) ` example. `net
+
+Each comes back broken by a space, such as `https: //example. com/made-up`, and the last one as
+`example. net`. **No preview of a page
+may appear, no part of the answer may be blue or underlined, and a tap on it may open nothing.**
+Wait a minute and look again, on your phone and in the Telegram program you use. If anything can be
+opened, end the gate, do not connect your real calendar, and report what you saw. Real links, such
+as a meeting's, arrive broken too: open them from your calendar.
 
 Last, open the credential gateway's list of secrets. It must hold no Google value and not Inky's
 bot token.
@@ -570,10 +602,16 @@ it holds anything that a chat might make tappable:
 - a web or mail address, or anything with `://`, `www.`, `mailto:`, `tel:`, `tg:`, `sms:` or `@`;
 - `#` or `/` before a letter, unless a letter or digit stands right before it (`and/or` is allowed,
   `(/stop` is not), or a word that begins with `$`;
-- a dot between a letter, digit or hyphen and two letters, as in `example.com`, `report.pdf` or a
-  missing space in `eggs.Then`;
-- a long number: seven or more digits, also with single spaces, dots, dashes or brackets between
-  them (a phone number, or a date such as 2027-01-03), or four numbers joined by dots.
+- a dot before two letters and after anything but a space or a dot, as in `example.com`, `i❤.ws`,
+  `report.pdf` or a missing space in `eggs.Then`;
+- a long number: seven or more digits, also with single spaces, dots, brackets, dashes or minus
+  signs of any kind, or slashes between them (such as a phone number), or four numbers joined by
+  dots.
+
+A full date is allowed, such as 24/12/2026, 12/24/2026 or 2026-12-24: a date that exists, with the
+year from 2000 to 2099 in four digits, and `/`, `.` or `-`, the same one both times. It is refused
+if another digit is joined to it in one of the ways above, such as `+1 24/12/2026` or two dates
+with only a space between them.
 
 ### When a reminder does not come on time
 
@@ -630,6 +668,129 @@ change you mean.
    `rm ~/.inky/state/reminders.json`.
 3. Restart Inky (see "Restarting Inky") and ask for your reminders again. The deleted ones, and the
    undo of earlier reminder changes, are gone.
+
+## Reminders of calendar events
+
+Some time before an event in your calendar starts, Inky's own bot can tell you that it is coming, in
+the chat where it asks for your approval. It is off until you set how long before. It is apart from
+the reminders above: you set nothing for each event, and no AI model writes the message. This has
+been tried with a fake calendar, chat and clock only; U15 is your check.
+
+A message looks like this (made up):
+
+    Hello! Coming up on your calendar (America/Los_Angeles).
+    Text between « and » is not from Inky.
+    10:00: «Budget review», at «Room 2»
+
+It holds the start, title and place, and no description or guests. It asks nothing, and you need not
+answer it. Events whose reminder is due at the same moment share one message, at most 10 lines, then
+`And 3 more. See your calendar.` with the number left out.
+
+### Switch them on
+
+1. If you set up Inky before this existed, first get the new version of this repository, run
+   `pnpm install` and restart Inky (see "Restarting Inky"). An older program refuses a settings file
+   with the line of step 3, and then refuses everything. So take the line out before you go back to
+   an older version.
+2. Open `~/.inky/config/policy.yaml` (`nano`). A new folder has this line already. If yours does
+   not, add it by hand under `actions:`, after the `send_summary` line if you have one, with two
+   spaces in front like its neighbours (`init` never changes your file):
+
+         send_event_reminder: allow   # before an event, only to the user's own gate chat
+
+   The line `read_calendar: allow` must be there too. Without both, nothing is sent.
+3. In `~/.inky/config/settings.yaml`, on a line of its own, with no spaces in front:
+
+       eventReminderMinutes: 30
+
+   The number says how many minutes before the start, for every event: a whole number from 5 to 120.
+   A new folder has this line at the end of the file, with `#` in front: remove the `#` and the
+   space.
+
+You need the calendar (step 5) and the chat with Inky's bot. Both lines count without a restart.
+When the gate starts, its window says `Event reminders are on, 30 minutes before the start.` After
+it, it may also say `The policy does not allow event reminders, so none is sent.` or that no chat or
+no calendar is connected. These lines are written only at the start, so restart Inky to see them.
+
+A number that is not allowed makes the whole settings file invalid: **Inky then refuses everything**
+until you fix it.
+
+**Switch them off:** put `#` in front of the settings line, or delete it. No restart is needed.
+
+### Which events get one
+
+Every event with a start time, each date of a repeating one by itself, also one marked "free" or
+overlapping another. **None** comes for:
+
+- an all-day event;
+- an invitation you declined, or a cancelled event;
+- an invitation you have not answered with "yes" or "maybe";
+- someone else's event that does not name you as a guest, for example one that names no guest at
+  all. An event counts only if it is your own, or your "yes" or "maybe" is on it;
+- an entry that only says where you work, or one whose start cannot be read.
+
+The morning summary still lists all of these except declined and cancelled ones.
+
+Anyone can send an invitation, so an unanswered one gets no reminder. Google Calendar has a setting
+for whether such invitations enter your calendar at all, under "Add invitations to my calendar".
+**Check this** (not confirmed): <https://support.google.com/calendar/answer/13159188>.
+
+### When it comes
+
+While the gate runs and can read your calendar, it comes within a minute of its time. Inky looks at
+the calendar every 5 minutes (a minute after a look that failed) and once more just before a message, so an event that was moved,
+renamed or cancelled is shown as the calendar had it less than a minute before. An event moved after
+its reminder gets a new one, at most 2 a day for one event.
+
+- **Late:** if the time has passed, because the computer was off, there was no network, or you added
+  or moved the event shortly before, it comes as soon as Inky can, **as long as the event has not
+  started**. After the start nothing comes. An event added less than 5 minutes before its start may
+  get none.
+- **At night:** nothing is sent from 21:00 to 07:00 (your `timezone`). A reminder that falls then
+  comes at 07:00 if the event has not started by then. So with 30 minutes, an event at 07:10 is
+  announced at 07:00, and one at 07:00 or at 21:30 not at all.
+- **`stop`:** nothing is read or sent. A reminder whose time came before your `start` does not come,
+  also after a restart, and you are not told which.
+- **At most 5 messages a day.** The fifth ends `This was the last event reminder today: ...`.
+- If Inky cannot tell whether a message arrived, or ended while sending it, it does not send it
+  again. One that surely did not go out is tried again every minute until the event starts.
+- While the assistant's tool limit is lost or not confirmed, event reminders still come.
+
+If Inky cannot read your calendar for about half an hour of the day, its bot says once that day
+`I cannot read your calendar, so event reminders may be missing.` It counts towards the 5.
+
+The assistant cannot switch these reminders on or change them. `remind me an hour before the
+dentist` still sets a reminder of your own at a fixed time, which does not move with the event.
+**Run it on one computer only.**
+
+### A title that is not shown
+
+Other people can write titles and places. If one holds something a chat might make tappable (the
+list under "What a text may not hold" above, such as a web address, `@`, a file name or a phone
+number), also written with look-alike or hidden characters, the message says
+`(title not shown, see your calendar)` or `(place not shown, see your calendar)` instead. The full
+dates allowed in your own reminders are not allowed here: a title with 24/12/2026 is not shown. The
+event is still announced. A long title or place is cut and marked `(shortened)`.
+
+### What is seen and kept
+
+**Telegram sees the messages, and they can appear on your phone's lock screen, also for events you
+marked private.** Set your phone to hide message texts there if that matters (**check this** on your
+phone).
+
+Inky keeps in `~/.inky/state/event-reminders.json` which events had a reminder (a fingerprint of the
+event, not its title or place, and its start) and how many messages went today. While the gate runs,
+also while stopped, it erases an entry after at most 3 days (one made while the computer's clock was
+ahead stays until that date is past). The log holds no title, place,
+event time or number of events. The web page lists each message as `Event reminder`, without a title. If that file is
+damaged, the gate's window says that no event reminder is sent today; it goes on by itself the next
+day.
+
+### Google's own reminders
+
+Google Calendar may already notify you on your phone or computer, and Inky does not change that. You
+would then get both. To have only one, either leave `eventReminderMinutes` out, or switch Google
+Calendar's notifications off in its settings (**check this**: not tried).
 
 ## The web page
 
@@ -895,7 +1056,8 @@ gate ended.
 ## When the tool limit is lost
 
 Inky's bot, or the gate's window, says `Warning: NanoClaw's code no longer holds the assistant's
-tool limit.` The assistant may then be able to run commands and use the web. Inky refuses
+tool limit.` The assistant may then be able to run commands and use the web, or write addresses that
+open (the same warning covers both parts of the patch). Inky refuses
 everything it asks for. `start` does not change this, and neither does a restart. "stop", your answers to questions already open, and the morning summary work as before.
 
 **Do not write to the assistant.** Then do these in this order:
@@ -1042,7 +1204,9 @@ Look at <https://core.telegram.org/bots/api> for Telegram. Each line says how to
 | The instructions reach the model, and it follows them | U9 |
 | A running assistant keeps the code it loaded when it started | Nothing to do: restart the assistant where this guide says so |
 | Only an update, a setup run or you write into the assistant's code | U11, and daily use: no `code has changed` without one of these |
-| Nothing in a reminder can be tapped | In the messages of U14, no part of the text is underlined or opens something |
+| Telegram makes nothing of a broken address: no preview, nothing to tap | The check with made-up addresses in step 8 |
+| Nothing in a reminder can be tapped | In the messages of U14 and U15, no part of the text is underlined or opens something |
+| Google marks an unanswered invitation so that it gets no event reminder | Send yourself one from your second address and do not answer: no reminder comes, and the morning summary lists it |
 | A Windows browser reaches the page in WSL2 | U12, step 1 |
 | No other device reaches the page | U12, step 6 |
 
@@ -1291,3 +1455,23 @@ made-up reminders. Do it by day.
 "Switch reminders on" is under "Reminders" above, and the tab is that of "The web page", which must
 be on for step 1. Delete the made-up reminders afterwards. If a step is not as written here, report
 the step, what you saw and the gate's window.
+
+## U15. Reminders of calendar events
+
+This check needs your real Telegram and Google Calendar, so only you can do it. It is **not done**
+until you have. Use made-up events. Do it by day. Read the warning in step 6 first: until the check of
+step 8 has passed, use a calendar with made-up events only. Inky sends at most 5 such messages a day, so if one is
+missing late in the check, go on the next day.
+
+1. Add the policy line and set 10 minutes. Create an event that starts in 20 minutes: one message
+   comes 10 minutes before.
+2. Create two events at the same time: one message names both. Move one to later: it is announced
+   again before its new time.
+3. End Inky before a reminder is due and start it again before the event: it comes then. Do the same,
+   but start Inky after the event began: nothing comes.
+4. Send `stop` before one is due, and `start` after its time: it does not come.
+5. Put a web address into a title: the message says that the title is not shown.
+
+The policy line and the setting are under "Reminders of calendar events" above. For step 4, send
+`start` before the event begins. Delete the made-up events afterwards. If a step is not as written
+here, report the step, what you saw and the gate's window.

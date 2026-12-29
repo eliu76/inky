@@ -109,6 +109,10 @@ export type OpenParts = {
   limited: ReadonlyMap<string, Limited>;
   /** Whether a chat is connected. It may be connected after the block is opened. */
   hasChat(): boolean;
+  /** `StopState.startedAt`: what came due up to then is not sent. Nothing: nothing is due. */
+  startedAt(): number | undefined;
+  /** Writes one line to the gate's window. */
+  say(line: string): void;
   /** Told to the assistant with its next response: it has no other way to learn it. */
   tellAssistant(conversation: string | undefined, text: string): void;
 };
@@ -130,6 +134,8 @@ export type Opened<R, W> = {
   /** The lines of the block's tab, from memory. Throws rather than give part of them. */
   tab?(stopped: boolean): string[];
   outbox?: Outbox;
+  /** Messages about what the block first has to read. */
+  coming?: Outbox;
 };
 
 /** `unknown`: the message may have arrived. */
@@ -147,6 +153,15 @@ export type Message = {
 export type Outbox = {
   /** The policy line that permits them; also in `actions`. */
   action: string;
+  /** What is read before there is anything to say. Its line must permit too, also to send. */
+  look?: {
+    /** The policy line of the read; also in `actions`. */
+    reads: string;
+    /** Never throws. */
+    wanted(now: Date, zone: string): boolean;
+    /** Rejects if it was not read; with `NotRead`, the log says why. */
+    run(source: Source<unknown> | undefined, now: Date, zone: string): Promise<void>;
+  };
   /** Never throws. */
   due(now: Date, zone: string): Message[];
   /** While stopped: what is due is not to be sent later either. Never throws. */
@@ -155,7 +170,7 @@ export type Outbox = {
   note(): { text: string; done(outcome: Outcome): void } | undefined;
 };
 
-/** Thrown by a read for the web page, with what the log is to say of it. */
+/** Thrown by a read that no operation asked for, with what the log is to say of it. */
 export class NotRead extends Error {
   readonly reason: Failure;
 

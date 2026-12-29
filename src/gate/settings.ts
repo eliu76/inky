@@ -60,6 +60,8 @@ const settings = z.strictObject({
     .string()
     .regex(/^(0[7-9]|1\d|20):[0-5]\d$/)
     .optional(),
+  // Reminders of events are on only with this.
+  eventReminderMinutes: z.number().int().min(5).max(120).optional(),
   // Own reminders are on only with `true`.
   reminders: z.boolean().optional(),
   // The web page is on only with this.
@@ -69,7 +71,8 @@ const settings = z.strictObject({
 export type Settings = z.infer<typeof settings>;
 
 /** Reasons are fixed words: they are logged, so they never quote the file. */
-export type SettingsError = 'unreadable' | 'yaml_error' | 'bad_structure' | 'bad_summary_time';
+export type SettingsError =
+  'unreadable' | 'yaml_error' | 'bad_structure' | 'bad_summary_time' | 'bad_reminder_minutes';
 export type SettingsResult =
   { ok: true; settings: Settings } | { ok: false; reason: SettingsError };
 
@@ -88,8 +91,11 @@ export function parseSettings(source: string): SettingsResult {
     if (aliases) return { ok: false, reason: 'yaml_error' };
     const parsed = settings.safeParse(document.toJS());
     if (parsed.success) return { ok: true, settings: parsed.data };
-    const onlySummaryTime = parsed.error.issues.every(({ path }) => path[0] === 'summaryTime');
-    return { ok: false, reason: onlySummaryTime ? 'bad_summary_time' : 'bad_structure' };
+    // A reason of its own where one entry is all that is wrong.
+    const only = (key: string) => parsed.error.issues.every(({ path }) => path[0] === key);
+    if (only('summaryTime')) return { ok: false, reason: 'bad_summary_time' };
+    if (only('eventReminderMinutes')) return { ok: false, reason: 'bad_reminder_minutes' };
+    return { ok: false, reason: 'bad_structure' };
   } catch {
     return { ok: false, reason: 'yaml_error' };
   }

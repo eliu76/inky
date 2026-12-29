@@ -32,7 +32,7 @@ const REFUSALS = new Map<Rule, readonly [Refusal, string]>([
     'reminder_address',
     [
       'invalid_request',
-      'The text holds something that a chat can make tappable, such as a web or mail address, an @name, a #tag, a /command, a file name, a date in digits or a long number. Write it without.',
+      'The text holds something that a chat can make tappable, such as a web or mail address, an @name, a #tag, a /command, a file name or a long number. Write it without. A full date with its year, such as 24/12/2026, may stay.',
     ],
   ],
   [

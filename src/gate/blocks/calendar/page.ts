@@ -1,11 +1,9 @@
 // What the web page shows of the calendar (R36.3, R36.5): today's events, by the rules of the
 // morning summary, and the words for the block's log entries.
 
-import { CalendarError } from '../../../calendar/types.ts';
 import { startOfDay } from '../../../time.ts';
-import { NotRead, type PagePart } from '../../block.ts';
-import { TooManyEvents, TooMuchToRead } from './bounds.ts';
-import type { ReadOnlyCalendar } from './read.ts';
+import type { PagePart } from '../../block.ts';
+import { notRead, type ReadOnlyCalendar } from './read.ts';
 import { dayEntries, described } from './summary.ts';
 
 const MAX_EVENTS = 100;
@@ -27,6 +25,7 @@ export const page: PagePart<ReadOnlyCalendar> = {
     ['undo_move', change('Undo a move')],
     ['undo_cancel', change('Undo a cancellation')],
     ['send_summary', change('Morning summary')],
+    ['send_event_reminder', change('Event reminder')],
   ]),
   reasons: new Map([
     ['recurring', 'Inky does not change recurring events.'],
@@ -57,12 +56,7 @@ export const page: PagePart<ReadOnlyCalendar> = {
         }));
         return { events, more: entries.length - listed.length };
       } catch (error) {
-        if (error instanceof TooManyEvents || error instanceof TooMuchToRead) {
-          throw new NotRead('too_large');
-        }
-        if (!(error instanceof CalendarError)) throw error;
-        // A read with no reply changed nothing: to the user the calendar was not reached.
-        throw new NotRead(error.kind === 'unknown_result' ? 'unreachable' : error.kind);
+        notRead(error);
       }
     },
   },

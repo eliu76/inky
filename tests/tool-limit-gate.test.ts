@@ -2,7 +2,7 @@
 // unless a look begun after the request found the confirmed tool limit. The user's own ways keep
 // working.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,16 @@ import type { Look, Verdict } from '../src/tool-limit/types.ts';
 import { Watch } from '../src/tool-limit/watch.ts';
 import { readLog } from './support/gate-folder.ts';
 import { connectAssistant, turnOnCalendar } from './support/running-gate.ts';
+
+/** Stands for the patched db/messages-out.ts: among all that the patch adds is what goes there. */
+const GUARDED = readFileSync(
+  new URL('../nanoclaw/patches/limit-tools.patch', import.meta.url),
+  'utf8',
+)
+  .split('\n')
+  .filter((line) => /^\+(?!\+\+)/.test(line))
+  .map((line) => line.slice(1))
+  .join('\n');
 
 const IN_PLACE: Verdict = { result: 'in_place' };
 const LOST: Verdict = { result: 'lost', reason: 'code_no_limit' };
@@ -150,6 +160,8 @@ describe('the refusal (R34)', () => {
   test('the files decide, at once and without "start", and each change is logged (R34.6, R35.1)', async () => {
     const code = join(home, 'made-up-code');
     mkdirSync(join(code, 'providers'), { recursive: true });
+    mkdirSync(join(code, 'db'), { recursive: true });
+    writeFileSync(join(code, 'db/messages-out.ts'), GUARDED);
     const source = (lines: string) => writeFileSync(join(code, 'providers/claude.ts'), lines);
     const limited = 'tools: [],\nstrictMcpConfig: true,\nsettingSources: [],\n';
     source(limited);
@@ -381,6 +393,8 @@ describe('what the user is told (R34, R35.1)', () => {
       confirmedAt: clock.now().toISOString(),
     });
     mkdirSync(join(home, 'made-up-code/providers'), { recursive: true });
+    mkdirSync(join(home, 'made-up-code/db'), { recursive: true });
+    writeFileSync(join(home, 'made-up-code/db/messages-out.ts'), GUARDED);
     writeFileSync(
       join(home, 'made-up-code/providers/claude.ts'),
       'tools: [],\nstrictMcpConfig: true,\nsettingSources: [],\nmarker\n',

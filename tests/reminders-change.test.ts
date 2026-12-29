@@ -193,7 +193,6 @@ describe('setting', () => {
       'open report.pdf',
       'ping 10.0.0.1',
       'call 555 123 4567',
-      'by 2027-01-03',
       'see cafe\u0301.com',
     ].map((text): [string, object] => ['reminder_address', { text }]),
   ])('refused as %s, with why, and nothing saved: %j', async (rule, args) => {
@@ -219,6 +218,85 @@ describe('setting', () => {
     '($5)',
   ])('a mark inside or after a word, or before a number, is taken: %s', async (text) => {
     expect(await set({ text })).toMatchObject({ status: 'ok' });
+  });
+
+  test.each(['1–212–555–0100', '212/555/0100', 'i❤.ws', 'pay.भारत'])(
+    '%j can be tapped',
+    async (text) => {
+      expect((await set({ text })).status).toBe('refused');
+      expect(rules()).toContain('refuse reminder_address');
+      expect(saved().reminders).toEqual([]);
+    },
+  );
+
+  test.each([
+    'Pay rent 24/12/2026',
+    'Pay rent 24.12.2026.',
+    'Pay rent 24-12-2026',
+    'Due 12/24/2026',
+    'Due 2026/12/24',
+    'by 2027-01-03',
+    'From 1/2/2000 to 31-12-2099',
+    'Leap day 29.2.2028',
+    '2026/1/3: dentist',
+    '24/12/2026, 5550 and (31.12.2026)',
+  ])('a full date is taken: %s', async (text) => {
+    expect(await set({ text })).toMatchObject({ status: 'ok' });
+    expect(saved().reminders[0]!.text).toBe(text);
+  });
+
+  test.each([
+    // No such date, or not written as one.
+    '31/02/2026',
+    '29.2.2026',
+    '02/30/2026',
+    '13/13/2026',
+    '2026/24/12',
+    '00/12/2026',
+    '24/12/1999',
+    '24/12/2100',
+    '024/12/2026',
+    '2026/012/24',
+    '24/12-2026',
+    '2026.12/24',
+    '24 12 2026',
+    '24\u201312\u20132026',
+    '24\u221512\u22152026',
+    '2026/2027',
+    // A date does not take part in a longer number.
+    '+1 24/12/2026',
+    '24/12/2026-5550',
+    '24/12/2026.5',
+    '24/12/20265',
+    '124/12/2026',
+    '5(24/12/2026',
+    '24/12/2026)5',
+    '24/12/2026\n5550100',
+    '24/12/2026\u22125',
+    '555 24/12/2026 0100',
+    '24/12/2026 25/12/2026',
+    '24/12/2026-25/12/2026',
+    // The other rules still see the whole text.
+    '24.12.2026.com',
+    '24/12/2026@x',
+    '24.12.2026 www.x',
+    'on 24/12/2026 call 555 123 4567',
+    '555 123 4567 on 24/12/2026',
+  ])('a date is no way around: %j', async (text) => {
+    expect((await set({ text })).status).toBe('refused');
+    expect(rules()).toEqual(['refuse reminder_address']);
+    expect(saved().reminders).toEqual([]);
+  });
+
+  test('a changed text may hold a date, but no longer number around it', async () => {
+    seed(1);
+    const change = (text: string) => handle('change_reminder', { reminderId: 'r0', text });
+    expect(await change('Rent 24/12/2026 0')).toMatchObject({ status: 'refused' });
+    expect(await change('Rent 24/12/2026')).toMatchObject({ status: 'ok' });
+  });
+
+  test.each(['3.50', '10:30', 'and/or', '1/2'])('%j is taken', async (text) => {
+    expect((await set({ text })).status).toBe('ok');
   });
 
   test('the text is saved as it was given', async () => {

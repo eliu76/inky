@@ -92,9 +92,12 @@ export function openBlocks(
   return { opened, refused, off };
 }
 
-/** So is what the gate sends for a block. */
-const sendsOnOwnLines = ({ actions }: AnyBlock, { outbox }: Opened<Reader, Writer>) =>
-  !outbox || actions.includes(outbox.action);
+/** So is what the gate reads and sends for a block. */
+const sendsOnOwnLines = ({ actions }: AnyBlock, { outbox, coming }: Opened<Reader, Writer>) =>
+  [outbox, coming].every(
+    (one) =>
+      !one || [one.action, one.look?.reads ?? one.action].every((of) => actions.includes(of)),
+  );
 
 /** So is what is sent each day. */
 const dailyOnOwnLines = ({ daily, actions }: AnyBlock) =>

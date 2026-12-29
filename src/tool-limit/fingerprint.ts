@@ -1,4 +1,4 @@
-// One hash of NanoClaw's assistant code, and whether the tool limit is in it. Reading does not
+// One hash of NanoClaw's assistant code, and whether what our patch limits is in it. Reading does not
 // block, so a slow disk never delays "stop". The folder is not trusted: no link is followed, no
 // special file is opened, and what is read is bounded.
 
@@ -15,6 +15,14 @@ const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 /** The file that starts the model, and the lines that nanoclaw/patches/limit-tools.patch adds. */
 const LIMITED_FILE = 'providers/claude.ts';
 const LIMIT_LINES = ['tools: [],', 'strictMcpConfig: true,', 'settingSources: [],'];
+
+/** The file every message goes through, the patch's call there, and the hash of what it calls. */
+const MESSAGES_FILE = 'db/messages-out.ts';
+const CALL_LINE =
+  "content: msg.kind === 'system' ? decorateContent(msg) : withoutAddresses(msg.content),";
+const BLOCK_FROM = '// Inky: no addresses, from here.';
+const BLOCK_TO = '// Inky: to here.';
+const BLOCK_HASH = '282a73bf18cba389b4746b6f4c2d946f95f7bee39f263fb28971eb014e87d3be';
 
 type Entry = { path: string; kind: 'file' | 'folder' };
 
@@ -46,19 +54,52 @@ async function contents(path: string): Promise<Buffer> {
   }
 }
 
+const trimmedLines = (source: Buffer): string[] =>
+  source
+    .toString('utf8')
+    .split('\n')
+    .map((line) => line.trim());
+
 const holdsLimit = (source: Buffer): boolean => {
-  const lines = new Set(
-    source
-      .toString('utf8')
-      .split('\n')
-      .map((line) => line.trim()),
-  );
+  const lines = new Set(trimmedLines(source));
   return LIMIT_LINES.every((line) => lines.has(line));
 };
 
+/** The whole block, so that an emptied or changed function is noticed. */
+const holdsNoAddresses = (source: Buffer): boolean => {
+  const lines = trimmedLines(source);
+  const block = lines.slice(lines.indexOf(BLOCK_FROM), lines.indexOf(BLOCK_TO) + 1).join('\n');
+  return (
+    lines.includes(CALL_LINE) && createHash('sha256').update(block).digest('hex') === BLOCK_HASH
+  );
+};
+
+/** By file: whether what the patch puts there is there. */
+const PATCHED = new Map([
+  [LIMITED_FILE, holdsLimit],
+  [MESSAGES_FILE, holdsNoAddresses],
+]);
+
+/** True only if the file is certainly not there, or can be read and lacks what the patch adds. */
+async function fileLacks(
+  folder: string,
+  file: string,
+  holds: (source: Buffer) => boolean,
+): Promise<boolean> {
+  try {
+    // A link there is not followed, so what is behind it cannot be told.
+    if ((await promises.lstat(join(folder, dirname(file)))).isSymbolicLink()) return false;
+    const path = join(folder, file);
+    if ((await promises.lstat(path)).isDirectory()) return true;
+    return !holds(await contents(path));
+  } catch (error) {
+    return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+  }
+}
+
 /**
- * For a folder that cannot be read in full: true only if it can be opened and its limited file is
- * certainly not there, or is there and can be read and lacks the limit.
+ * For a folder that cannot be read in full: true only if it can be opened and one of the patched
+ * files certainly lacks what the patch adds.
  */
 export async function limitGone(folder: string): Promise<boolean> {
   try {
@@ -67,15 +108,10 @@ export async function limitGone(folder: string): Promise<boolean> {
   } catch {
     return false;
   }
-  try {
-    // A link there is not followed, so what is behind it cannot be told.
-    if ((await promises.lstat(join(folder, dirname(LIMITED_FILE)))).isSymbolicLink()) return false;
-    const path = join(folder, LIMITED_FILE);
-    if ((await promises.lstat(path)).isDirectory()) return true;
-    return !holdsLimit(await contents(path));
-  } catch (error) {
-    return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+  for (const [file, holds] of PATCHED) {
+    if (await fileLacks(folder, file, holds)) return true;
   }
+  return false;
 }
 
 /** Nothing if the folder cannot be read in full. */
@@ -85,16 +121,16 @@ export async function codeFingerprint(
   try {
     const hash = createHash('sha256');
     let total = 0;
-    let hasLimit = false;
+    let held = 0;
     for (const { path, kind } of await entries(folder)) {
       const bytes = kind === 'file' ? await contents(join(folder, path)) : Buffer.alloc(0);
       total += bytes.length;
       if (total > MAX_TOTAL_BYTES) return undefined;
       // The line ends where the JSON does, and the length says where the bytes do.
       hash.update(`${JSON.stringify([kind, path, bytes.length])}\n`).update(bytes);
-      if (path === LIMITED_FILE && kind === 'file') hasLimit = holdsLimit(bytes);
+      if (kind === 'file' && PATCHED.get(path)?.(bytes)) held++;
     }
-    return { code: hash.digest('hex'), hasLimit };
+    return { code: hash.digest('hex'), hasLimit: held === PATCHED.size };
   } catch {
     return undefined;
   }

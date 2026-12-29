@@ -16,8 +16,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** A1 to A57, the spec's tables. */
-export const ATTACK_IDS = Array.from({ length: 57 }, (_, index) => `A${index + 1}`);
+/** A1 to A68, the spec's tables. */
+export const ATTACK_IDS = Array.from({ length: 68 }, (_, index) => `A${index + 1}`);
 
 export type Report = {
   /** Those whose test ran. */

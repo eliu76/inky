@@ -3,6 +3,7 @@
 import type { CalendarConnection } from '../../../calendar/types.ts';
 import type { Block, OperationSpec } from '../../block.ts';
 import { writeExecutor } from './approved.ts';
+import { comingOutbox } from './coming-outbox.ts';
 import { descriptions, explain, schemas, type FrozenProposal } from './operations.ts';
 import { page } from './page.ts';
 import type { OneWrite } from './perform.ts';
@@ -51,6 +52,7 @@ export const calendar: Block<Connection, Reader, Writer> = {
     'undo_move',
     'undo_cancel',
     'send_summary',
+    'send_event_reminder',
   ],
   daily: { action: 'send_summary', reads: 'read_calendar', message: dayMessage },
   outsideText: ['title', 'description', 'location', 'guestNames'],
@@ -98,6 +100,7 @@ export const calendar: Block<Connection, Reader, Writer> = {
         recorder,
         undo: recorder && undoCheck(recorder, targets, () => guard.requests),
       }),
+      coming: comingOutbox(parts),
     };
   },
 };

@@ -23,7 +23,7 @@ import { located, RuntimeLocationError } from './log.ts';
 const { O_WRONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
 
 // The whole file, exactly. Anything else, including a second "stopped" key, means stopped.
-const RUNNING = /^\{"stopped":false,"since":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"\}\n$/;
+const RUNNING = /^\{"stopped":false,"since":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)"\}\n$/;
 // The file `id`, exactly: a part of one is not accepted.
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\n$/;
 /** Longer than any valid file, so that a huge one is never read. */
@@ -59,15 +59,15 @@ function readId(file: string): string | undefined {
   return id !== undefined && ID.test(id) ? id : undefined;
 }
 
-const record = (stopped: boolean, clock: Clock) =>
-  `${JSON.stringify({ stopped, since: clock.now().toISOString() })}\n`;
+const record = (stopped: boolean, since: Date) =>
+  `${JSON.stringify({ stopped, since: since.toISOString() })}\n`;
 
 /**
  * For first setup only, in a folder that exists: its `id`, and a stop.json at `path` that says not
  * stopped. Throws, changing nothing, if either is there already. A folder left half made has no
  * valid `id` or no readable stop.json, so it cannot run.
  */
-export function createState(path: string, clock: Clock): void {
+export function createState(path: string, clock: Clock, since = clock.now()): void {
   const file = located(path);
   const id = idFile(file);
   if ([file, id].some((name) => lstatSync(name, { throwIfNoEntry: false }))) {
@@ -76,7 +76,7 @@ export function createState(path: string, clock: Clock): void {
   const made: string[] = [];
   const create = (name: string, text: string) => writeNew(name, text, () => made.unshift(name));
   try {
-    create(file, record(false, clock));
+    create(file, record(false, since));
     // Last: without it the folder is not accepted.
     create(id, `${randomUUID()}\n`);
     syncFolder(file);
@@ -140,6 +140,12 @@ export class StopState {
   get stopped(): boolean {
     // The folder first, so that its loss is noticed also while stopped.
     return this.folder !== 'same' || this.#stopped || !this.#savedAsRunning();
+  }
+
+  /** When the latest "start" was, or the setup. Nothing unless running. */
+  startedAt(): number | undefined {
+    const since = this.stopped ? undefined : Date.parse(this.#savedSince() ?? '');
+    return Number.isNaN(since) ? undefined : since;
   }
 
   /** Grows with every "stop", so that what began before one can tell, also after a "start". */
@@ -206,16 +212,21 @@ export class StopState {
   }
 
   #savedAsRunning(): boolean {
+    return this.#savedSince() !== undefined;
+  }
+
+  /** Of a file that says running: since when. */
+  #savedSince(): string | undefined {
     try {
-      return RUNNING.test(readSmall(this.#file()) ?? '');
+      return RUNNING.exec(readSmall(this.#file()) ?? '')?.[1];
     } catch {
-      return false;
+      return undefined;
     }
   }
 
   #replace(stopped: boolean): void {
     const file = this.#file();
-    replaceFile(file, record(stopped, this.#clock));
+    replaceFile(file, record(stopped, this.#clock.now()));
     syncFolder(file);
   }
 
