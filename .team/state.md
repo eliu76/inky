@@ -107,7 +107,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T85 | done | lead | 0 | Public page: the repeated sentence is gone; site tests and pictures by the lead |
 | EM | blocked | the user | 0 | Reading email: a separate reader (an AI model that cannot act) may read the mail the user chooses (answer A); `.team/email-draft.md` is to be reworked for it. Waits for Google's own pages (network settings) and for I6 |
 | I6 | doing | lead | 0 | No way out through the assistant's messages: R91 approved; T86, then attack A68 and a review |
-| T86 | review | reviewer | 0 | I6: applied and read by the lead; the patch applies to the pinned files; 3597 pass, 1 skipped, 2 fail (T69 removes one, T71 repairs the other), 57 of 57 blocked. Review: tasks/t86-review.md |
+| T86 | rework | backend-dev | 1 | I6: review FAIL: an address split by a carriage return, or put together again by Markdown or by the library's plain-text fallback (read by the lead in its source), passes; slow on 100,000 dots. The check in `confirm` and the guide PASS |
+| T87 | doing | backend-dev | 0 | I6: repairs and attack A68 (tasks/t87.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -411,3 +412,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: I6: a gap that no requirement, attack or accepted limit covered. The user was told not to connect the real calendar until it is repaired. The repair comes before any work on email.
 - 2026-12-29: The user said yes to all: the repair of I6 (addresses in the assistant's messages arrive broken, real ones too); email answer A (an AI model may read the mail the user chooses to find dates and bills, through a separate reader that cannot act, after the user has seen how long the AI company keeps the text); one pull request for the public page's text and calendar reminders once the review passes; the four hosts are to be allowed, the user asked how.
 - 2026-12-29: Review of calendar reminders: R61, R62, R64 to R67 PASS, 194 simulated days without a doubled, late or nightly one; FAIL for R63.2 (two ways to lose one) and R68.3 (entries outlive 3 days while stopped). The lead settles R65.1: after a failed look the next comes after a minute. Unverified: whether an organizer can preset a guest's answer to "accepted".
+- 2026-12-29: From the review of T86, accepted as rare: the call line inside a comment still counts for `confirm`; whoever can edit NanoClaw's files can do worse. "p.m." and "R&D" look a little different (told to the user).
