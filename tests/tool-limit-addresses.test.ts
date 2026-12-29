@@ -108,6 +108,7 @@ const addresses = [
   'tg:\n\n//resolve?domain=someone',
   'tg\n\n://resolve',
   'sam@\n\nexample',
+  '@\n\nsome_bot',
   '1.2.3\n\n4.5',
   '|example.|com|\n|---|---|',
   '| example | .com |\n|---|---|',
@@ -117,6 +118,8 @@ const addresses = [
 /** What is shown if lines and cells are joined with nothing between, as a plain text may be. */
 const joined = (text: string): string =>
   text
+    // A code span loses the space at each end.
+    .replace(/`+[ \n]?([^`]*?)[ \n]?`+/g, '$1')
     .split(/[\n|]/)
     .map((line) => line.replace(/^[ \t]*(?:(?:[-+*>#]|\d+[.)])[ \t]+)*|[ \t#]+$/g, ''))
     .join('');
@@ -189,6 +192,10 @@ describe('noAddresses', () => {
     const written = text.replace('R&D', 'R & D');
     // A space that stays is added only where a line or a cell ends.
     expect(noAddresses(written).replace(/\u00A0(?=[ \t#]*[\n|])/g, '')).toBe(written);
+  });
+
+  test('keeps a line end of another kind as one', () => {
+    expect(noAddresses('one\r\ntwo\rthree')).toBe('one\u00A0\ntwo\u00A0\nthree');
   });
 
   test('keeps bold text that ends a sentence inside a line', () => {
