@@ -8,8 +8,10 @@ The plan is to have it schedule meetings, phone businesses and buy things.
 
 Phase 1 is built: the calendar, approvals and "stop". Calls and purchases are not.
 A morning summary of today's events is built too, off until you set a time.
+So is a web page that shows Inky's state, your day, open questions and recent actions. It only shows,
+opens only on the computer Inky runs on, and is off until you switch it on.
 
-Both are tested with fake services only. Inky is **not yet proven with real accounts**:
+All of this is tested with fake services only. Inky is **not yet proven with real accounts**:
 NanoClaw, Telegram, Google Calendar and a real model have not been tried with it.
 
 ## Where to look
