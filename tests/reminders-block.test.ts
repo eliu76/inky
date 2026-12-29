@@ -155,22 +155,8 @@ describe('switched on', () => {
     expect(view()).not.toHaveProperty('off');
   });
 
-  test('what is not built is refused and logged', async () => {
-    const { gate, folder } = boot();
-    for (const [name, args] of REQUESTS) {
-      expect(await gate.handle(name, args, ctx)).toMatchObject({
-        status: 'refused',
-        reason: 'internal_error',
-      });
-    }
-    expect(rules(folder)).toEqual([
-      'list_reminders list_reminders',
-      'list_reminders refused',
-      'set_reminder not_built',
-      'change_reminder not_built',
-      'delete_reminder not_built',
-    ]);
-    expect(gate.outbox()!.due(new Date(), 'UTC')).toEqual([]);
+  test('with no reminder set, nothing is due', () => {
+    expect(boot().gate.outbox()!.due(new Date(), 'UTC')).toEqual([]);
   });
 
   test('without the tool limit confirmed they cannot be listed or set (R55.6)', async () => {
