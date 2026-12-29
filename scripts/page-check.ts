@@ -17,6 +17,8 @@ import { join } from 'node:path';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeChat } from '../fakes/chat.ts';
 import { FakeClock } from '../fakes/clock.ts';
+import { ReminderStore } from '../src/gate/blocks/reminders/store.ts';
+import type { Schedule } from '../src/gate/blocks/reminders/types.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import { newLink } from '../src/page-link.ts';
 import { askOnce, turnOnCalendar } from '../tests/support/running-gate.ts';
@@ -406,6 +408,93 @@ try {
   await picture('16-lost');
   await page.clock.fastForward(11_000);
   check('news is not kept', (await announced()) === '', await announced());
+
+  // The tab "Reminders": switched off, on with none, with some, stopped and unreadable.
+  const file = join(paths.folders.state, 'reminders.json');
+  const panel = page.locator('main > section:visible');
+  async function reminders(entry: string, words: string) {
+    await gate.close();
+    writeFileSync(paths.settings, `${settings}${entry}`);
+    gate = await startGate({ ...parts, chat });
+    await page.setViewportSize(WIDE);
+    await signIn();
+    await page.getByRole('button', { name: 'Reminders' }).click();
+    await has(words);
+  }
+  async function pictures(state: string) {
+    for (const [name, size] of Object.entries({ wide: WIDE, narrow: NARROW })) {
+      await page.setViewportSize(size);
+      for (const scheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await picture(`17-reminders-${state}-${name}-${scheme}`);
+      }
+      const past = await wide();
+      check(`reminders ${state} fit, ${name}`, (past as string[]).length === 0, past);
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize(WIDE);
+    const used = await panel.locator('a, button, input, select, textarea, form').count();
+    check(`reminders ${state} only show`, used === 0, used);
+  }
+
+  await reminders('', 'Nothing is sent while it is off.');
+  check('an off tab says so', (await panel.innerText()).includes('Switched off.'), await seen());
+  await pictures('off');
+
+  // On and off again under an open tab: a restart would sign out, so the answers are changed.
+  const button = page.getByRole('button', { name: 'Reminders' });
+  const stands = async () =>
+    JSON.stringify([
+      await page.locator('nav .built button').allInnerTexts(),
+      await button.evaluate((one: any) => one === (one.ownerDocument as any).activeElement),
+      await button.getAttribute('aria-current'),
+    ]);
+  const right = JSON.stringify([['Today', 'Reminders'], true, 'page']);
+  let switched = false;
+  await page.route('**/view*', async (route: any) => {
+    const response = await route.fetch();
+    const view = await response.json();
+    const on = { off: undefined, tabs: [{ title: 'Reminders', lines: ['Switched on.'] }] };
+    await route.fulfill({ response, json: { ...view, ...(switched ? on : {}) } });
+  });
+  await button.focus();
+  for (const [now, words] of [
+    [true, 'Switched on.'],
+    [false, 'Switched off.'],
+  ] as const) {
+    switched = now;
+    await has(words);
+    check(`the open tab stays, ${words}`, (await stands()) === right, await stands());
+  }
+  await page.unroute('**/view*');
+
+  await reminders('reminders: true\n', 'No reminder is set.');
+  await pictures('empty');
+
+  const long = 'Take the laundry out and hang it up, then fold what is dry. '.repeat(4);
+  const made: [string, Schedule][] = [
+    ['<b>Water the plants</b>', { every: 'week', days: ['sun'], time: '10:00' }],
+    [long.slice(0, 200), { every: 'day', time: '08:00' }],
+    ['x'.repeat(200), { every: 'month', day: 31, time: '09:00' }],
+    ['Call the library', { every: 'once', date: '2026-03-02', time: '19:00' }],
+  ];
+  new ReminderStore(file, clock).update((saved) => {
+    for (const [index, [text, schedule]] of made.entries()) {
+      saved.reminders.push({ id: `r${index}`, since: clock.now().getTime(), text, schedule });
+    }
+  }, true);
+  await reminders('reminders: true\n', 'Call the library');
+  check('a reminder stays text', (await panel.innerText()).includes('<b>Water the plants</b>'));
+  await pictures('on');
+
+  await chat.asUser('stop');
+  await has('Inky is stopped, so no reminder is sent.');
+  await pictures('stopped');
+  await chat.asUser('start');
+
+  writeFileSync(file, 'damaged');
+  await reminders('reminders: true\n', 'This tab could not be read.');
+  await pictures('unreadable');
 
   check(
     'nothing is asked of another computer',
