@@ -97,7 +97,8 @@ const TAPPABLE = new RegExp(
     // After anything but a word, so also after a bracket or a quote.
     '(?<![\\p{L}\\p{N}]\\p{M}*)[#\\/$]\\p{L}',
     // Anything can end a name before its dot, also a sign such as an emoji.
-    '[^\\s.。．｡][.。．｡]\\p{L}{2}',
+    // The marks of the first letter after it, as in "भा", do not part it from the second.
+    '[^\\s.。．｡][.。．｡]\\p{L}\\p{M}*\\p{L}',
     '\\d{1,3}(\\.\\d{1,3}){3}',
     // With any dash or slash between the digits.
     '\\d([\\s().\\p{Pd}\\u2212\\/\\u2044\\u2215\\uFF0F]?\\d){6}',

@@ -601,10 +601,11 @@ it holds anything that a chat might make tappable:
 - a web or mail address, or anything with `://`, `www.`, `mailto:`, `tel:`, `tg:`, `sms:` or `@`;
 - `#` or `/` before a letter, unless a letter or digit stands right before it (`and/or` is allowed,
   `(/stop` is not), or a word that begins with `$`;
-- a dot between a letter, digit or hyphen and two letters, as in `example.com`, `report.pdf` or a
-  missing space in `eggs.Then`;
-- a long number: seven or more digits, also with single spaces, dots, dashes or brackets between
-  them (a phone number, or a date such as 2027-01-03), or four numbers joined by dots.
+- a dot before two letters and after anything but a space or a dot, as in `example.com`, `i❤.ws`,
+  `report.pdf` or a missing space in `eggs.Then`;
+- a long number: seven or more digits, also with single spaces, dots, brackets, dashes or minus
+  signs of any kind, or slashes between them (a phone number, or a date such as 2027-01-03), or four
+  numbers joined by dots.
 
 ### When a reminder does not come on time
 

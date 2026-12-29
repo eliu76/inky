@@ -83,6 +83,9 @@ describe('the text', () => {
     'i❤.ws',
     'i❤\uFE0F.ws',
     '☕_.ws',
+    // An ending whose second character is a mark of its first.
+    'pay.भारत',
+    'shop.ভারত',
     // Composed only.
     'cafe\u0301.example',
   ])('nothing to tap: %j', (value) => {
