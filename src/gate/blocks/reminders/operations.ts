@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { id, OUTSIDE, type OpenParts, type OperationSpec } from '../../block.ts';
 import type { ReminderStore } from './store.ts';
+import type { Content } from './types.ts';
 
 /** What the parts of this block are given. */
 export type ReminderParts = OpenParts & { store: ReminderStore };
@@ -36,6 +37,18 @@ export type ChangeRequest =
   | { name: 'set_reminder'; args: z.infer<typeof set> }
   | { name: 'change_reminder'; args: z.infer<typeof change> }
   | { name: 'delete_reminder'; args: z.infer<typeof remove> };
+
+/** A change as it is asked and saved. What does not apply is left out, never `undefined`. */
+export type ReminderProposal = {
+  action: 'set_reminder' | 'change_reminder' | 'delete_reminder' | 'undo_reminder';
+  reminderId: string;
+  /** The reminder as it stands. Missing if none does. */
+  before?: Content;
+  /** As it is to stand. Missing if it is to be deleted. */
+  after?: Content;
+  /** The change that is taken back. */
+  undoes?: string;
+};
 
 const WHEN =
   "`repeat` once takes `date` (YYYY-MM-DD) and `time` (HH:MM), or `inMinutes`; daily takes `time`; weekly `days` and `time`; monthly `dayOfMonth` and `time`. Times are in the user's time zone.";

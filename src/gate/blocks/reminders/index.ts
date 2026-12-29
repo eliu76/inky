@@ -3,8 +3,10 @@
 
 import { dirname, join } from 'node:path';
 import type { Block } from '../../block.ts';
-import { approveChange, listReminders, runChange } from './change.ts';
+import { approveChange } from './carry-out.ts';
+import { runChange } from './change.ts';
 import { reminderOutbox } from './deliver.ts';
+import { listReminders } from './list.ts';
 import { operations, type ChangeRequest, type ReminderParts } from './operations.ts';
 import { page, tabLines } from './page.ts';
 import { ReminderStore } from './store.ts';

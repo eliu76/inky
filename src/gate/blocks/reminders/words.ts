@@ -1,7 +1,7 @@
 // What the gate says of a reminder: the questions about one, and the note after a change.
 
 import { shown, type Context, type Words } from '../../message.ts';
-import type { ReminderProposal } from './change.ts';
+import type { ReminderProposal } from './operations.ts';
 import { repeatInWords } from './times.ts';
 import type { Content, Schedule } from './types.ts';
 
