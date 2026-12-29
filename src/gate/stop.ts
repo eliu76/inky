@@ -59,15 +59,15 @@ function readId(file: string): string | undefined {
   return id !== undefined && ID.test(id) ? id : undefined;
 }
 
-const record = (stopped: boolean, clock: Clock) =>
-  `${JSON.stringify({ stopped, since: clock.now().toISOString() })}\n`;
+const record = (stopped: boolean, since: Date) =>
+  `${JSON.stringify({ stopped, since: since.toISOString() })}\n`;
 
 /**
  * For first setup only, in a folder that exists: its `id`, and a stop.json at `path` that says not
  * stopped. Throws, changing nothing, if either is there already. A folder left half made has no
  * valid `id` or no readable stop.json, so it cannot run.
  */
-export function createState(path: string, clock: Clock): void {
+export function createState(path: string, clock: Clock, since = clock.now()): void {
   const file = located(path);
   const id = idFile(file);
   if ([file, id].some((name) => lstatSync(name, { throwIfNoEntry: false }))) {
@@ -76,7 +76,7 @@ export function createState(path: string, clock: Clock): void {
   const made: string[] = [];
   const create = (name: string, text: string) => writeNew(name, text, () => made.unshift(name));
   try {
-    create(file, record(false, clock));
+    create(file, record(false, since));
     // Last: without it the folder is not accepted.
     create(id, `${randomUUID()}\n`);
     syncFolder(file);
@@ -226,7 +226,7 @@ export class StopState {
 
   #replace(stopped: boolean): void {
     const file = this.#file();
-    replaceFile(file, record(stopped, this.#clock));
+    replaceFile(file, record(stopped, this.#clock.now()));
     syncFolder(file);
   }
 

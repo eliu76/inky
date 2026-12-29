@@ -171,7 +171,8 @@ export function init(home: string, clock: Clock = realClock): string[] {
 
   if (ownFolder(state)) {
     try {
-      createState(paths.stop, clock);
+      // The setup is no "start": nothing that came due before it counts as stopped.
+      createState(paths.stop, clock, new Date(0));
       createCount(paths.limit, clock);
     } catch (error) {
       // Left there, it would count as set up, and a second run could not repair it. It was made

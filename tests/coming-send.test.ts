@@ -306,9 +306,6 @@ describe('few (R66.1, R66.2)', () => {
     add('a', '07:10');
     clock.setWallClock(at('06:30'));
     await start();
-    // The setup was later than this: a "start" now is before their time.
-    await chat.asUser('stop');
-    await chat.asUser('start');
     await to('08:00');
     expect(heard()).toEqual(['a b']);
     expect(saved()).toMatchObject({ count: 1, sent: [{}, {}] });
@@ -447,6 +444,14 @@ describe('night and lateness (R63.2, R63.3)', () => {
     expect(heard()).toEqual([]);
     await to('07:00', '2026-12-29');
     expect(heard()).toEqual(['early']);
+  });
+
+  test('the setup is no "start": what came due before it is sent', async () => {
+    // Due at 08:50, and set up at 09:00.
+    add('a', '09:20');
+    await start();
+    await twice();
+    expect(heard()).toEqual(['a']);
   });
 
   test('one added shortly before comes at once, and none after it began', async () => {
