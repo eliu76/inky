@@ -3,7 +3,7 @@
 Do the steps in order. Each says what you should see. If you see something else, stop there.
 
 **Nothing here has been run on real services.** NanoClaw, Telegram and Google have never been
-tried with Inky. The checks U1 to U12 and U14 are yours to do. **Check this** marks a fact that could not be
+tried with Inky. The checks U1 to U12, U14 and U15 are yours to do. **Check this** marks a fact that could not be
 confirmed, and where to look.
 
 Use made-up events only, until every check has passed.
@@ -152,6 +152,10 @@ In a **new** window:
     cd ~/nanoclaw
     git switch -c inky 622e16e5cf9cb66bc9e1de95ed99dbd41c749f98
     bash nanoclaw.sh
+
+**Do not connect your real calendar yet.** A web address that the assistant writes in its own chat
+can carry private words, such as an event's title, to a stranger if Telegram loads a preview of it.
+Until this is repaired, let Inky reach only a calendar with made-up events (step 5).
 
 Inky's changes were written for exactly that version. In the setup, pick Claude, Telegram, and
 the **assistant's** bot (make a second one with BotFather). No extras, templates or other
@@ -631,6 +635,127 @@ change you mean.
 3. Restart Inky (see "Restarting Inky") and ask for your reminders again. The deleted ones, and the
    undo of earlier reminder changes, are gone.
 
+## Reminders of calendar events
+
+Some time before an event in your calendar starts, Inky's own bot can tell you that it is coming, in
+the chat where it asks for your approval. It is off until you set how long before. It is apart from
+the reminders above: you set nothing for each event, and no AI model writes the message. This has
+been tried with a fake calendar, chat and clock only; U15 is your check.
+
+A message looks like this (made up):
+
+    Hello! Coming up on your calendar (America/Los_Angeles).
+    Text between « and » is not from Inky.
+    10:00: «Budget review», at «Room 2»
+
+It holds the start, title and place, and no description or guests. It asks nothing, and you need not
+answer it. Events whose reminder is due at the same moment share one message, at most 10 lines, then
+`And 3 more. See your calendar.` with the number left out.
+
+### Switch them on
+
+1. If you set up Inky before this existed, first get the new version of this repository, run
+   `pnpm install` and restart Inky (see "Restarting Inky"). An older program refuses a settings file
+   with the line of step 3, and then refuses everything. So take the line out before you go back to
+   an older version.
+2. Open `~/.inky/config/policy.yaml` (`nano`). A new folder has this line already. If yours does
+   not, add it by hand under `actions:`, after the `send_summary` line if you have one, with two
+   spaces in front like its neighbours (`init` never changes your file):
+
+         send_event_reminder: allow   # before an event, only to the user's own gate chat
+
+   The line `read_calendar: allow` must be there too. Without both, nothing is sent.
+3. In `~/.inky/config/settings.yaml`, on a line of its own, with no spaces in front:
+
+       eventReminderMinutes: 30
+
+   The number says how many minutes before the start, for every event: a whole number from 5 to 120.
+   A new folder has this line at the end of the file, with `#` in front: remove the `#` and the
+   space.
+
+You need the calendar (step 5) and the chat with Inky's bot. Both lines count without a restart.
+When the gate starts, its window says `Event reminders are on, 30 minutes before the start.` After
+it, it may also say `The policy does not allow event reminders, so none is sent.` or that no chat or
+no calendar is connected. These lines are written only at the start, so restart Inky to see them.
+
+A number that is not allowed makes the whole settings file invalid: **Inky then refuses everything**
+until you fix it.
+
+**Switch them off:** put `#` in front of the settings line, or delete it. No restart is needed.
+
+### Which events get one
+
+Every event with a start time, each date of a repeating one by itself, also one marked "free" or
+overlapping another. **None** comes for:
+
+- an all-day event;
+- an invitation you declined, or a cancelled event;
+- an invitation you have not answered with "yes" or "maybe";
+- someone else's event that does not name you as a guest, for example one that names no guest at
+  all. An event counts only if it is your own, or your "yes" or "maybe" is on it;
+- an entry that only says where you work, or one whose start cannot be read.
+
+The morning summary still lists all of these except declined and cancelled ones.
+
+Anyone can send an invitation, so an unanswered one gets no reminder. Google Calendar has a setting
+for whether such invitations enter your calendar at all, under "Add invitations to my calendar".
+**Check this** (not confirmed): <https://support.google.com/calendar/answer/13159188>.
+
+### When it comes
+
+While the gate runs and can read your calendar, it comes within a minute of its time. Inky looks at
+the calendar every 5 minutes and once more just before a message, so an event that was moved,
+renamed or cancelled is shown as the calendar had it less than a minute before. An event moved after
+its reminder gets a new one, at most 2 a day for one event.
+
+- **Late:** if the time has passed, because the computer was off, there was no network, or you added
+  or moved the event shortly before, it comes as soon as Inky can, **as long as the event has not
+  started**. After the start nothing comes. An event added less than 5 minutes before its start may
+  get none.
+- **At night:** nothing is sent from 21:00 to 07:00 (your `timezone`). A reminder that falls then
+  comes at 07:00 if the event has not started by then. So with 30 minutes, an event at 07:10 is
+  announced at 07:00, and one at 07:00 or at 21:30 not at all.
+- **`stop`:** nothing is read or sent. A reminder whose time came before your `start` does not come,
+  also after a restart, and you are not told which.
+- **At most 5 messages a day.** The fifth ends `This was the last event reminder today: ...`.
+- If Inky cannot tell whether a message arrived, or ended while sending it, it does not send it
+  again. One that surely did not go out is tried again every minute until the event starts.
+- While the assistant's tool limit is lost or not confirmed, event reminders still come.
+
+If Inky cannot read your calendar for about half an hour of the day, its bot says once that day
+`I cannot read your calendar, so event reminders may be missing.` It counts towards the 5.
+
+The assistant cannot switch these reminders on or change them. `remind me an hour before the
+dentist` still sets a reminder of your own at a fixed time, which does not move with the event.
+**Run it on one computer only.**
+
+### A title that is not shown
+
+Other people can write titles and places. If one holds something a chat might make tappable (the
+list under "What a text may not hold" above, such as a web address, `@`, a file name, a phone number
+or a date such as 2027-01-03), also written with look-alike or hidden characters, the message says
+`(title not shown, see your calendar)` or `(place not shown, see your calendar)` instead. The event
+is still announced. A long title or place is cut and marked `(shortened)`.
+
+### What is seen and kept
+
+**Telegram sees the messages, and they can appear on your phone's lock screen, also for events you
+marked private.** Set your phone to hide message texts there if that matters (**check this** on your
+phone).
+
+Inky keeps in `~/.inky/state/event-reminders.json` which events had a reminder (a fingerprint of the
+event, not its title or place, and its start) and how many messages went today. While the gate runs
+and is not stopped, it erases an entry after at most 3 days. The log holds no title, place,
+event time or number of events. The web page lists each message as `Event reminder`, without a title. If that file is
+damaged, the gate's window says that no event reminder is sent today; it goes on by itself the next
+day.
+
+### Google's own reminders
+
+Google Calendar may already notify you on your phone or computer, and Inky does not change that. You
+would then get both. To have only one, either leave `eventReminderMinutes` out, or switch Google
+Calendar's notifications off in its settings (**check this**: not tried).
+
 ## The web page
 
 A page in your browser that shows what Inky is doing. **It only shows.** You cannot approve, stop,
@@ -1042,7 +1167,8 @@ Look at <https://core.telegram.org/bots/api> for Telegram. Each line says how to
 | The instructions reach the model, and it follows them | U9 |
 | A running assistant keeps the code it loaded when it started | Nothing to do: restart the assistant where this guide says so |
 | Only an update, a setup run or you write into the assistant's code | U11, and daily use: no `code has changed` without one of these |
-| Nothing in a reminder can be tapped | In the messages of U14, no part of the text is underlined or opens something |
+| Nothing in a reminder can be tapped | In the messages of U14 and U15, no part of the text is underlined or opens something |
+| Google marks an unanswered invitation so that it gets no event reminder | Send yourself one from your second address and do not answer: no reminder comes, and the morning summary lists it |
 | A Windows browser reaches the page in WSL2 | U12, step 1 |
 | No other device reaches the page | U12, step 6 |
 
@@ -1291,3 +1417,23 @@ made-up reminders. Do it by day.
 "Switch reminders on" is under "Reminders" above, and the tab is that of "The web page", which must
 be on for step 1. Delete the made-up reminders afterwards. If a step is not as written here, report
 the step, what you saw and the gate's window.
+
+## U15. Reminders of calendar events
+
+This check needs your real Telegram and Google Calendar, so only you can do it. It is **not done**
+until you have. Use made-up events. Do it by day. Read the warning in step 6 first: until the repair,
+use a calendar with made-up events only. Inky sends at most 5 such messages a day, so if one is
+missing late in the check, go on the next day.
+
+1. Add the policy line and set 10 minutes. Create an event that starts in 20 minutes: one message
+   comes 10 minutes before.
+2. Create two events at the same time: one message names both. Move one to later: it is announced
+   again before its new time.
+3. End Inky before a reminder is due and start it again before the event: it comes then. Do the same,
+   but start Inky after the event began: nothing comes.
+4. Send `stop` before one is due, and `start` after its time: it does not come.
+5. Put a web address into a title: the message says that the title is not shown.
+
+The policy line and the setting are under "Reminders of calendar events" above. For step 4, send
+`start` before the event begins. Delete the made-up events afterwards. If a step is not as written
+here, report the step, what you saw and the gate's window.
