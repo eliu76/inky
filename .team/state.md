@@ -120,7 +120,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | CM4 | blocked | the user | 0 | Adapter for the calendar's MCP server (cm4.patch), read by the lead, not switched on. Fits on CM1, CM2, CM2b: scratchpad stack-YHd3/stack.patch holds all. To be reviewed with CM6 |
 | CM5 | done | reviewer | 0 | Gate: second look, ID from the reply, R7.14: review PASS, 7,500 random timings without a violation |
 | CM5b | done | lead | 0 | Three findings repaired, one in part. Read, applied and run by the lead: 3815 pass, 1 skipped, 68 of 68 blocked. Left for CM7: with IDs given by the calendar, the log's question, approval and unknown-result entries of a create still name Inky's own proposed ID |
-| CM6 | review | reviewer | 0 | Google's approval forms, attacks A69 to A74 (cm6.patch), read by the lead. All held patches together (scratchpad stack3/stack.patch), run by the lead: 4027 pass, 1 skipped, 74 of 74 blocked. Review with CM4: tasks/cm6-review.md |
+| CM6 | rework | backend-dev | 1 | Google's approval forms: review FAIL: between form and answer only "stop" is checked, not the policy (R2.4, R2.5); the plan had named only "stop" too. All else held. Repairs: CM6b |
+| CM6b | doing | backend-dev | 0 | The gate's last look also before a form's answer, and three small findings (tasks/cm6b.md) |
 | W1 review, part 2 | done | reviewer | 0 | At 32894c1. The user's page: FAIL on four small points (R38.1, R40.3, R40.4, R37.2), all in `web/`, none lets anything out: T46. The public page: PASS (T42, T43, T45) |
 | W3 | todo | pm, architect | 0 | The user's own page from anywhere, after a sign-in. Wanted by the user. Needs requirements, a security plan and an approval of its own, after W1 works |
 
@@ -443,3 +444,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: Review of CM1 and CM2 PASS. Accepted by the plan: a refusal by status 400, 401, 403 or 429 is told as "nothing changed"; only real Google can show whether that always holds.
 - 2026-12-29: From the review of CM5, accepted: after a damaged undo file and a restart, or while the first attempt is still under way, the same create is not asked about; a step back to older code while an unknown create is on file makes undo refuse until the file is removed; a guest's answer between two looks makes a change fail as "changed" until CM7 removes the version check.
 - The held patches together (scratchpad stack-YHd3/stack.patch, run by the lead): 4005 pass, 1 skipped, 68 of 68 blocked.
+- 2026-12-29: For the user's check U17, from the review of CM4 and CM6: does undoing a solo create bring a form; the error for a deleted event; do birthdays, holidays and working locations carry `availability` (without it they block whole days); times without an offset; `resultType` always there; one content block; `timeZone` on an empty list; `status` in the delete reply; denials without `_meta`; series or occurrences; shortened guest lists.
