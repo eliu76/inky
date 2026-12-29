@@ -101,7 +101,7 @@ const shown = (html: string) =>
 const APPROVED = [
   'Inky, a personal assistant behind a gate',
   'Inky',
-  'A personal assistant you message from your phone, with a gate of fixed rules between it and everything it does. It is a private project for one person, not a service. You cannot sign up for it.',
+  'A personal assistant you message from your phone, with a gate of fixed rules between it and your accounts. It is a private project for one person, not a service. You cannot sign up for it.',
   'Example: a made-up day. Nothing here is real, and this page is not connected to any Inky.',
   'Made-up day',
   'Inky is on',
