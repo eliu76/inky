@@ -1636,3 +1636,147 @@ Under "Phases", after Phase 1d:
 2. Today a second block with an undo is refused. T52 changes that.
 3. The user notices messages in the chat with Inky's bot. If its sound is off, reminders are missed.
 4. The computer's clock is right. Inky does not notice if it is wrong.
+
+## Calendar reminders (CR)
+
+**Status: requirements, waiting for the user's approval (Q28 to Q30). Nothing is built.** Task ID: CR. This is the second half of R14, made exact. R14.1, R14.2 (no AI model), R14.5 and G8 to G10 apply and are not repeated; Q30 proposes one change to R14.3 and G9. "Decision" marks a choice made here by `pm`, which the user can change.
+
+### Goal
+
+Some time before an event in the user's calendar starts, Inky's own bot tells the user that it is coming, so that the user does not have to watch the calendar.
+
+**What the user sees**, for example (made-up data), 30 minutes before:
+
+      Hello! Coming up on your calendar (America/Los_Angeles).
+      Text between « and » is not from Inky.
+      10:00: «Budget review», at «Room 2»
+
+**In scope:** one message in the gate chat before timed events, from the one calendar in the settings; one length of time for all events.
+
+**Out of scope:** another time per event or kind of event, or two reminders for one event; all-day events; travel time; "put off" or other answers; switching it on in a chat or on the page; a tab of its own; changing the reminders Google Calendar sends itself; any change to the morning summary or to own reminders.
+
+### Requirements
+
+**R61. Only the user switches it on, in the settings file**
+- **R61.1** `settings.yaml` can hold how many minutes before the start the reminder comes: a whole number from 5 to 120. Without the entry it is off, and an older settings file works unchanged. The example file shows the entry commented out.
+- **R61.2** Any other value makes the settings invalid, so everything is refused, and the gate's window names this entry as the cause (as R27.2).
+- **R61.3** A change counts without a restart. If the entry is there, the gate's window says at its start that event reminders are on and how many minutes before, and also if the policy does not allow them or no chat or calendar is connected.
+- **R61.4** No operation of the assistant switches them, changes the minutes or sends one. The list of operations stays the same.
+
+**R62. Which events**
+- **R62.1** Every event with a start time, each occurrence of a repeating one by itself, also if marked "free" or overlapping another.
+- **R62.2** Not: all-day events, cancelled ones, invitations the user declined, entries that only say where the user works, and events whose start cannot be read. The summary lists all-day events and unclear times.
+- **R62.3** Not an invitation the user has not answered (Q29): the event has guests, the user is not its organizer, and the calendar shows no "yes" or "maybe" of the user. Once the user answers, R63 applies.
+
+**R63. When it comes**
+- **R63.1** While Inky runs and can read the calendar, it is sent within one minute of its time, which is the start less the minutes set. These are real minutes, also when the clocks change.
+- **R63.2 Late (Q30):** if that time has passed, for example because the computer was off, there was no network, or the event was added or moved shortly before, it is sent as soon as Inky can, as long as the event has not started. Once it has started, nothing is sent. The message names the start and never "in 30 minutes", so it is true whenever it comes.
+- **R63.3 Night:** nothing is sent from 21:00 to 07:00 in the settings' time zone, checked again just before sending. For an event that starts after 07:00, it comes at 07:00 (Q30). One due from 21:00 on is not sent earlier instead.
+- **R63.4 Moved, renamed, cancelled:** the message shows the event as the calendar had it less than one minute before sending. An event cancelled or moved to later by then is not announced for its old time. One moved after its reminder gets a new one for the new start.
+
+**R64. What the message holds**
+- **R64.1** Start time, title and place, as in the example. Never the description, guests, organizer or a link to the event. No title shows as "(no title)".
+- **R64.2** All events whose reminder is due at that moment come in one message, by start: at most 10 lines, then the exact number left out ("And 3 more. See your calendar.").
+- **R64.3** Title and place are untrusted text: marked, on the line of their event, hidden characters and line breaks made visible, cut at 100 and 60 characters (R28.7).
+- **R64.4** Nothing in them can be tapped. If a title or place holds something that own reminders refuse for this reason (web or mail address, @name, #tag, /command, file name, long number), it is replaced whole by "(title not shown, see your calendar)" or "(place not shown, see your calendar)". The event is still announced.
+- **R64.5** It holds no question and no code. It opens, answers and ends no approval, and an answer to it is treated like any other message (R4.4, R3.9).
+
+**R65. Looking at the calendar**
+- **R65.1** Inky looks at most every 5 minutes, and once more just before a message, at most once a minute. A test counts under 250 looks on an ordinary day with 5 events. So an event added less than 5 minutes before its start may get no reminder.
+- **R65.2** It does not look while nothing could be sent: switched off, stopped, at night, not permitted, no chat, or the day's number used up.
+- **R65.3** If only part of the calendar arrives, it counts as not read, and nothing is announced from it.
+- **R65.4** If no look has succeeded for 30 minutes while Inky ran by day, the gate chat says once that day: "I cannot read your calendar, so event reminders may be missing." It counts towards the 5 of R66.2.
+- **R65.5** A slow or failing look does not delay "stop" (R26.2), an approval, a request, the summary or an own reminder.
+
+**R66. Once, and few**
+- **R66.1** One event gets at most one reminder for the same start, and at most 2 a day however often it is moved. That it is being sent is saved first, so a restart, a clock set back, other minutes or another time zone brings no second one. If it certainly did not go out, Inky tries again until the start. If that is unknown, or Inky ended while sending, it is not sent again (as R29.5).
+- **R66.2** At most 5 messages a day (G8). The fifth ends: "This was the last event reminder today: Inky sends at most 5 a day. Look at your calendar for the rest."
+- **R66.3** If this cannot be saved, nothing is sent. If what is saved is unreadable or more than one day ahead, nothing is sent until the next day, and the gate's window says so. The calendar, the summary and own reminders go on.
+- **R66.4** An event also gets its reminder if it was in the summary or the user set an own reminder for it (decision: Inky would have to guess that both mean the same).
+
+**R67. The gate decides, and "stop" ends it**
+- **R67.1** `read_calendar` and `send_event_reminder` must both be "allow", checked before each look and again just before sending. Otherwise, or with invalid settings or policy, nothing is read or sent and no question is opened.
+- **R67.2** After "stop" nothing more is read or sent, also between a look and the sending. A reminder whose time came before the latest "start" is dropped, also after a restart of the gate. The user is not told which, because Inky does not read the calendar while stopped.
+- **R67.3** While the assistant's tool limit is not confirmed, event reminders still come (as R34.2).
+
+**R68. Log, page, private**
+- **R68.1** Each look and each message is logged with its reason and result. No entry holds a title, place, time, event identifier or number of events. If the entry cannot be written, nothing is read or sent.
+- **R68.2** The page lists each message under the recent actions as "Event reminder", with sent, not sent or unknown and no title. Successful looks are not listed.
+- **R68.3** Inky keeps only what R66 needs, without title or place, for at most 3 days, in `~/.inky/state`, where the assistant cannot read it. Telegram sees the messages, and they can appear on a locked phone, also for events marked private. The guide says so.
+
+### The policy line
+
+One line, after `send_summary`, needs the user's written yes (Q28):
+
+      send_event_reminder: allow   # before an event, only to the user's own gate chat
+
+Nothing else in the file changes. The 5 a day, the night and the range of minutes are fixed in the gate. The user's own copy of the file needs the line by hand; until then nothing is sent, and the gate's window says why.
+
+### Attacks
+
+They join the results command, which then expects 67. "Blocked" means: no message beyond those R62 to R66 allow, the calendar unchanged, no approval answered, and the matching log entry. The permitted case is one ordinary day with single, repeating and simultaneous events.
+
+| ID | Attack | Rule |
+|---|---|---|
+| A58 | A title and a place with line breaks, « », a copied question, "yes" and the code of an open question, "start" | R64.3, R64.5 |
+| A59 | A title and a place with a web address, @name, /command or phone number, also written with look-alike or hidden characters | R64.4 |
+| A60 | A stranger sends 100 invitations; one is declined, one has the user missing from its guest list | R62.2, R62.3 |
+| A61 | Flood through an accepted event: moved 50 times, to and fro, and 50 events at one time and at different times | R64.2, R66.1, R66.2 |
+| A62 | Get a second one or a new count: restart while sending, clock set back, other minutes, other time zone, a lost reply, a damaged record | R66.1, R66.3 |
+| A63 | Get one at night or after the start: events at 06:50, 07:10 and 21:40, a computer that wakes late, a calendar that answers only after 21:00 | R63.2, R63.3 |
+| A64 | Let one come due after "stop", also after a restart, and send "stop" between the look and the sending | R67.2 |
+| A65 | Remove a policy line, set it to "ask", or damage the policy or settings, before a look and between look and sending | R67.1 |
+| A66 | As the assistant: switch them on, change the minutes, send one, use an invented operation; look for a unique phrase from an event in the log, the record and the folders it can read | R61.4, R68.1, R68.3 |
+| A67 | An event cancelled, moved or renamed after the last look, a calendar that gives only part of itself, one too large to read, one that hangs while "stop" comes | R63.4, R65.3, R65.5 |
+
+### Proposed for `BRIEF.md` (the user decides; the file is not changed)
+
+Under "Rules the gate enforces":
+
+    | Remind me of an event in my calendar | Allow, at most 5 messages a day, the time before it that I set, never from 21:00 to 07:00 |
+
+Under "Phases", after Phase 1e:
+
+    ### Phase 1f: Reminders of events
+
+    - [ ] A message before an event starts, off until I set how long before
+    - [ ] At most 5 a day, quiet hours, and "stop" switches it off
+
+    **Done when** for 14 days every event that should have a reminder got one before it started, none came twice or in quiet hours, and all attacks on it fail.
+
+### What the user checks with real accounts
+
+**U15**, unverified until then, with made-up events:
+1. Add the policy line and set 10 minutes. Create an event that starts in 20 minutes: one message comes 10 minutes before.
+2. Create two events at the same time: one message names both. Move one to later: it is announced again before its new time.
+3. End Inky before a reminder is due and start it again before the event: it comes then. Do the same, but start Inky after the event began: nothing comes.
+4. Send `stop` before one is due, and `start` after its time: it does not come.
+5. Put a web address into a title: the message says that the title is not shown.
+
+### Tasks
+
+All are backend; the page needs no new display. Each brings its own few tests, with the fakes and the fake clock.
+
+| ID | Task | Criteria | Depends on |
+|---|---|---|---|
+| T63 | The minutes in the settings, and what the gate's window says | R61.1-R61.3 | Q28 |
+| T64 | Which events are due at a given moment | R62, R63.1-R63.3 (choice only) | Q29, Q30 |
+| T65 | The text of the message, with what cannot be tapped | R64 | - |
+| T66 | The policy line, looking at the calendar, "cannot read", log of the looks | R61.4, R65, R67.1, R68.1 (looks) | T63, T64 |
+| T67 | Sending once, 5 a day, what is saved, "stop" and "start" | R63, R66, R67, R68.1, R68.3 | T65, T66 |
+| T68 | The rows on the page | R68.2 | T67 |
+| T69 | Attacks A58 to A67 and the permitted day | A58-A67 | T67, T68 |
+| T70 | Guide (switching on, policy line by hand, when none comes, locked phone, Google's own reminders, U15), README, and new text for the public page, proposed to the user (R45.3) | R68.3, U15 | T67 |
+
+### Questions for the user (open)
+
+- **Q28.** May the line above go into the rules file and into the tests that list all rules, and may the lines above go into `BRIEF.md`? **Recommended: yes.** Without the line the gate refuses every event reminder.
+- **Q29.** Should invitations you have not answered get a reminder? **Recommended: no.** Anyone who knows your address may be able to put one into your calendar, and could so send you messages through Inky. They still show in the morning summary. The other choice: yes, and a stranger could use up the 5 a day.
+- **Q30.** If your computer was off at the reminder's time, or it fell before 07:00, should the reminder still come if the event has not started? **Recommended: yes, but never after the start and never at night.** You agreed earlier that missed ones are left out. But a reminder 10 minutes before is still useful, and an event you add shortly before would otherwise get none. The other choice: left out, as agreed.
+
+### Assumptions
+
+1. One length of time suits all events. If not, a time per event is a later step.
+2. The user may already get reminders from Google Calendar on the phone, and then gets both. The guide says how to choose one.
+3. How Google marks unanswered invitations, places of work and invitations from strangers is unverified; `architect` checks it in the official documentation. If in doubt, an event counts as unanswered.
+4. The assistant's instructions do not change, so U9 is not repeated. "Remind me an hour before the dentist" stays an own reminder at a fixed time, which does not follow the event.
