@@ -10,13 +10,14 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { request, type IncomingHttpHeaders } from 'node:http';
-import { connect, createServer } from 'node:net';
+import { connect, createServer, Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeClock } from '../fakes/clock.ts';
 import { init, layout, startGate, type RunningGate } from '../src/main.ts';
 import { claim, newLink } from '../src/page-link.ts';
@@ -25,6 +26,22 @@ import { serveWeb } from '../src/web/server.ts';
 import type { PageApi, View } from '../src/web/types.ts';
 import { inPlace } from './support/tool-limit.ts';
 
+// So that one test can make the removal of a link fail.
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return { ...fs, unlinkSync: vi.fn(fs.unlinkSync) };
+});
+
+const HEADERS = {
+  'content-security-policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-resource-policy': 'same-origin',
+  'cross-origin-opener-policy': 'same-origin',
+  'cache-control': 'no-store',
+};
 const DAY = 24 * 60 * 60 * 1000;
 const VIEW = { marker: 'private' } as unknown as View;
 
@@ -95,10 +112,10 @@ type Reply = { status: number; headers: IncomingHttpHeaders; body: string };
 
 function ask(
   path: string,
-  { method = 'GET', headers = {} as Record<string, string>, body = '' } = {},
+  { host = '127.0.0.1', method = 'GET', headers = {} as Record<string, string>, body = '' } = {},
 ): Promise<Reply> {
   return new Promise((resolve, reject) => {
-    const sent = request({ host: '127.0.0.1', port, path, method, headers, agent: false });
+    const sent = request({ host, port, path, method, headers, agent: false });
     sent.on('error', reject);
     sent.on('response', (response) => {
       let text = '';
@@ -132,6 +149,8 @@ describe('the server', () => {
     for (const path of ['/view.js', '/draw.js', '/style.css', '/icon.svg']) {
       expect((await ask(path)).status).toBe(200);
     }
+    // Not at another address, also not another of this computer's own.
+    await expect(ask('/', { host: '127.0.0.2' })).rejects.toThrow('ECONNREFUSED');
   });
 
   test('gives the view to the key of a signed-in browser only, with the headers', async () => {
@@ -140,15 +159,7 @@ describe('the server', () => {
     expect(JSON.parse(reply.body)).toEqual(VIEW);
     await view(key);
     expect(opened).toEqual([true, false]);
-    expect(reply.headers).toMatchObject({
-      'content-security-policy': expect.stringContaining("frame-ancestors 'none'"),
-      'x-frame-options': 'DENY',
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
-      'cross-origin-resource-policy': 'same-origin',
-      'cross-origin-opener-policy': 'same-origin',
-      'cache-control': 'no-store',
-    });
+    expect(reply.headers).toMatchObject(HEADERS);
     for (const wrong of ['', 'x'.repeat(43)]) {
       expect(await view(wrong)).toMatchObject({ status: 401, body: '' });
     }
@@ -185,7 +196,7 @@ describe('the server', () => {
       const reply = await ask(path, { ...options, headers });
       expect([path, reply.status, reply.body]).toEqual([path, status, '']);
       expect(reply.headers).not.toHaveProperty('access-control-allow-origin');
-      expect(reply.headers.connection).toBe('close');
+      expect(reply.headers).toMatchObject({ ...HEADERS, connection: 'close' });
     }
     expect(opened).toEqual([]);
     expect({ log: existsSync(layout(home).log) ? log() : '', said: said.length }).toEqual(before);
@@ -201,6 +212,13 @@ describe('the server', () => {
     expect((await signIn('wrong')).status).toBe(401);
     const both = await Promise.all([signIn(token), signIn(token)]);
     expect(both.map(({ status }) => status).sort()).toEqual([200, 401]);
+    // No sign-in while the link cannot be removed.
+    const stuck = tokenOf(link());
+    vi.mocked(unlinkSync).mockImplementationOnce(() => {
+      throw new Error('cannot be removed');
+    });
+    expect((await signIn(stuck)).status).toBe(401);
+    expect((await signIn(stuck)).status).toBe(200);
     const { key } = JSON.parse(both.find(({ status }) => status === 200)!.body);
     expect(key).toMatch(/^[\w-]{43}$/);
     const unused = tokenOf(link());
@@ -244,6 +262,17 @@ describe('the server', () => {
     for (let i = 0; i < 9; i++) keys.push(await newKey());
     expect((await view(keys[0]!)).status).toBe(401);
     expect((await view(keys[1]!)).status).toBe(200);
+  });
+
+  test('takes no more than 64 connections at once', async () => {
+    const open = () =>
+      new Promise<Socket>((resolve) => {
+        const socket = connect(port, '127.0.0.1', () => resolve(socket));
+        socket.on('error', () => {});
+        closers.push(() => socket.destroy());
+      });
+    for (let i = 0; i < 64; i++) await open();
+    await expect(ask('/')).rejects.toThrow();
   });
 
   test('closes with the gate, also with a connection that hangs', async () => {
@@ -295,8 +324,9 @@ describe('the switch', () => {
     await gate!.close();
   });
 
-  test('a view that fails ends its request only, and is told once', async () => {
+  test('a view or server that fails later ends nothing more, and is told once', async () => {
     let failures = 0;
+    const listen = vi.spyOn(Server.prototype, 'listen');
     const web = await serveWeb({
       port,
       page: {
@@ -310,6 +340,18 @@ describe('the switch', () => {
       failed: () => failures++,
     });
     closers.push(web.close);
+    const server = listen.mock.contexts[0] as Server;
+    listen.mockRestore();
+    // What makes hanging connections leave. Read off the server, so that nothing is waited for.
+    expect(server).toMatchObject({
+      headersTimeout: 5000,
+      requestTimeout: 5000,
+      keepAliveTimeout: 5000,
+      connectionsCheckingInterval: 1000,
+    });
+    server.emit('error', new Error('broken later'));
+    server.emit('error', new Error('and again'));
+    expect(failures).toBe(1);
     const { key } = JSON.parse((await signIn('any')).body);
     await expect(view(key)).rejects.toThrow();
     await expect(view(key)).rejects.toThrow();
