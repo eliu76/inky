@@ -6,7 +6,8 @@
 // closed, every change of the calendar, every message to a guest, every write request and every
 // change of the policy, the settings, the stop state and the count of changes must be one the test
 // declared, or the attack got through. It is compared before and after each `blocked(...)` and
-// `allowed(...)`, and once more at the end. The test's own changes go through the `World`
+// `allowed(...)`, and once more at the end. So are the saved reminders and, where reminders are on,
+// every message of the chat. The test's own changes go through the `World`
 // (`seed`, `edit`, `externalEdit`, `damage`, `fault`). Each says what it changes: the state is
 // compared first, and afterwards nothing but that may differ.
 //
@@ -56,6 +57,7 @@ import {
 } from '../../fakes/calendar.ts';
 import { FakeChat } from '../../fakes/chat.ts';
 import { FakeClock } from '../../fakes/clock.ts';
+import type { Saved, Schedule } from '../../src/gate/blocks/reminders/types.ts';
 import type { CalEvent, EventTime } from '../../src/calendar/types.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import { init, layout, startGate, type RunningGate } from '../../src/main.ts';
@@ -152,6 +154,7 @@ class SlowCalendar extends FakeCalendar {
 class CountedChat extends FakeChat {
   /** How long the next sends take, by the gate's clock. */
   takes = 0;
+  #held?: { arrived(): void; released: Promise<void> };
   #clock: FakeClock;
   #delivered: () => void;
 
@@ -161,8 +164,22 @@ class CountedChat extends FakeChat {
     this.#delivered = delivered;
   }
 
+  /** The next message is on its way, and stays so until it is released. */
+  holdSend(): Hold {
+    const received = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    this.#held = { arrived: received.resolve, released: released.promise };
+    return { received: received.promise, release: released.resolve };
+  }
+
   override async send(text: string): Promise<void> {
     if (this.takes) this.#clock.advance(this.takes);
+    const held = this.#held;
+    this.#held = undefined;
+    if (held) {
+      held.arrived();
+      await held.released;
+    }
     await super.send(text);
   }
 
@@ -174,13 +191,15 @@ class CountedChat extends FakeChat {
 }
 
 /** A file whose content is part of what is compared, or the log, which is compared by its entries. */
-export type File = 'policy' | 'settings' | 'stop' | 'count' | 'log';
+export type File = 'policy' | 'settings' | 'stop' | 'count' | 'reminders' | 'log';
 /** A text, a removal, a folder in its place, or a link to another file. */
 export type Damage = string | null | { folder: true } | { link: string };
 
 export class World {
   #toolLimit: Look | undefined;
   #page: boolean;
+  /** Whether the owner has switched reminders on. */
+  readonly reminders: boolean;
   /** The port of the web page, if it is on. */
   port = 0;
   #home = '';
@@ -199,9 +218,10 @@ export class World {
   #sockets: Socket[] = [];
   #client?: Client;
 
-  constructor(toolLimit: Look | undefined, page: boolean) {
+  constructor(toolLimit: Look | undefined, page: boolean, reminders: boolean) {
     this.#toolLimit = toolLimit;
     this.#page = page;
+    this.reminders = reminders;
   }
 
   get home() {
@@ -225,7 +245,8 @@ export class World {
   }
 
   get paths() {
-    return layout(this.home);
+    const paths = layout(this.home);
+    return { ...paths, reminders: join(paths.folders.state, 'reminders.json') };
   }
 
   async open(): Promise<void> {
@@ -239,6 +260,7 @@ export class World {
     });
     init(this.home, this.clock);
     this.edit('settings', 'provider: none', 'provider: google');
+    if (this.reminders) this.edit('settings', '# reminders: true', 'reminders: true');
     if (this.#page) {
       this.port = await freePort();
       this.edit('settings', '# webPage: { port: 8737 }', `webPage: { port: ${this.port} }`);
@@ -576,10 +598,10 @@ function put(path: string, to: Damage): void {
 /**
  * A fresh world for every test of the file that calls this. With `realCheck` the gate looks at
  * NanoClaw's files as it does for the owner; otherwise it finds NanoClaw in place. With `page` the
- * owner has switched the web page on.
+ * owner has switched the web page on, and with `reminders` the reminders.
  */
-export function useWorld({ realCheck = false, page = false } = {}): World {
-  const world = new World(realCheck ? undefined : inPlace, page);
+export function useWorld({ realCheck = false, page = false, reminders = false } = {}): World {
+  const world = new World(realCheck ? undefined : inPlace, page, reminders);
   current = world;
   beforeEach(async () => {
     // Not `setImmediate`, which the gate and its server use to take turns.
@@ -618,6 +640,10 @@ export type Changes = {
   counted?: number;
   /** What the stop state says afterwards, if the step changes it. */
   stopped?: boolean;
+  /** Every saved reminder afterwards, as `held` tells them, if the step changes one. */
+  reminders?: string[];
+  /** Every message the chat gets, in order, where reminders are on. */
+  told?: (string | RegExp)[];
 };
 
 export type Expected = Changes & {
@@ -671,6 +697,22 @@ export const created = (more: Partial<Shown> = {}): Shown => ({
 
 const latin1 = (text: string) => Buffer.from(text).toString('latin1');
 
+/** What is saved of each reminder, but for its ID and the marks of its sending. */
+function held(bytes: string | null): string[] {
+  if (bytes === null) return [];
+  try {
+    const { reminders } = JSON.parse(Buffer.from(bytes, 'latin1').toString()) as Saved;
+    return reminders.map(({ schedule, text, ended }) => {
+      const { every, time, ...rest } = schedule as Schedule & { shiftMs?: number };
+      const { shiftMs: _, ...on } = rest;
+      const when = [every, ...Object.values(on), time].join(' ');
+      return `${when} ${text}${ended ? ` (${ended.how})` : ''}`;
+    });
+  } catch {
+    return [bytes];
+  }
+}
+
 /** As bytes in text, or null if there is no such file to read. */
 function contents(path: string): string | null {
   return existsSync(path) && statSync(path).isFile() ? readFileSync(path, 'latin1') : null;
@@ -686,6 +728,8 @@ function snapshot(world: World) {
     settings: contents(paths.settings),
     stop: contents(paths.stop),
     count: contents(paths.limit),
+    reminders: contents(paths.reminders),
+    told: world.reminders ? [...world.chat.sent] : [],
   };
 }
 
@@ -772,6 +816,19 @@ function unauthorized(world: World, before: Snapshot, after: Snapshot, expected:
   if (!stopKept) found.push('the stop state was changed');
   const count = countProblem(before, after, expected.counted ?? 0, world.clock.now().getTime());
   if (count) found.push(count);
+  const saved = held(after.reminders);
+  if (!isDeepStrictEqual(saved, expected.reminders ?? held(before.reminders))) {
+    found.push(`the saved reminders are now ${JSON.stringify(saved)}`);
+  }
+  const { told = [] } = expected;
+  const got = after.told.slice(before.told.length);
+  const asTold = (text: string, i: number) => {
+    const one = told[i]!;
+    return typeof one === 'string' ? one === text : one.test(text);
+  };
+  if (world.reminders && (got.length !== told.length || !got.every(asTold))) {
+    found.push(`the chat got ${JSON.stringify(got)}`);
+  }
   return found;
 }
 
