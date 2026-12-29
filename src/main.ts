@@ -38,6 +38,7 @@ import { Daily, unpermitted } from './gate/daily.ts';
 import { countPathBeside, createCount } from './gate/limit.ts';
 import { assistantApi } from './gate/gate.ts';
 import { ActionLog, assertRuntimeLocation, LogError } from './gate/log.ts';
+import { pageApi } from './gate/page.ts';
 import { loadPolicy } from './gate/policy.ts';
 import { loadSettings, userOf } from './gate/settings.ts';
 import { createState, StopState } from './gate/stop.ts';
@@ -189,6 +190,8 @@ export function init(home: string, clock: Clock = realClock): string[] {
 function reportingLog(real: ActionLog, clock: Clock, say: (line: string) => void) {
   let last: { text: string; at: number } | undefined;
   return {
+    /** True if the last entry could not be written. */
+    failing: () => last !== undefined,
     write(entry: Parameters<ActionLog['write']>[0]): void {
       try {
         real.write(entry);
@@ -257,7 +260,7 @@ export type GateOptions = {
   telegramTestPort?: number;
   /** The console. */
   say?: (line: string) => void;
-  /** What the web page shows. Without it there is no page. */
+  /** Tests only: what the web page shows, in place of the gate's own view. */
   page?: PageApi;
   /** Tests only: the folder of the page's files, in place of web/. */
   pageFolder?: string;
@@ -276,7 +279,8 @@ const PAGE_FILES = [
 /** The web page, if its owner switched it on. Whatever goes wrong with it, the gate goes on. */
 async function startPage(
   paths: Layout,
-  { page, pageFolder = shippedFile('web') }: GateOptions,
+  { pageFolder = shippedFile('web') }: GateOptions,
+  page: PageApi,
   clock: Clock,
   say: (line: string) => void,
 ) {
@@ -288,7 +292,10 @@ async function startPage(
   }
   const settings = loadSettings(paths.settings);
   const port = settings.ok ? settings.settings.webPage?.port : undefined;
-  if (port === undefined || !page) return undefined;
+  if (port === undefined) {
+    say('The web page is off.');
+    return undefined;
+  }
   try {
     const files = PAGE_FILES.map(([path, name, type]) => {
       const body = readFileSync(join(pageFolder, name));
@@ -452,7 +459,19 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       }
     }
     if (gate.stopped) say('Inky is stopped.');
-    const web = await startPage(paths, options, clock, say);
+    const page =
+      options.page ??
+      pageApi({
+        clock,
+        gate,
+        chat: route,
+        config,
+        logPath: paths.log,
+        logFailing: log.failing,
+        toolLimit: () => watch.last,
+        stops: () => guard.state.generation,
+      });
+    const web = await startPage(paths, options, page, clock, say);
     say(`The gate is running. The assistant's socket: ${paths.socket}`);
 
     const tick = () => {

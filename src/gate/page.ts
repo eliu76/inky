@@ -48,6 +48,8 @@ export function pageApi(parts: {
   logFailing(): boolean;
   /** What the last look at the assistant's tool limit found. The page starts none. */
   toolLimit(): Verdict | undefined;
+  /** A number that every "stop" changes. */
+  stops?(): number;
 }): PageApi {
   const { clock, gate, chat, config } = parts;
   const actions = recentActions(parts.logPath);
@@ -73,8 +75,11 @@ export function pageApi(parts: {
       began = clock.monotonicMs();
       underWay = true;
       givenUp = false;
+      const stops = parts.stops?.();
       void gate.readDay().then((read) => {
         reading = read;
+        // One that "stop" ended did not fail: after "start" it need not wait five minutes.
+        givenUp ||= !read && parts.stops?.() !== stops;
         underWay = false;
         answer = undefined;
       });

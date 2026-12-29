@@ -1,4 +1,5 @@
 console: The morning summary is off.
+console: The web page is off.
 console: The gate is running. The assistant's socket: FOLDER/home/run/inky.sock
 
 ## the operations offered, and the policy

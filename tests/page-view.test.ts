@@ -1,9 +1,18 @@
 // The web page without a browser: what view.js works out, what draw.js builds from it, and what the
 // files of web/ hold. How it looks is checked in a browser.
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { FakeClock } from '../fakes/clock.ts';
+import { BLOCKS } from '../src/gate/blocks/index.ts';
+import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { Gate } from '../src/gate/gate.ts';
+import { pageApi } from '../src/gate/page.ts';
+import { StopState } from '../src/gate/stop.ts';
 import type { DayEvent, Row, View } from '../src/web/types.ts';
+import { FakeLamps, lampBlock } from './blocks/testblock.ts';
+import { gateFolder, shipped } from './support/gate-folder.ts';
 
 type Node = { tag: string; class: string; text: string; children: Node[] };
 type Page = Record<string, Node[] | undefined>;
@@ -242,6 +251,51 @@ test("a block's tab takes the place of the text of its title, or is added at the
     before.filter((tab) => tab.title !== 'Films'),
   );
   expect(shown(view({ tabs: [{ title: 'Test', lines: ['x'] }] }))).toEqual(shown(view()));
+});
+
+test('the tab of the test block goes from the gate to the page, and away with its block', () => {
+  const files = gateFolder('page-view');
+  const lines = '  switch_lamp: allow\n  lamp_state: allow\n';
+  writeFileSync(files.policyPath, shipped.replace('actions:\n', `actions:\n${lines}`));
+  const clock = new FakeClock();
+  const lamps = {
+    ...lampBlock(new FakeLamps()),
+    page: {
+      names: new Map(),
+      reasons: new Map(),
+      tab: { title: 'Lamps', lines: () => ['hall'] },
+    },
+  };
+  /** The tabs as a page of a gate with these blocks on draws them. */
+  const drawnWith = (on?: string[]) => {
+    const gate = new Gate({
+      clock,
+      log: { write: () => {} },
+      guard: new CalendarGuard(new StopState(files.stopPath, clock)),
+      config: files,
+      undoPath: join(files.folder, 'undo.json'),
+      blocks: [...BLOCKS, lamps],
+      on,
+    });
+    const logPath = join(files.folder, 'actions.jsonl');
+    const parts = { clock, gate, config: files, logPath };
+    const api = pageApi({ ...parts, logFailing: () => false, toolLimit: () => undefined });
+    const texts: string[] = [];
+    const element = () => ({
+      set textContent(text: string) {
+        if (text) texts.push(text);
+      },
+      append: () => {},
+    });
+    const made = tabs(api.view(false).tabs);
+    for (const tab of made) draw({ createElement: element }, element(), tab.body);
+    return { titles: made.map(({ title }) => title), texts };
+  };
+  const on = drawnWith();
+  const off = drawnWith(['calendar']);
+  rmSync(files.folder, { recursive: true, force: true });
+  expect(on.titles).toEqual([...off.titles, 'Lamps']);
+  expect(on.texts).toEqual([...off.texts, 'hall']);
 });
 
 test('the time zone of a question does not break across lines', () => {
