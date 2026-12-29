@@ -20,6 +20,7 @@ const AGAIN_MS = 5 * 60_000;
 const LOADING_MS = 20_000;
 
 const UNREAD = 'I could not read your calendar, so I do not know what is on today.';
+const SOON = 'Inky reads your calendar again within a minute.';
 
 /** For a part that can fail by itself. The error is not repeated (R37.5). */
 function attempt<T, F>(work: () => T, otherwise: F): T | F {
@@ -93,7 +94,9 @@ export function pageApi(parts: {
       return { kind: 'read', readAt, events, more, empty };
     }
     const loading = underWay && clock.monotonicMs() - began < LOADING_MS;
-    return loading ? { kind: 'loading' } : { kind: 'none', say: UNREAD };
+    if (loading) return { kind: 'loading' };
+    // Given up and not yet read again: nothing failed, the minute is not over (R38.2).
+    return { kind: 'none', say: givenUp && !underWay ? SOON : UNREAD };
   }
 
   function build(opened: boolean): View {

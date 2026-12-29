@@ -20,6 +20,7 @@ import { example, gateFolder, logUnless, readLog, shipped } from './support/gate
 const MINUTE = 60_000;
 const ctx = { conversation: 'conversation-1' };
 const UNREAD = 'I could not read your calendar, so I do not know what is on today.';
+const SOON = 'Inky reads your calendar again within a minute.';
 
 let files: ReturnType<typeof gateFolder>;
 let clock: FakeClock;
@@ -371,7 +372,7 @@ describe('the day', () => {
       'the time zone changes',
       () =>
         writeFileSync(files.settingsPath, example.replace('America/Los_Angeles', 'America/Denver')),
-      UNREAD,
+      SOON,
     ],
   ])('what was read is not shown once %s', async (_, change, say) => {
     event('a', '14:00', '15:00');
@@ -422,7 +423,8 @@ describe('the day', () => {
     await opened();
     gate.stop('user');
     gate.start();
-    expect(page.view(false).day).toEqual({ kind: 'none', say: UNREAD });
+    // Nothing failed, so the page does not say that the calendar could not be read.
+    expect(page.view(false).day).toEqual({ kind: 'none', say: SOON });
     // Without a page being opened, and as soon as a minute has passed.
     clock.advance(MINUTE);
     page.view(false);
