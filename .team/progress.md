@@ -19,7 +19,8 @@ Updated 2026-12-29. Kept by the lead, updated when a milestone moves. Details: `
 | 10 | Safety check: Inky notices a lost tool limit (I2) | done, with fakes | Reviewed, three attacks blocked, guide written; the user confirms it with U11 |
 | 11 | Web page, view-only (W1) | done, with fakes | Reviewed, nine attacks blocked, guide written; the user confirms it with U12 |
 | 12 | Public page about Inky (W2) | built and reviewed, not online | Published only after the merge and a separate yes |
-| 8 | Your check with real accounts | yours | U1 to U12 in `docs/setup.md` |
+| 13 | Own reminders (M2) | done, with fakes, off by default | Reviewed twice, ten new attacks blocked, guide written; the user confirms it with U14 |
+| 8 | Your check with real accounts | yours | U1 to U12 and U14 in `docs/setup.md` |
 
 ## Goals now
 
