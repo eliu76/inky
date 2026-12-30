@@ -125,7 +125,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T98 | rework | backend-dev | 1 | Email: putting it together, `mail-secrets`, stricter import rule, the page's row after the yes: read by the lead, good, not applied: it loosened one rule of the boundary test (`node:tty` in main.ts) without the user's yes |
 | T98b | doing | backend-dev | 0 | Email: hide the typing of the secrets without that import (tasks/t98b.md) |
 | T99 | doing | backend-dev | 0 | Email: attacks A75 to A85 (tasks/t99.md) |
-| T100 | doing | backend-dev | 0 | Email: guide, privacy text, 50 made-up mails for U16 (tasks/t100.md) |
+| T100 | review | lead | 0 | Email: guide docs/mail.md and 50 made-up mails: read, applied, its tests run by the lead. Still to match with `mail-secrets` (T98b) and the words of T96b; then the final review |
 | T95 | done | reviewer | 0 | Email: the connections to Gmail and the AI service, sealing: PASS |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
@@ -476,3 +476,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-30: From T97, for the review and the guide: someone else's invitation that has the words "Suggested from an email" in its description is shown to the assistant as "an event from your mail"; the assistant's `undo` can take back an added event without a code, as with any own event; an older version of Inky calls the new `undo.json` damaged.
 - 2026-12-30: T94c, T95 and T96 joined. One conflict in blocks/mail/index.ts between T93b and T96, solved by keeping both changes. Known red until T98: tests/mail-consent.test.ts, "a saved yes is done everywhere": T96 hides rounds of reading from the page's list, and with them the yes. A16 passed in the lead's full run on a quieter machine.
 - 2026-12-30: Second email review, accepted as rare: a clock changed by hand by an hour or a day can repeat a few mails and pass 20 in 24 hours (up to 55 in the reviewer's run); summer time is harmless. For the guide or the user's own check: 100 new mails at once mean about 82 requests to Gmail in every round until all are looked through.
+- 2026-12-30: For the guide's last look: the example address inky.example@gmail.com could belong to someone, better a form that cannot be an address; prompts, paths, the words for a lost key and for a damaged record as T98 has them; the new words after a changed address (T96b). The 50 mails suit a run before March 2027. How they reach Inky with the real model (a command that feeds them as a fake mailbox) is a task before U16, not built.
