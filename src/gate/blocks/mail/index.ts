@@ -70,10 +70,7 @@ function open(parts: OpenParts): Opened<never, never> {
     run: async () => {
       throw new Error('mail has no operation');
     },
-    approved: async (approved) => ({
-      kind: 'stop',
-      response: saveYes(parts, record!, approved),
-    }),
+    approved: async (approved) => saveYes(parts, record!, approved),
     typed: (text, settings) => (/^mail$/i.test(text.trim()) ? asked(settings) : undefined),
     begin({ actionId, settings, policy, ask }) {
       const named = settings.mail;

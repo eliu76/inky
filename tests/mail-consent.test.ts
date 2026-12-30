@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { BLOCKS } from '../src/gate/blocks/index.ts';
 import { consented, recordOf } from '../src/gate/blocks/mail/consent.ts';
+import { ActionLog } from '../src/gate/log.ts';
 import { pageApi } from '../src/gate/page.ts';
 import { parseSettings } from '../src/gate/settings.ts';
 import { ADDRESS, example, mailGate, shipped, withMail } from './support/mail-gate.ts';
@@ -178,6 +179,94 @@ describe('the notice (R72.1)', () => {
     const on = w.boot().listOperations();
     w.settings(example);
     expect(w.boot().listOperations()).toEqual(on);
+  });
+});
+
+describe('what the chat, the log and the page say of the answer', () => {
+  const read = `Read the mailbox ${ADDRESS}`;
+
+  /** The page's rows about this action, from the entries written to a log as the gate's are. */
+  function rows() {
+    const logPath = `${w.folder}/actions.jsonl`;
+    const log = new ActionLog(logPath, w.clock);
+    w.entries.forEach((entry) => log.write(entry));
+    const page = pageApi({
+      clock: w.clock,
+      gate: w.state.gate,
+      config: w,
+      logPath,
+      logFailing: () => false,
+      toolLimit: () => undefined,
+    });
+    const { actions } = page.view(true);
+    if (!actions.ok) throw new Error(actions.say);
+    return actions.value.rows.map(({ label, what, note }) => [label, what, note]);
+  }
+  const last = () => w.entries.filter(({ action }) => action === 'read_email').at(-1);
+
+  test('a saved yes is done everywhere, and the assistant gets nothing of it', async () => {
+    w.boot();
+    expect(await agree()).toBe(
+      `Done: ${read}.\nSaved. Inky reads mail that arrives from now on, while you have its page open.`,
+    );
+    expect(last()).toMatchObject({ decision: 'result', rule: 'ok', result: 'ok' });
+    expect(rows()).toEqual([['Done', 'Read your mail', '']]);
+    const day = { from: '2026-03-09T00:00:00-07:00', to: '2026-03-10T00:00:00-07:00' };
+    const answer = await w.state.gate.handle('list_events', day, ctx);
+    expect(answer).toMatchObject({ status: 'ok' });
+    expect(JSON.stringify(answer)).not.toMatch(/mail|Saved/);
+  });
+
+  test('"no" is declined everywhere', async () => {
+    w.boot();
+    await w.begin();
+    expect(await w.write(`no ${w.code()}`)).toEqual([`Declined: ${read}. Nothing was changed.`]);
+    expect(last()).toMatchObject({ decision: 'declined' });
+    expect(rows()).toEqual([['Declined', 'Read your mail', '']]);
+  });
+
+  test('a question that expired is expired everywhere', async () => {
+    w.boot();
+    await w.begin();
+    const code = w.code();
+    w.clock.advance(15 * 60_000);
+    expect(await w.write(`yes ${code}`)).toEqual([
+      `That question has expired: ${read}. Nothing was changed.`,
+    ]);
+    expect(rows()).toEqual([['Expired', 'Read your mail', '']]);
+    expect(yes()).toBe(false);
+  });
+
+  test.each([
+    [
+      'cannot be written',
+      () => {
+        w.service.seal = () => {
+          throw new Error('disk full');
+        };
+      },
+    ],
+    ['cannot be read', () => writeFileSync(w.record, 'not json')],
+  ])('a yes whose record %s is not done anywhere', async (_, breakIt) => {
+    w.boot();
+    await w.begin();
+    breakIt();
+    const [answer] = await w.write(`yes ${w.code()}`);
+    expect(answer).toBe(
+      `${read}: Inky could not read or write its mail records. Your yes was not saved.`,
+    );
+    expect(last()).toMatchObject({ rule: 'failed', result: 'internal_error' });
+    expect(rows()).toEqual([['Failed', 'Read your mail', 'Something went wrong inside Inky.']]);
+    expect(yes()).toBe(false);
+  });
+
+  test('a yes to another mailbox than the settings now name is not done anywhere', async () => {
+    w.boot();
+    await w.begin();
+    w.settings(withMail(example, 'other@example.com'));
+    const [answer] = await w.write(`yes ${w.code()}`);
+    expect(answer).toContain('not saved');
+    expect(rows()).toEqual([['Refused', 'Read your mail', 'Inky refused it.']]);
   });
 });
 

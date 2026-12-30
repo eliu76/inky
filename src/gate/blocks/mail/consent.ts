@@ -6,11 +6,11 @@ import type { MailService } from '../../../mail/types.ts';
 import type { GateResponse, Refusal } from '../../../types.ts';
 import { UNCHANGED, type OpenParts } from '../../block.ts';
 import { decide } from '../../decide.ts';
-import type { Approved, AskRequest } from '../../gate.ts';
+import type { Approved, AskRequest, Prepared } from '../../gate.ts';
 import type { Words } from '../../message.ts';
 import { loadPolicy, type Policy } from '../../policy.ts';
 import { loadSettings } from '../../settings.ts';
-import { MailStore, type MailState } from './store.ts';
+import { MailStore } from './store.ts';
 
 export const READ = 'read_email';
 export const SEND = 'send_email_to_reader';
@@ -59,23 +59,18 @@ export const words: Words = {
   tooLong: () => 'The notice about your mail was too long to send, so no mail is read.',
 };
 
-/** After "yes": saves it, if the settings and the policy still are as they were asked about. */
+/**
+ * After "yes": the save is what the yes has sent, so that it is told as done. Nothing is saved
+ * unless the settings and the policy still are as they were asked about.
+ */
 export function saveYes(
   { clock, config }: Pick<OpenParts, 'clock' | 'config'>,
   record: MailStore,
   { actionId, proposal }: Approved,
-): GateResponse {
-  const unsaved = (message: string): GateResponse => ({
-    status: 'needs_input',
-    actionId,
-    message: `${message} Your yes was not saved.`,
-  });
-  const refused = (reason: Refusal, message: string): GateResponse => ({
-    status: 'refused',
-    actionId,
-    reason,
-    message: `${message} ${UNCHANGED}`,
-  });
+): Prepared {
+  const stop = (response: GateResponse): Prepared => ({ kind: 'stop', response });
+  const refused = (reason: Refusal, message: string) =>
+    stop({ status: 'refused', actionId, reason, message: `${message} ${UNCHANGED}` });
   const policy = loadPolicy(config!.policyPath);
   if (!policy.ok || !permitted(policy.policy)) {
     return refused('policy', 'The policy does not allow reading email.');
@@ -83,21 +78,21 @@ export function saveYes(
   const settings = loadSettings(config!.settingsPath);
   const address = settings.ok ? settings.settings.mail?.address : undefined;
   if (address === undefined || hashOf(address) !== proposal['notice']) {
-    return unsaved('The mailbox or the notice is no longer the same. Send "mail" to see it again.');
+    const message = 'The mailbox or the notice is no longer the same. Send "mail" to see it again.';
+    return stop({ status: 'needs_input', actionId, message: `${message} Your yes was not saved.` });
   }
-  let state: MailState;
-  try {
-    state = record.load();
-  } catch {
-    return unsaved('Inky cannot read its mail records.');
-  }
-  const yes = { notice: hashOf(address), at: clock.now().getTime() };
-  // Nothing of an earlier yes, which may have been to another mailbox, is carried over.
-  const { next, sentAt } = state;
-  record.save({ next, sentAt, yes, mails: {}, threads: {}, suggestions: [] });
-  return {
-    status: 'needs_input',
-    actionId,
-    message: 'Saved. Inky reads mail that arrives from now on, while you have its page open.',
+  const save = (): GateResponse => {
+    try {
+      const { next, sentAt } = record.load();
+      const yes = { notice: hashOf(address), at: clock.now().getTime() };
+      // Nothing of an earlier yes, which may have been to another mailbox, is carried over.
+      record.save({ next, sentAt, yes, mails: {}, threads: {}, suggestions: [] });
+    } catch {
+      const message = 'Inky could not read or write its mail records. Your yes was not saved.';
+      return { status: 'failed', actionId, reason: 'internal_error', message };
+    }
+    const note = 'Saved. Inky reads mail that arrives from now on, while you have its page open.';
+    return { status: 'ok', actionId, result: {}, note };
   };
+  return { kind: 'send', send: async () => save() };
 }
