@@ -159,9 +159,9 @@ function checked(value: z.infer<typeof event>): CalEvent {
       return guest;
     });
   }
-  // The tools do not say that an end was left open, so one that takes no time says nothing.
+  // An end before its start says nothing. One at its start takes no time.
   if (found.start.dateTime !== undefined && found.end.dateTime !== undefined) {
-    if (!(instantOf(found.end) > instantOf(found.start))) found.end = {};
+    if (!(instantOf(found.end) >= instantOf(found.start))) found.end = {};
   }
   return found;
 }
@@ -273,8 +273,9 @@ export class GoogleCalendarMcp implements CalendarConnection {
 
   async deleteEvent(id: string, options: WriteOptions): Promise<void> {
     const args = { eventId: id, calendarId: this.calendarId };
-    // The tool answers with the event. Anything else is not the answer to this.
-    await this.#write('delete_event', args, options, z.object({ id: z.literal(id) }));
+    // The tool answers with the event. Anything else, one still there included, is not the answer.
+    const gone = z.object({ id: z.literal(id), status: z.literal('cancelled').optional() });
+    await this.#write('delete_event', args, options, gone);
   }
 
   close(): void {

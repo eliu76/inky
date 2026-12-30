@@ -91,11 +91,15 @@ describe('a reply about an event', () => {
   test.each<[string, object]>([
     ['no start', { start: undefined }],
     ['no end', { end: undefined }],
-    ['an end that takes no time', { end: { dateTime: START } }],
     ['an end before its start', { end: { dateTime: '2026-03-03T09:00:00-08:00' } }],
     ['a time without offset', { start: { dateTime: '2026-03-03T10:00:00', timeZone: ZONE } }],
   ])('with %s takes a time that cannot be read', async (_, output) => {
     expect(interval(await read(output), ZONE).unreadable).toBe(true);
+  });
+
+  test('with an end that is its start takes no time', async () => {
+    const found = interval(await read({ end: { dateTime: START } }), ZONE);
+    expect(found).toMatchObject({ unreadable: false, to: found.from });
   });
 
   test.each<[string, unknown]>([
@@ -170,6 +174,11 @@ describe('a reply to a write', () => {
     expect(await writes.create(connect())).toMatchObject({ id: 'given' });
   });
 
+  test.each([{}, { status: 'cancelled' }])('to a cancel may say %o', async (status) => {
+    answer({ id: 'abc123', ...status });
+    await connect().deleteEvent('abc123', none);
+  });
+
   test('to a move that names another event leaves the result unknown', async () => {
     answer({ ...right, id: 'other' });
     expect(await failure(writes.move(connect()))).toBe('unknown_result');
@@ -178,6 +187,9 @@ describe('a reply to a write', () => {
   test.each<[string, object]>([
     ['nothing', {}],
     ['another event', { id: 'other' }],
+    ['an event that is still there', { id: 'abc123', status: 'confirmed' }],
+    ['a tentative event', { id: 'abc123', status: 'tentative' }],
+    ['a null status', { id: 'abc123', status: null }],
   ])('to a cancel that holds %s leaves the result unknown', async (_, output) => {
     answer(output);
     expect(await failure(connect().deleteEvent('abc123', none))).toBe('unknown_result');
