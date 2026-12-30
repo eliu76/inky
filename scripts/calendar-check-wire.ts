@@ -31,21 +31,26 @@ export type Reply = {
   form?: { choices: string[]; state?: string };
   /** The user said no to Google's confirmation. */
   refused?: boolean;
+  /** No reply came: whether the call was carried out is not known. */
+  lost?: boolean;
   events: number;
   stream: boolean;
   blocks: number;
   structured: boolean;
 };
 
+export const number = (value: unknown): number => (typeof value === 'number' ? value : NaN);
+
 /** The words of an error: numbers and fixed names, never its text. */
 export function errorWords(reply: Reply): string {
   if (reply.refused) return 'you said no';
+  if (reply.lost) return 'no answer';
   const parts = [`HTTP ${reply.http}`];
-  if (reply.code !== undefined) parts.push(`error code ${Number(reply.code)}`);
+  if (reply.code !== undefined) parts.push(`error code ${number(reply.code)}`);
   if (reply.isError) parts.push('tool error');
   if (reply.error) {
     const reasons = [reply.error.details].flat().map((one) => word(one?.reason));
-    parts.push(`code ${Number(reply.error.code)}`, `status ${word(reply.error.status)}`);
+    parts.push(`code ${number(reply.error.code)}`, `status ${word(reply.error.status)}`);
     parts.push(`reason ${reasons.join('+')}`);
   } else if (reply.isError) parts.push('no error details');
   if (reply.form) parts.push('asked for confirmation');
@@ -112,7 +117,6 @@ export async function send(
   signIn: GoogleSignIn,
   url: string,
   id: number,
-  what: string,
   params: Json & { name: string },
 ): Promise<Reply> {
   let token: string;
@@ -148,6 +152,6 @@ export async function send(
     const body = await textOf(response, 16 * 1024 * 1024);
     return read(response.statusCode!, response.headers['content-type'] ?? '', body);
   } catch {
-    throw new Ended(`No answer came from Google when asked to ${what}. It is not sent again.`);
+    return { ...read(0, '', ''), lost: true };
   }
 }

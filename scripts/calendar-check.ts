@@ -15,6 +15,7 @@ import { steps, writeReport, type Answers } from './calendar-check-steps.ts';
 import {
   Ended,
   errorWords,
+  number,
   PROTOCOL,
   send,
   word,
@@ -23,6 +24,7 @@ import {
 } from './calendar-check-wire.ts';
 
 const PREFIX = 'MADE UP (Inky check)';
+const ALL_TIME = { startTime: '2000-01-01T00:00:00Z', endTime: '2100-01-01T00:00:00Z' };
 const TYPES = 'DEFAULT OUT_OF_OFFICE FOCUS_TIME WORKING_LOCATION BIRTHDAY FROM_GMAIL'.split(' ');
 /** The fields of a list reply on Google's page. Without `events`, any other means: not understood. */
 const LIST_FIELDS = new Set(
@@ -41,18 +43,38 @@ export type Options = {
   tokenUrl?: string;
 };
 
+/** A refusal that leaves no doubt that nothing was added. */
+const nothingDone = (reply: Reply): boolean =>
+  reply.refused === true ||
+  reply.form !== undefined ||
+  [400, 401, 403, 404, 429].includes(reply.http) ||
+  [-32600, -32601, -32602].includes(number(reply.code)) ||
+  (reply.isError && !(number(reply.error?.code) >= 500));
+
 export class Account {
   /** Every reply, for the questions about their shape. */
   readonly replies: Reply[] = [];
   /** What each change, and each call with a form, was answered with. */
   readonly forms = new Map<string, string>();
+  /** The questions about mail: they are asked at the end, when there was time for it to arrive. */
+  readonly later: (() => Promise<void>)[] = [];
   readonly ask: Options['ask'];
   readonly say: Options['say'];
   #signIn: GoogleSignIn;
   #url: string;
   #file: string;
-  /** What this program made, kept over restarts: a title is noted before its event is asked for. */
-  #made: { tag: string; titles: string[]; ids: string[] };
+  /**
+   * What this program made, kept over restarts. A title is noted before its event is asked for, and
+   * is `unsure` until the answer says what became of it. `gone` are the IDs known to be deleted.
+   */
+  #made: {
+    tag: string;
+    titles: string[];
+    ids: string[];
+    of: Record<string, string>;
+    gone: string[];
+    unsure: string[];
+  };
   #id = 0;
 
   constructor({ ask, say, credentials, folder, url, tokenUrl }: Options) {
@@ -68,9 +90,10 @@ export class Account {
     });
     mkdirSync(folder, { recursive: true });
     this.#file = join(folder, 'calendar-check.json');
-    this.#made = { tag: randomBytes(4).toString('hex'), titles: [], ids: [] };
+    const empty = { titles: [], ids: [], of: {}, gone: [], unsure: [] };
+    this.#made = { tag: randomBytes(4).toString('hex'), ...structuredClone(empty) };
     try {
-      this.#made = JSON.parse(readFileSync(this.#file, 'utf8'));
+      this.#made = { ...empty, ...JSON.parse(readFileSync(this.#file, 'utf8')) };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw new Ended('local/calendar-check.json cannot be read. Nothing was done.');
@@ -85,10 +108,32 @@ export class Account {
     }
   }
 
-  async #send(what: string, params: Json & { name: string }): Promise<Reply> {
-    const reply = await send(this.#signIn, this.#url, ++this.#id, what, params);
+  async #send(params: Json & { name: string }): Promise<Reply> {
+    const reply = await send(this.#signIn, this.#url, ++this.#id, params);
     this.replies.push(reply);
     return reply;
+  }
+
+  /**
+   * After a call that was refused or not answered: ends the check if the calendar cannot be read
+   * either. A single refused or lost call ends only its own question.
+   */
+  async #stillOpen(what: string, reply: Reply, params: Json & { name: string }): Promise<void> {
+    if (reply.lost) {
+      this.say(`No answer came from Google when asked to ${what}. It is not sent again.`);
+    }
+    const shut = (one: Reply) => one.lost || one.http === 401 || one.http === 403;
+    if (params.name === 'list_events' || !shut(reply)) return;
+    const look = await this.#send({
+      ...params,
+      name: 'list_events',
+      arguments: { calendarId: 'primary', timeZone: 'UTC', ...ALL_TIME },
+    });
+    if (!shut(look)) return;
+    throw new Ended(
+      `Google now refuses access to everything, or cannot be reached (${errorWords(look)}), ` +
+        'so the check stops.',
+    );
   }
 
   /** One call. Google's form is answered only as the user says, and at most "once". */
@@ -102,10 +147,11 @@ export class Account {
         'io.modelcontextprotocol/clientCapabilities': { elicitation: { form: {} } },
       },
     };
-    let reply = await this.#send(what, params);
+    let reply = await this.#send(params);
     const writes = !['get_event', 'list_events'].includes(name);
     if (!reply.form) {
-      if (writes) this.forms.set(what, reply.output ? 'no form' : errorWords(reply));
+      if (writes) this.forms.set(what, reply.output ? 'no form' : `failed: ${errorWords(reply)}`);
+      await this.#stillOpen(what, reply, params);
       return reply;
     }
     const { choices, state } = reply.form;
@@ -118,12 +164,15 @@ export class Account {
     const once = (await this.ask('Type once to allow it this one time, or no: ')) === 'once';
     if (!once && !choices.includes('DENY_ONCE')) return { ...reply, refused: true };
     const content = { approval_choice: once ? 'ALLOW_ONCE' : 'DENY_ONCE' };
-    reply = await this.#send(what, {
+    reply = await this.#send({
       ...params,
       requestState: state,
       inputResponses: { approval_choice: { action: 'accept', content } },
     });
-    if (once) return reply;
+    if (once) {
+      await this.#stillOpen(what, reply, params);
+      return reply;
+    }
     this.forms.set('saying no', errorWords(reply));
     return { ...reply, refused: true };
   }
@@ -145,21 +194,52 @@ export class Account {
   async create(label: string, args: Json): Promise<{ id?: string; reply: Reply }> {
     const summary = this.title(label);
     if (!this.#made.titles.includes(summary)) this.#made.titles.push(summary);
+    const wasUnsure = this.#made.unsure.includes(summary);
+    if (!wasUnsure) this.#made.unsure.push(summary);
     this.#save();
     const reply = await this.write(`add ${label}`, 'create_event', { summary, ...args });
     const { id, summary: named = summary } = reply.output ?? {};
-    if (typeof id !== 'string' || named !== summary) return { reply };
-    this.#made.ids.push(id);
+    const made = typeof id === 'string' && named === summary;
+    if (made) {
+      this.#made.ids.push(id);
+      this.#made.of[id] = summary;
+    }
+    // An earlier try under this title that stayed open stays open.
+    if (!wasUnsure && (made || nothingDone(reply))) this.#settle(summary);
     this.#save();
-    return { id, reply };
+    return made ? { id, reply } : { reply };
+  }
+
+  #settle(summary: unknown): void {
+    this.#made.unsure = this.#made.unsure.filter((one) => one !== summary);
+  }
+
+  /** Only a delete that Google answered as done, or a read that says cancelled, counts. */
+  async delete(what: string, eventId: string): Promise<Reply> {
+    const reply = await this.write(what, 'delete_event', { eventId });
+    const status = reply.output?.status;
+    if (reply.output && (status === undefined || status === 'cancelled')) this.#gone(eventId);
+    else await this.#confirmGone(eventId);
+    return reply;
+  }
+
+  #gone(id: string): void {
+    if (!this.#made.gone.includes(id)) this.#made.gone.push(id);
+    this.#save();
+  }
+
+  async #confirmGone(id: string): Promise<boolean> {
+    const gone = (await this.get(id)).output?.status === 'cancelled';
+    if (gone) this.#gone(id);
+    return gone;
   }
 
   get(id: string): Promise<Reply> {
     return this.call('read an event', 'get_event', { calendarId: 'primary', eventId: id });
   }
 
-  /** All pages. Anything that is not clearly a list of events ends the check. */
-  async list(range: Json): Promise<{ events: Json[]; first: Reply }> {
+  /** All pages, or the words of the failure: nothing but a clear list of events counts as one. */
+  async list(range: Json): Promise<{ events: Json[]; first: Reply } | { failed: string }> {
     const events: Json[] = [];
     let first: Reply | undefined;
     let pageToken: unknown;
@@ -184,16 +264,19 @@ export class Account {
           !Object.keys(output).every((key) => LIST_FIELDS.has(key))) ||
         (pageToken !== undefined && typeof pageToken !== 'string')
       ) {
-        throw new Ended(`The events could not be listed (${errorWords(reply)}).`);
+        return { failed: errorWords(reply) };
       }
       events.push(...found);
       if (!pageToken) return { events, first };
     }
-    throw new Ended('The list of events has no end.');
+    return { failed: 'the list has no end' };
   }
 
-  everything(): Promise<{ events: Json[] }> {
-    return this.list({ startTime: '2000-01-01T00:00:00Z', endTime: '2100-01-01T00:00:00Z' });
+  /** The whole calendar. If it cannot be read, the check ends. */
+  async everything(): Promise<{ events: Json[] }> {
+    const listed = await this.list(ALL_TIME);
+    if ('failed' in listed) throw new Ended(`The events could not be listed (${listed.failed}).`);
+    return listed;
   }
 
   isOwn({ id, recurringEventId, summary }: Json): boolean {
@@ -222,22 +305,55 @@ export class Account {
     );
   }
 
-  /** Deletes what this program made, a series as a whole, and names what is still there. */
+  /** IDs that no delete and no read has shown to be gone, whatever the lists say. */
+  #open(): string[] {
+    return this.#made.ids.filter((id) => !this.#made.gone.includes(id));
+  }
+
+  /** Deletes what this program made, a series as a whole, and names what may still be there. */
   async cleanUp(): Promise<void> {
-    const found = await this.left();
-    if (found.length === 0) return;
-    await this.step('Now the program deletes the made-up events it added. No mail is sent.');
     const targets = new Map<string, string>();
-    for (const event of found) {
-      targets.set(event.recurringEventId ?? event.id, this.#labelOf(event));
+    for (const event of await this.left()) {
+      targets.set(event.recurringEventId ?? event.id, event.summary);
     }
-    for (const [eventId, label] of targets) {
-      await this.write(`delete ${label}`, 'delete_event', { eventId });
+    for (const id of this.#open()) {
+      if (!targets.has(id) && !(await this.#confirmGone(id))) targets.set(id, this.#made.of[id]!);
     }
-    const still = await this.left();
-    if (still.length === 0) return this.say('All made-up events are deleted.');
-    const names = [...new Set(still.map((event) => this.#labelOf(event)))].join('; ');
-    this.say(`Still in the calendar (titles start "${PREFIX}"): ${names}.`);
+    if (targets.size > 0) {
+      await this.step('Now the program deletes the made-up events it added. No mail is sent.');
+    }
+    for (const [eventId, summary] of targets) {
+      await this.delete(`delete ${this.#labelOf({ summary })}`, eventId);
+      if (this.#made.gone.includes(eventId)) this.#settle(summary);
+    }
+    this.#save();
+    const still = targets.size > 0 ? await this.left() : [];
+    if (still.length > 0) {
+      const names = [...new Set(still.map((event) => this.#labelOf(event)))].join('; ');
+      this.say(`Still in the calendar (titles start "${PREFIX}"): ${names}.`);
+    }
+    const unconfirmed = this.#mayBeLeft(still);
+    if (unconfirmed) this.say(unconfirmed);
+    else if (targets.size > 0 && still.length === 0) this.say('All made-up events are deleted.');
+  }
+
+  /** From the record alone, so that it can be said when nothing can be read. */
+  #mayBeLeft(named: Json[] = []): string | undefined {
+    const seen = new Set(named.map((event) => event.summary));
+    const titles = [...this.#open().map((id) => this.#made.of[id]), ...this.#made.unsure];
+    const names = [...new Set(titles.filter((title) => !seen.has(title)))].map((summary) =>
+      this.#labelOf({ summary }),
+    );
+    if (names.length === 0) return;
+    return (
+      `May be left in the calendar (titles start "${PREFIX}"): ${names.join('; ')}. ` +
+      'Google did not confirm what became of them. Look in the test calendar.'
+    );
+  }
+
+  sayWhatMayBeLeft(): void {
+    const words = this.#mayBeLeft();
+    if (words) this.say(`${words} Run the same command again.`);
   }
 
   #labelOf({ summary }: Json): string {
@@ -261,7 +377,12 @@ export async function runCheck(options: Options): Promise<void> {
     );
     await account.guard();
     // What an earlier run left.
-    await account.cleanUp();
+    try {
+      await account.cleanUp();
+    } catch (error) {
+      account.sayWhatMayBeLeft();
+      throw error;
+    }
     try {
       await steps(account, answers);
     } catch (error) {
@@ -272,6 +393,11 @@ export async function runCheck(options: Options): Promise<void> {
     } catch (error) {
       end(error);
       say(`Made-up events may be left (titles start "${PREFIX}"). Run the same command again.`);
+      account.sayWhatMayBeLeft();
+    }
+    if (account.later.length > 0) {
+      say('\nWait a few minutes and look in the mailboxes, also in spam. Then answer.');
+      for (const question of account.later) await question();
     }
   } catch (error) {
     end(error);

@@ -6,17 +6,20 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FakeCalendar } from '../fakes/calendar.ts';
 import {
   answerWith,
   approvalForm,
+  drop,
   FAKE_CREDENTIALS,
   FakeGoogleMcp,
   json,
   messageFor,
+  toolError,
   toolOutput,
   type Answer,
+  type McpRequest,
 } from '../fakes/google-mcp.ts';
 import { runCheck, type Options } from '../scripts/calendar-check.ts';
 
@@ -30,6 +33,7 @@ beforeEach(async () => {
   fake = await FakeGoogleMcp.start(calendar);
   folder = mkdtempSync(join(tmpdir(), 'inky-check-'));
   shown = [];
+  rules.length = 0;
 });
 afterEach(async () => {
   await fake.close();
@@ -91,7 +95,7 @@ describe('a whole run', () => {
     expect(remaining()).toEqual([]);
     expect(calendar.events().length).toBeGreaterThanOrEqual(8);
     expect(report()).toContain('- good: All typed guests come back (typed 2, came back 2)');
-    expect(report()).toContain('- good: A list of 250 guests comes back whole (250 came back');
+    expect(report()).toContain('- good: A list of 190 guests comes back whole (190 came back');
     expect(report()).toContain('- good: Mail is sent when it is asked for');
     expect(report()).toContain('- good: A read of a deleted event can be told');
     expect(report()).toContain('- good: A delete answers that the event is cancelled');
@@ -118,7 +122,7 @@ describe('a whole run', () => {
     const guests = writes().flatMap(({ arguments: args }) => args.attendees ?? []);
     const others = guests.filter(({ email }) => !/^made-up-guest-\d+@example\.com$/.test(email));
     expect(others.map(({ email }) => email)).toEqual([...GUESTS.split(', '), MAILBOX]);
-    expect(guests).toHaveLength(253);
+    expect(guests).toHaveLength(193);
     expect(writes().every(({ arguments: args }) => args.calendarId === 'primary')).toBe(true);
     const added = writes().filter(({ name }) => name === 'create_event');
     expect(added.every((one) => one.arguments.summary.startsWith('MADE UP (Inky check) '))).toBe(
@@ -140,7 +144,7 @@ describe('a whole run', () => {
     for (const typed of [many, 'hunter2']) {
       const screen = await run((question) => (question.includes('address') ? typed : undefined));
       expect(screen).not.toContain(typed);
-      expect(writes().flatMap(({ arguments: args }) => args.attendees ?? [])).toHaveLength(250);
+      expect(writes().flatMap(({ arguments: args }) => args.attendees ?? [])).toHaveLength(190);
       fake.requests.length = 0;
     }
   });
@@ -219,7 +223,9 @@ describe('failures', () => {
     calendar.lostReply('insertEvent');
     const screen = await run();
     expect(screen).toContain('No answer came from Google when asked to add a past event');
-    expect(writes().map(({ name }) => name)).toEqual(['create_event', 'delete_event']);
+    const past = writes().filter((one) => String(one.arguments.summary).includes('a past event'));
+    expect(past).toHaveLength(1);
+    expect(screen).toContain('All made-up events are deleted.');
     expect(remaining()).toEqual([]);
   });
 
@@ -334,4 +340,252 @@ test('started without values of its own, it takes none of the real Inky and send
   expect(done.status).toBe(1);
   expect(done.stdout).toContain('Set INKY_CHECK_GOOGLE_CLIENT_ID, ');
   expect(done.stdout).not.toContain('real-');
+});
+
+/** Answers every call that `of` picks with `answer`, by the first such rule; the imitation the rest. */
+const rules: [(params: McpRequest['message']['params']) => boolean, Answer][] = [];
+function when(of: (typeof rules)[number][0], answer: Answer): void {
+  if (rules.push([of, answer]) > 1) return;
+  vi.spyOn(fake.requests, 'push').mockImplementation((request) => {
+    const rule = rules.find(([picks]) => picks(request.message.params));
+    if (rule) fake.next(rule[1]);
+    return Array.prototype.push.call(fake.requests, request);
+  });
+}
+const status =
+  (code: number): Answer =>
+  (response) =>
+    json(response, {}, code);
+const failed = (reason?: string) => answerWith(toolError(reason));
+const line = (question: string) =>
+  report()
+    .split('\n')
+    .find((one) => one.includes(`: ${question}`));
+const tool =
+  (name: string, label = '') =>
+  (params: McpRequest['message']['params']) =>
+    params.name === name && String(params.arguments.summary ?? '').includes(label);
+const readOf = (label: string) => (params: McpRequest['message']['params']) =>
+  params.name === 'get_event' &&
+  calendar
+    .events()
+    .some((one) => one.id === params.arguments.eventId && one.summary.includes(label));
+const neverMade = (params: McpRequest['message']['params']) =>
+  params.name === 'get_event' && params.arguments.eventId.startsWith('abcdef');
+const openList = (params: McpRequest['message']['params']) =>
+  params.name === 'list_events' && params.arguments.startTime === undefined;
+
+describe('"good" only from calls that succeeded', () => {
+  const FORMS = 'Changes to events without guests';
+
+  test.each([403, 429, 500])('creates refused with HTTP %s are not "no form"', async (code) => {
+    when(
+      (params) => tool('create_event')(params) && !params.arguments.summary.includes('past'),
+      status(code),
+    );
+    await run();
+    expect(line(FORMS)).toMatch(/^- not found out/);
+    expect(report()).toContain(`add the weekly event: failed: HTTP ${code}`);
+  });
+
+  test('one refused delete is enough for "not found out"', async () => {
+    when((params) => params.name === 'delete_event', failed());
+    await run();
+    expect(line(FORMS)).toMatch(/^- not found out/);
+  });
+
+  test('a run in which every change succeeds says "good"', async () => {
+    // Those that the imitation refuses, and the one it cannot delete.
+    const refused = /without (length|offset)|all-day|working location|birthday/;
+    when(
+      (params) => params.name === 'create_event' && refused.test(params.arguments.summary),
+      answerWith(toolOutput({ id: 'x' })),
+    );
+    when(
+      (params) => params.arguments.eventId === 'x',
+      answerWith(toolOutput({ status: 'cancelled' })),
+    );
+    await run();
+    expect(line(FORMS)).toMatch(/^- good/);
+  });
+
+  test('if nothing succeeds after the start, nothing is "good"', async () => {
+    when((params) => params.name !== 'list_events', status(403));
+    const screen = await run();
+    const good = report()
+      .split('\n')
+      .filter((one) => one.startsWith('- good'));
+    expect(good.filter((one) => !one.includes('Replies have the form'))).toEqual([]);
+    expect(screen).toContain('HTTP 403');
+  });
+
+  test('a failed move says nothing about mail', async () => {
+    when(tool('update_event'), failed());
+    await run();
+    expect(line('No mail is sent')).toMatch(/^- not found out: .*tool error/);
+  });
+
+  test.each([
+    ['Both times 01:30', readOf('the second 01:30')],
+    ['A list of 190 guests', readOf('190 guests')],
+    ['An own event says', readOf('a past event')],
+    ['All typed guests', readOf('your guests')],
+    ['A time without an offset', tool('create_event', 'without offset')],
+    ['An all-day event', tool('create_event', 'all-day')],
+    ['A list without a start', openList],
+    ['A delete answers', (params: any) => params.name === 'delete_event'],
+  ])('a failed call leaves "%s" not found out, with its words', async (question, of) => {
+    when(of, failed('backendError'));
+    await run();
+    expect(line(question)).toMatch(/^- not found out: .*tool error.*reason backendError/);
+  });
+
+  test.each([
+    ['BIRTHDAY', /^- good/],
+    ['DEFAULT', /^- not found out: .*it came back with type DEFAULT/],
+    [undefined, /^- not found out: .*type none/],
+  ])('a birthday that came back with type %s', async (eventType, verdict) => {
+    when(tool('create_event', 'a birthday'), answerWith(toolOutput({ id: 'b1' })));
+    const found = { id: 'b1', eventType, availability: 'AVAILABILITY_FREE' };
+    when(
+      (params) => params.arguments.startTime === '2027-11-14T00:00:00Z',
+      answerWith(toolOutput({ events: [found] })),
+    );
+    when((params) => params.arguments.eventId === 'b1', answerWith(toolOutput({})));
+    await run();
+    expect(line('A birthday says')).toMatch(verdict);
+  });
+
+  test('a list of nothing that shows nothing later does not show that the past is left out', async () => {
+    when(openList, answerWith(toolOutput({ timeZone: 'UTC' })));
+    await run();
+    expect(line('A list without a start')).toMatch(/^- not found out/);
+  });
+});
+
+describe('errors that can be told', () => {
+  const UNKNOWN = 'A read of an event that never was';
+
+  test.each([429, 401, 500, 503])('HTTP %s for a missing event is not "good"', async (code) => {
+    when(neverMade, status(code));
+    await run();
+    expect(line(UNKNOWN)).toMatch(new RegExp(`^- not found out: .*HTTP ${code}`));
+  });
+
+  test('an error without anything of its own cannot be told', async () => {
+    await run();
+    expect(line(UNKNOWN)).toMatch(/^- different: .*HTTP 200, tool error, no error details/);
+  });
+
+  test('"not found" can', async () => {
+    when(neverMade, failed('notFound'));
+    await run();
+    expect(line(UNKNOWN)).toMatch(/^- good: .*reason notFound/);
+  });
+
+  test('an event without length that comes back with a length is different', async () => {
+    const longer = toolOutput({
+      id: 'x',
+      start: { dateTime: '2027-11-18T10:00:00-08:00' },
+      end: { dateTime: '2027-11-18T10:30:00-08:00' },
+    });
+    when(tool('create_event', 'without length'), answerWith(longer));
+    await run();
+    expect(line('An event without length can be added')).toMatch(/^- different/);
+  });
+});
+
+describe('what may be left', () => {
+  const hide = () => {
+    // A list that leaves out the event without length, which can be added here.
+    when(tool('create_event', 'without length'), answerWith(toolOutput({ id: 'hidden1' })));
+  };
+
+  test('a delete that failed is not told as deleted, though no list shows the event', async () => {
+    hide();
+    when((params) => params.arguments.eventId === 'hidden1', failed());
+    const screen = await run();
+    expect(screen).not.toContain('All made-up events are deleted.');
+    expect(screen).toMatch(/May be left in the calendar \(.*an event without length/);
+    // The next run looks again, by ID.
+    fake.requests.length = 0;
+    const second = await run((_, sentence) => (sentence.includes('year 2020') ? 'no' : undefined));
+    expect(calls().map((one) => one.arguments.eventId)).toContain('hidden1');
+    expect(second).toContain('an event without length');
+    expect(second).not.toContain('All made-up events are deleted.');
+  });
+
+  test('a create without a reply, of an event no list shows, is named', async () => {
+    when(tool('create_event', 'without length'), drop);
+    const screen = await run();
+    expect(screen).not.toContain('All made-up events are deleted.');
+    expect(screen).toMatch(/May be left in the calendar \(.*an event without length/);
+    const second = await run((_, sentence) => (sentence.includes('year 2020') ? 'no' : undefined));
+    expect(second).toContain('an event without length');
+  });
+});
+
+describe('one failure does not end the rest', () => {
+  test.each([
+    ['a create without a reply', tool('create_event', 'weekly'), drop],
+    ['a read without a reply', readOf('190 guests'), drop],
+    ['the open list refused', openList, failed()],
+    ['an odd list', openList, answerWith(toolOutput({ events: [null] }))],
+    ['odd guests', readOf('190 guests'), answerWith(toolOutput({ attendees: 'x' }))],
+    [
+      'an odd error code',
+      neverMade,
+      answerWith({ isError: true, _meta: { 'google.com/error': { code: { toString: 1 } } } }),
+    ],
+  ])('%s', async (_, of, answer) => {
+    when(of, answer);
+    const screen = await run();
+    expect(line('A delete answers')).toMatch(/^- good/);
+    expect(screen).toContain('saved as local/calendar-check-report.txt');
+    expect(remaining()).toEqual([]);
+  });
+
+  test('access refused for everything ends early and says so', async () => {
+    let gone = false;
+    when((params) => (gone ||= tool('create_event', 'weekly')(params)), status(401));
+    const screen = await run();
+    expect(screen).toContain('refuses access');
+    expect(screen).not.toContain('type up to 20');
+    expect(screen).not.toContain('All made-up events are deleted.');
+    expect(screen).toContain('a past event');
+  });
+
+  test('the list without a start comes last', async () => {
+    await run();
+    const reads = calls().filter((one) => !one.arguments.summary);
+    const at = reads.findIndex(openList);
+    const later = reads.slice(at + 1).filter((one) => one.name === 'get_event');
+    expect(later).toEqual([]);
+    expect(writes().findIndex((one) => one.name === 'create_event')).toBeGreaterThanOrEqual(0);
+    expect(
+      calls()
+        .slice(calls().findIndex(openList) + 1)
+        .map((one) => one.name),
+    ).not.toContain('create_event');
+  });
+
+  test('mail is asked about at the end, after waiting', async () => {
+    const screen = await run();
+    const wait = screen.indexOf('Wait a few minutes');
+    expect(wait).toBeGreaterThan(screen.indexOf('All made-up events are deleted.'));
+    expect(screen.indexOf('Did any of these guests')).toBeGreaterThan(wait);
+    expect(screen.indexOf('Did the mail')).toBeGreaterThan(wait);
+  });
+});
+
+test('a list with an event that is none is not the form Inky expects', async () => {
+  when(openList, answerWith(toolOutput({ events: [null] })));
+  await run();
+  expect(line('Replies have the form')).toMatch(/^- different/);
+});
+
+test('a run without any successful reply says nothing about their form', async () => {
+  when(() => true, status(403));
+  await run();
+  expect(line('Replies have the form')).toMatch(/^- not found out/);
 });
