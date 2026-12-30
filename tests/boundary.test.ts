@@ -347,7 +347,7 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
       }
       const calendar = to !== undefined && isCalendar(to);
       if (calendar && !allowed) report('imports the calendar');
-      if (to !== undefined && isGoogle(to) && !/^(calendar|google)\//.test(file)) {
+      if (to !== undefined && isGoogle(to) && !/^(calendar|google|mail)\//.test(file)) {
         report('imports Google');
       }
       return calendar;
@@ -787,6 +787,8 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['web/server.ts', "import { createServer } from 'node:net';"],
     ['web/server.ts', "import type { Gate } from '../gate/gate.ts';"],
     ['web/server.ts', 'const { env } = process.env;'],
+    ['gate/connect.ts', "import { sendOnce } from '../google/http.ts';"],
+    ['server/mcp.ts', "import { GoogleSignIn } from '../google/signin.ts';"],
   ])('a violation planted in %s is found: %s', (file, text) => {
     expect(planted(file, text)).not.toEqual([]);
   });
@@ -876,6 +878,7 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['google/http.ts', 'const signal: AbortSignal = AbortSignal.timeout(200);'],
     ['calendar/google.ts', "import { sendOnce } from '../google/http.ts';"],
     ['google/signin.ts', "import { sendOnce } from './http.ts';"],
+    ['mail/gmail.ts', "import { McpClient } from '../google/mcp.ts';"],
     ['server/mcp.ts', "import { Server } from '@modelcontextprotocol/sdk/server/index.js';"],
     ['gate/gate.ts', 'structuredClone({}); queueMicrotask(run); items[0]; items["a b"];'],
     ['gate/read.ts', 'const mine = guests.filter((guest) => guest.self === true);'],

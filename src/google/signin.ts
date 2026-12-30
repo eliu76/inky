@@ -23,7 +23,26 @@ export type GoogleSignInOptions = {
 const reply = z.object({
   access_token: z.string().regex(/^[\x21-\x7e]+$/),
   expires_in: z.number().optional(),
+  // Only a sign-in that asks for them gets these. Of another type they are as if not there.
+  scope: z.string().optional().catch(undefined),
+  id_token: z.string().optional().catch(undefined),
 });
+
+const claims = z.object({ email: z.string(), email_verified: z.literal(true) });
+
+/** What a token reply says about the account the token is for. */
+export type Account = { verifiedEmail?: string; scopes: string[] };
+
+/** The signature of the `id_token` is not checked: it came straight from the token address. */
+function accountOf({ scope, id_token }: z.infer<typeof reply>): Account {
+  const scopes = scope?.split(' ').filter(Boolean) ?? [];
+  try {
+    const payload = Buffer.from(id_token!.split('.')[1]!, 'base64url').toString('utf8');
+    return { verifiedEmail: claims.parse(JSON.parse(payload)).email, scopes };
+  } catch {
+    return { scopes };
+  }
+}
 
 export class GoogleSignIn {
   // Private, so that printing it shows none of them.
@@ -32,7 +51,7 @@ export class GoogleSignIn {
   #clock: Clock;
   #timeoutMs: number;
   #beforeRequest: GoogleSignInOptions['beforeRequest'];
-  #access?: { token: string; until: number };
+  #access?: { token: string; until: number; account: Account };
   #open: Parameters<typeof sendOnce>[2] = new Set();
   #closed = false;
 
@@ -81,15 +100,19 @@ export class GoogleSignIn {
         response.destroy();
         throw new Error('refused');
       }
-      const { access_token, expires_in } = reply.parse(
-        JSON.parse(await textOf(response, MAX_REPLY_BYTES)),
-      );
+      const read = reply.parse(JSON.parse(await textOf(response, MAX_REPLY_BYTES)));
+      const { access_token, expires_in } = read;
       const lasts = (expires_in ?? 0) * 1000 - TOKEN_MARGIN_MS;
-      this.#access = { token: access_token, until: asked + lasts };
+      this.#access = { token: access_token, until: asked + lasts, account: accountOf(read) };
       return access_token;
     } catch {
       throw new GoogleError(kind);
     }
+  }
+
+  /** Of the token that `token` gave last, if it was not forgotten since. */
+  account(): Account | undefined {
+    return this.#access?.account;
   }
 
   /** The next call gets a new token. */
