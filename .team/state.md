@@ -117,7 +117,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
 | CM2 | done | lead | 0 | MCP client and fake server: applied, review PASS |
 | CM2b | done | lead | 0 | Four small findings repaired: applied |
-| CM3 | review | reviewer | 0 | Check program for the user, U17: applied, read and run by the lead: 4067 pass, 1 skipped, 74 of 74 blocked. Review: tasks/cm3-review.md. The user does not run it before that |
+| CM3 | rework | backend-dev | 1 | Check program for the user, U17: review FAIL: safe for others' events, mail and secrets, but errors could be reported as "good", a failed delete as done, and the guide does not say how to get the code. Repairs: CM3b |
+| CM3b | doing | backend-dev | 0 | Repairs of the check program and its guide (tasks/cm3b.md) |
 | CM4 | done | lead | 0 | Adapter for the calendar's MCP server: applied, not switched on; reviewed with CM6 |
 | CM5 | done | reviewer | 0 | Gate: second look, ID from the reply, R7.14: review PASS, 7,500 random timings without a violation |
 | CM5b | done | lead | 0 | Three findings repaired, one in part. Read, applied and run by the lead: 3815 pass, 1 skipped, 68 of 68 blocked. Left for CM7: with IDs given by the calendar, the log's question, approval and unknown-result entries of a create still name Inky's own proposed ID |

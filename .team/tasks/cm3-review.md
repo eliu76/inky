@@ -1,8 +1,0 @@
-Review of CM3: scripts/calendar-check{,-steps,-wire}.ts, docs/calendar-check.md, tests/calendar-check.test.ts. On the branch: the two commits before "Start the review of the check program". The user runs it once by hand against a separate Google test account; it does not go through the gate (allowed by the user for this alone).
-1. Can it ever change, delete or show an event it did not make, also if the user signs in with their real account by mistake, after a crash, with a damaged or copied record file, with a server that pages, lies or fails? Does it write anything before the whole calendar was seen? Someone else's event that comes in during the run?
-2. Can mail go to anyone but the one address announced? Is `notificationLevel` on every write? Are example.com guests the only made-up ones?
-3. Can a token, account name, title or address reach the screen, the report, the record file or an error (addresses the user typed may be on the screen, not in the report)?
-4. Crash or lost reply at each point: does a second run clean up? Does it say truly what is left?
-5. The report: does each answer follow from what was seen, or can "good" be wrong? Does a failure of one question spoil the rest?
-6. The guide, for someone who is no developer, in WSL2 on Windows: does it say how to get this branch and `pnpm install` (docs/setup.md may cover the tools)? Any step missing, dangerous or untrue? Google's pages may be read by curl GET (developers.google.com, support.google.com, workspace.google.com).
-Run it only against the fake. Run the four commands. FAIL for harm to a real calendar, mail to others, a leaked secret, a false "good", or a guide that cannot be followed. Per finding: file, line, how, effect. Change nothing. Under 300 words.
