@@ -8,7 +8,18 @@ import { loadPolicy } from '../../policy.ts';
 import { Unusable } from '../../saved.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
 import { add } from './add.ts';
-import { consented, permitted, question, READ, recordOf, saveYes, SEND, words } from './consent.ts';
+import {
+  changed,
+  CHANGED,
+  consented,
+  permitted,
+  question,
+  READ,
+  recordOf,
+  saveYes,
+  SEND,
+  words,
+} from './consent.ts';
 import { Rounds } from './round.ts';
 import { forget, type MailStore } from './store.ts';
 import { drop } from './suggestions.ts';
@@ -56,6 +67,9 @@ function open(parts: OpenParts): Opened<never, never> {
     service && undoPath !== undefined
       ? recordOf(join(dirname(undoPath), FILE), service)
       : undefined;
+  // Fixed now: the connection opens this mailbox until Inky restarts.
+  const made = service?.address;
+  const moved = (settings: Settings) => made !== undefined && changed(settings, made);
   const rounds = record && new Rounds(parts, record, service!);
   const readable = () => {
     try {
@@ -66,8 +80,10 @@ function open(parts: OpenParts): Opened<never, never> {
   };
 
   /** What `mail` in the chat gets. */
-  function asked({ mail: named }: Settings) {
+  function asked(settings: Settings) {
+    const { mail: named } = settings;
     if (!record || !named) return { reply: 'Mail is not connected, so none is read.' };
+    if (moved(settings)) return { reply: CHANGED };
     if (!readable()) return { reply: 'Inky cannot read its mail records, so it reads no mail.' };
     const policy = loadPolicy(config!.policyPath);
     if (!policy.ok || !permitted(policy.policy)) return { reply: NO_POLICY };
@@ -82,10 +98,11 @@ function open(parts: OpenParts): Opened<never, never> {
       throw new Error('mail has no operation');
     },
     approved: async (approved) => saveYes(parts, record!, approved),
-    typed: (text, settings) =>
-      /^mail$/i.test(text.trim())
-        ? asked(settings)
-        : add(text, settings, record, parts.clock.now()),
+    typed(text, settings) {
+      if (/^mail$/i.test(text.trim())) return asked(settings);
+      const found = add(text, settings, record, parts.clock.now());
+      return found && moved(settings) ? { reply: CHANGED } : found;
+    },
     settled(number) {
       // Added or turned down: either way it goes.
       if (!record) return;
@@ -97,11 +114,13 @@ function open(parts: OpenParts): Opened<never, never> {
     look: async (opened, context) => rounds?.look(opened, context),
     begin({ actionId, settings, policy, ask }) {
       const named = settings.mail;
-      if (!record || !named || !readable() || consented(record, named.address)) return;
+      if (!record || !named) return;
+      if (moved(settings)) return parts.say(CHANGED);
+      if (!readable() || consented(record, named.address)) return;
       if (!permitted(policy)) return parts.say(NO_POLICY);
       void ask(question(actionId, named.address), {});
     },
-    tab: (stopped) => tab(parts, record, rounds?.sending, stopped),
+    tab: (stopped) => tab(parts, record, rounds?.sending, stopped, moved),
   };
 }
 
@@ -110,11 +129,13 @@ function tab(
   record: MailStore | undefined,
   sending: string | undefined,
   stopped: boolean,
+  moved: (settings: Settings) => boolean,
 ): string[] {
   const loaded = config && loadSettings(config.settingsPath);
   const settings = loaded?.ok ? loaded.settings : undefined;
   const named = settings?.mail;
   if (!record || !named) return [INTRO, 'Mail is not connected, so none is read.'];
+  if (moved(settings)) return [INTRO, CHANGED];
   let state;
   try {
     state = record.load();

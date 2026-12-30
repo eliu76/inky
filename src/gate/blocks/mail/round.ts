@@ -9,7 +9,7 @@ import type { BlockContext, OpenParts } from '../../block.ts';
 import { StoppedError, type Operation } from '../../calendar-guard.ts';
 import { loadPolicy } from '../../policy.ts';
 import { loadSettings } from '../../settings.ts';
-import { consented, permitted, READ, SEND } from './consent.ts';
+import { changed, consented, permitted, READ, SEND } from './consent.ts';
 import { checkFindings } from './findings.ts';
 import { isHeld } from './held.ts';
 import {
@@ -25,6 +25,8 @@ import { current, suggest } from './suggestions.ts';
 const EVERY_MS = 15 * 60_000;
 const WINDOW_MS = 14 * DAY_MS;
 const MAX_PAGES = 4;
+/** So many conversations in a row without an answer, and the mailbox is taken to be gone. */
+const MAX_UNANSWERED = 3;
 /** Of a mail's subject and text, what goes to the reader (R73.1). */
 const SENT_LENGTH = 10_000;
 
@@ -45,6 +47,8 @@ export class Rounds {
   #parts: OpenParts;
   #record: MailStore;
   #service: MailService;
+  /** The mailbox of the connection, as it was made. */
+  #address: string;
   /** On the monotonic clock. */
   #began = -Infinity;
   /** The mail whose answer is awaited. */
@@ -54,6 +58,7 @@ export class Rounds {
     this.#parts = parts;
     this.#record = record;
     this.#service = service;
+    this.#address = service.address;
   }
 
   /** While the page is open: if it was just opened, or the last round is long enough ago. */
@@ -68,6 +73,7 @@ export class Rounds {
       const loaded = loadSettings(this.#parts.config!.settingsPath);
       const address = loaded.ok ? loaded.settings.mail?.address : undefined;
       if (!policy.ok || !permitted(policy.policy) || !loaded.ok || address === undefined) return;
+      if (changed(loaded.settings, this.#address)) return;
       if (!consented(this.#record, address)) return;
       const state = this.#record.load();
       if (state.yes?.at !== yes.at) return;
@@ -140,6 +146,7 @@ export class Rounds {
       const waiting = new Set<string>();
       let newest: Candidate[] = [];
       let problem: Problem;
+      let unanswered = 0;
       for (const thread of threads) {
         await turn();
         const now = stands();
@@ -151,12 +158,15 @@ export class Rounds {
         let mails: Mail[];
         try {
           mails = await request(() => box.read(thread.threadId));
+          unanswered = 0;
         } catch (error) {
-          const kind = error instanceof MailError ? error.kind : undefined;
+          if (!(error instanceof MailError)) throw error;
+          const { kind, sent } = error;
           // Of this conversation only: the others are still read.
           if (kind === 'too_large') {
             this.#update(stands, ({ threads }) => void threads.set(key, `large:${sign}`));
           } else if (kind === 'bad_reply' || kind === 'refused') problem = kind;
+          else if (kind === 'unreachable' && sent && ++unanswered < MAX_UNANSWERED) problem = kind;
           else throw error;
           continue;
         }

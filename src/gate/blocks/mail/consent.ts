@@ -9,11 +9,17 @@ import { decide } from '../../decide.ts';
 import type { Approved, AskRequest, Prepared } from '../../gate.ts';
 import type { Words } from '../../message.ts';
 import { loadPolicy, type Policy } from '../../policy.ts';
-import { loadSettings } from '../../settings.ts';
+import { loadSettings, type Settings } from '../../settings.ts';
 import { MailStore } from './store.ts';
 
 export const READ = 'read_email';
 export const SEND = 'send_email_to_reader';
+export const CHANGED =
+  'The mailbox in the settings has changed. Restart Inky, then it asks you again.';
+
+/** True if the settings name another mailbox than the one the connection was made for. */
+export const changed = ({ mail }: Settings, made: string): boolean =>
+  mail !== undefined && mail.address !== made;
 
 const notice = (address: string) =>
   [
@@ -65,7 +71,7 @@ export const words: Words = {
  * unless the settings and the policy still are as they were asked about.
  */
 export function saveYes(
-  { clock, config }: Pick<OpenParts, 'clock' | 'config'>,
+  { clock, config, mail }: Pick<OpenParts, 'clock' | 'config' | 'mail'>,
   record: MailStore,
   { actionId, proposal }: Approved,
 ): Prepared {
@@ -78,6 +84,10 @@ export function saveYes(
   }
   const settings = loadSettings(config!.settingsPath);
   const address = settings.ok ? settings.settings.mail?.address : undefined;
+  if (settings.ok && changed(settings.settings, mail!.address)) {
+    const message = `${CHANGED} Your yes was not saved.`;
+    return stop({ status: 'needs_input', actionId, message });
+  }
   if (address === undefined || hashOf(address) !== proposal['notice']) {
     const message = 'The mailbox or the notice is no longer the same. Send "mail" to see it again.';
     return stop({ status: 'needs_input', actionId, message: `${message} Your yes was not saved.` });

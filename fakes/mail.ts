@@ -185,9 +185,10 @@ export class FakeReader extends Faults implements Reader {
 }
 
 /** The connection the gate is given, sealing with a key that lasts as long as it does. */
-export function fakeMailService(clock?: Clock) {
+export function fakeMailService(clock?: Clock, address = 'inky@example.com') {
   const key = randomBytes(32);
   return {
+    address,
     box: new FakeMailbox(clock),
     reader: new FakeReader(),
     seal(plain: Buffer): Buffer {

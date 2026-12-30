@@ -37,6 +37,8 @@ export function mailReading() {
   const service = fakeMailService(w.clock);
   const { box, reader } = service;
   const drafts: Draft[] = [];
+  /** What the stand-in's calendar waits for, before it asks and before it writes. */
+  const slow = { asking: async () => {}, writing: async () => {} };
   /** Called with each request, numbered from 1, before it is made. What it returns is waited for. */
   const hook = { at: (_: number): void | Promise<void> => {}, count: 0 };
   const guarded = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -76,13 +78,14 @@ export function mailReading() {
       run: async () => {
         throw new Error('no operation');
       },
-      approved: async ({ actionId }) => ({
-        kind: 'send',
-        send: async () => ({ status: 'ok', actionId, result: {} }),
-      }),
+      approved: async ({ actionId }) => {
+        await slow.writing();
+        return { kind: 'send', send: async () => ({ status: 'ok', actionId, result: {} }) };
+      },
       typed: () => undefined,
       adds: async (draft, { actionId, ask }) => {
         drafts.push(draft);
+        await slow.asking();
         const proposal = { action: 'add_line', title: draft.title };
         await ask({ actionId, rule: 'add_line', proposal, shownOverlapIds: [] }, {});
         return { status: 'pending_approval', actionId, expiresAt: '', message: 'asked' };
@@ -90,12 +93,13 @@ export function mailReading() {
     }),
   };
 
-  const boot = () => w.boot({ blocks: [mail, adder], mail: connection });
+  const boot = (address?: string) => w.boot({ blocks: [mail, adder], mail: connection, address });
   return {
     ...w,
     box,
     reader,
     drafts,
+    slow,
     hook,
     boot,
     connection,

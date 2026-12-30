@@ -11,6 +11,7 @@ import { CalendarGuard } from '../../src/gate/calendar-guard.ts';
 import { ChatRoute } from '../../src/gate/chat.ts';
 import { Gate } from '../../src/gate/gate.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
+import { loadSettings } from '../../src/gate/settings.ts';
 import { StopState } from '../../src/gate/stop.ts';
 import type { MailService } from '../../src/mail/types.ts';
 import { example, gateFolder, shipped } from './gate-folder.ts';
@@ -29,6 +30,7 @@ export function fakeService() {
     throw new Error('no request was expected');
   };
   const service: MailService = {
+    address: ADDRESS,
     box: { list: unused, read: unused, close: () => void used.push('box closed') },
     reader: { read: unused, close: () => void used.push('reader closed') },
     seal: (plain) => Buffer.from(MARK + Buffer.from(plain).reverse().toString('base64')),
@@ -58,7 +60,14 @@ export function mailGate(name = 'mail') {
   };
 
   /** A gate over the folder, as after a restart of Inky. */
-  function boot(how: { blocks?: readonly AnyBlock[]; mail?: MailService | null } = {}) {
+  function boot(
+    how: { blocks?: readonly AnyBlock[]; mail?: MailService | null; address?: string } = {},
+  ) {
+    // As at a start of Inky, the connection is made for the mailbox the settings name then.
+    const connection = how.mail === null ? undefined : (how.mail ?? service);
+    const loaded = loadSettings(settingsPath);
+    const named = loaded.ok ? loaded.settings.mail?.address : undefined;
+    if (connection) Object.assign(connection, { address: how.address ?? named ?? ADDRESS });
     const guard = new CalendarGuard(new StopState(stopPath, clock));
     state.guard = guard;
     const log = {
@@ -77,7 +86,7 @@ export function mailGate(name = 'mail') {
       config: { policyPath, settingsPath },
       undoPath: join(folder, 'undo.json'),
       blocks: how.blocks ?? BLOCKS,
-      mail: how.mail === null ? undefined : (how.mail ?? service),
+      mail: connection,
       say: (line) => said.push(line),
     });
     state.route = new ChatRoute({

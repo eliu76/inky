@@ -48,6 +48,8 @@ export class MailError extends Error {
 }
 
 export type MailService = {
+  /** The mailbox it was made for. */
+  readonly address: string;
   box: MailBox;
   reader: Reader;
   seal(plain: Buffer): Buffer;

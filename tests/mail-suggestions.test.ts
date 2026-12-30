@@ -84,6 +84,8 @@ describe('the tab (R75)', () => {
   test('none without the yes for this mailbox', async () => {
     await suggest(bill());
     w.settings(withMail(example, 'other@example.com'));
+    // Inky starts again, now with the other mailbox.
+    w.boot();
     expect(numbers()).toEqual([]);
     expect(tab()).toContain('waits for your yes');
     expect(await w.write('add 1')).toEqual([expect.stringContaining('no yes')]);
