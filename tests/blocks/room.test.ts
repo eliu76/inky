@@ -521,10 +521,9 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
 
 /** By block: the attacks on its rules (R22, part 8). `pnpm attacks` runs them. */
 const ATTACKS: Record<string, readonly string[]> = {
-  calendar: [...ATTACK_IDS.slice(0, 47), ...ATTACK_IDS.slice(57)],
+  calendar: [...ATTACK_IDS.slice(0, 47), ...ATTACK_IDS.slice(57, 74)],
   reminders: ATTACK_IDS.slice(47, 57),
-  // Those of the plan. `pnpm attacks` runs them once they are written.
-  mail: ['A75', 'A76', 'A77', 'A78', 'A79', 'A80', 'A81', 'A82', 'A83', 'A84', 'A85'],
+  mail: ATTACK_IDS.slice(74),
 };
 
 const fake = (name: string) => new URL(`../../fakes/${name}.ts`, import.meta.url);
