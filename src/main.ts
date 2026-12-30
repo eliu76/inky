@@ -1,10 +1,12 @@
 // The gate process (plan section 2). `init` sets up INKY_HOME; `gate` runs the gate. This file
-// reads INKY_HOME, wires the parts and owns the files of the process. It never touches the calendar.
+// reads INKY_HOME, wires the parts and owns the files of the process. It never touches the calendar
+// or the mailbox.
 //
 //   $INKY_HOME/config/   policy.yaml, settings.yaml    written by the owner, read by the gate
 //                        instructions.md               the assistant's; the gate never reads it
 //   $INKY_HOME/state/    id, stop.json, undo.json, limit.json, actions.jsonl, telegram.json,
 //                        summary.json, lock.N          the gate only
+//                        mail-secrets                  written by `mail-secrets`, read by the gate
 //                        nanoclaw.json                 written by `confirm`, read by the gate
 //   $INKY_HOME/run/      inky.sock, relay.js           all the assistant gets, with config/
 //   $INKY_HOME/control/  stop.sock, page-link          never mounted in a container
@@ -44,6 +46,14 @@ import { loadPolicy } from './gate/policy.ts';
 import { loadSettings, userOf } from './gate/settings.ts';
 import { createState, StopState } from './gate/stop.ts';
 import { lockHome } from './home-lock.ts';
+import {
+  hasSecrets,
+  isSecret,
+  saveSecrets,
+  SECRET_NAMES,
+  secretsFile,
+  type MailSecrets,
+} from './mail/secrets.ts';
 import { claim, newLink } from './page-link.ts';
 import { serveAssistant } from './server/mcp.ts';
 import { serveStop, type StopServer } from './server/stop-socket.ts';
@@ -266,7 +276,14 @@ export type GateOptions = {
   page?: PageApi;
   /** Tests only: the folder of the page's files, in place of web/. */
   pageFolder?: string;
+  /** Tests only: a key folder of their own, in place of the one in the home folder. */
+  keyFolder?: string;
+  /** Tests only: the ports of fake mail servers, as `googleTestPort` is for Google. */
+  mailTestPorts?: { gmail: number; reader: number };
 };
+
+/** Where the key of the sealed mail files is: outside Inky's folder. */
+const userKeyFolder = () => join(homedir(), '.config', 'inky');
 
 /** What a browser may get without signing in: by path, the file of web/ and its type. */
 const PAGE_FILES = [
@@ -395,6 +412,9 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       connector,
       chat: chat !== undefined,
       googleTestPort,
+      keyFolder: options.keyFolder ?? userKeyFolder(),
+      say,
+      mailTestPorts: options.mailTestPorts,
     });
     const route =
       chat &&
@@ -602,6 +622,107 @@ async function askAtTerminal(question: string): Promise<string> {
   }
 }
 
+/** The terminal itself, so that nothing can be piped in. */
+export type Terminal = {
+  ask(question: string): Promise<string>;
+  /** Asks each in turn. What is typed is not shown. */
+  unseen(questions: string[]): Promise<string[]>;
+};
+
+/** What is typed is not shown: in raw mode the terminal echoes nothing. */
+export async function typedUnseen(
+  input: {
+    iterator(options: { destroyOnReturn: boolean }): AsyncIterable<unknown>;
+    setRawMode(on: boolean): unknown;
+  },
+  show: (text: string) => void,
+  questions: string[],
+): Promise<string[]> {
+  const answers: string[] = [];
+  let line = '';
+  let last = '';
+  const rest = [...questions];
+  input.setRawMode(true);
+  try {
+    show(rest.shift()!);
+    // Left open: a closed terminal could not be given its echo back.
+    for await (const chunk of input.iterator({ destroyOnReturn: false })) {
+      for (const key of String(chunk)) {
+        const second = last === '\r' && key === '\n';
+        last = key;
+        if (second) continue;
+        if (key === '\r' || key === '\n') {
+          show('\r\n');
+          answers.push(line);
+          line = '';
+          if (answers.length === questions.length) return answers;
+          show(rest.shift()!);
+        } else if (key === '\u0003' || key === '\u0004') {
+          // Ctrl-C and Ctrl-D, which in raw mode are only characters.
+          throw new Error('Broken off. Nothing was saved.');
+        } else if (key === '\u007f' || key === '\b') line = line.slice(0, -1);
+        else if (key === '\u0015') line = '';
+        // No longer than tells that it is too long.
+        else if (line.length <= 4096) {
+          line += key;
+          // What a terminal in bracketed-paste mode puts around a pasted text.
+          if (key === '~') line = line.replace('\u001b[200~', '').replace('\u001b[201~', '');
+        }
+      }
+    }
+    throw new Error('The terminal closed. Nothing was saved.');
+  } finally {
+    input.setRawMode(false);
+  }
+}
+
+const atTerminal: Terminal = {
+  ask: askAtTerminal,
+  async unseen(questions) {
+    const output = openSync('/dev/tty', 'w');
+    try {
+      return await typedUnseen(process.stdin, (text) => writeSync(output, text), questions);
+    } finally {
+      process.stdin.pause();
+      closeSync(output);
+    }
+  },
+};
+
+/** Asks for the sign-in to the mailbox and the key of the AI service, and saves them sealed. */
+export async function mailSecrets(
+  home: string,
+  keyFolder: string,
+  terminal: Terminal,
+  say: (line: string) => void,
+): Promise<void> {
+  const paths = layout(home);
+  assertSetUp(paths);
+  const { state } = paths.folders;
+  if (hasSecrets(state)) {
+    const answer = await terminal.ask('Mail secrets are saved already. Replace them? (yes/no) ');
+    if (answer.trim().toLowerCase() !== 'yes') return say('Kept the saved mail secrets.');
+  }
+  const names = Object.entries(SECRET_NAMES);
+  const typed = await terminal.unseen(names.map(([, name]) => `${name}: `));
+  const secrets = Object.fromEntries(
+    names.map(([field, name], at) => {
+      const value = typed.at(at)?.trim();
+      if (!isSecret(value)) {
+        throw new Error(
+          `The ${name} is empty, too long, or has a character that no key or token has. Nothing was saved.`,
+        );
+      }
+      return [field, value];
+    }),
+  ) as MailSecrets;
+  saveSecrets(state, keyFolder, secrets);
+  say(`Saved, sealed, in ${secretsFile(state)}. The key that opens it is in ${keyFolder}.`);
+  say(
+    `Restart Inky to use them. Mail is on only with a line "mail: { address: ... }" in ${paths.settings}.`,
+  );
+}
+
 async function main([command, ...args]: string[]): Promise<void> {
   // Whatever is created is for the owner only, the socket from its first moment.
   process.umask(0o077);
@@ -627,13 +748,23 @@ async function main([command, ...args]: string[]): Promise<void> {
       say: (line) => console.log(line),
     });
     if (!recorded) process.exitCode = 1;
+  } else if (command === 'mail-secrets') {
+    // Not repeated: it may be a secret.
+    if (args.some((one) => one !== '--')) {
+      throw new Error('Give no arguments: the values are asked for, and typed unseen.');
+    }
+    // Before anything is asked: only a terminal can be kept from showing what is typed.
+    if (!process.stdin.isTTY) {
+      throw new Error('Type the values at a terminal: nothing can be piped in. Nothing was saved.');
+    }
+    await mailSecrets(home, userKeyFolder(), atTerminal, (line) => console.log(line));
   } else if (command === 'page-link') {
     const paths = layout(home);
     assertSetUp(paths);
     console.log(newLink(paths, realClock));
     console.log('It signs in one browser, once, within 5 minutes.');
   } else {
-    throw new Error('use "init", "gate", "confirm" or "page-link"');
+    throw new Error('use "init", "gate", "confirm", "mail-secrets" or "page-link"');
   }
 }
 

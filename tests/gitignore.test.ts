@@ -36,6 +36,8 @@ describe('version control exclusions (R6.6)', () => {
     'inky.sock',
     'control/stop.sock',
     'gate.log',
+    'mail.json',
+    'state/mail-secrets',
     '.env',
   ])('ignores %s', (path) => {
     const run = checkIgnore(path, '-v');
@@ -50,6 +52,7 @@ describe('version control exclusions (R6.6)', () => {
     'config.example/settings.example.yaml',
     'src/gate/log.ts',
     'src/local/file.ts',
+    'src/mail/secrets.ts',
   ])('does not ignore %s', (path) => {
     expect(checkIgnore(path).status).toBe(1);
   });

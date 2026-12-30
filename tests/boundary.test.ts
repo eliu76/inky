@@ -114,6 +114,13 @@ const PAGE_MAY = ['node:crypto', 'node:http'];
 /** What reads a mail may import nothing through which it could act (R73.1). */
 const READER = 'mail/anthropic.ts';
 const READER_MAY = ['google/http.ts', 'mail/types.ts', 'zod'];
+/**
+ * What of mail/ reaches a service or opens what is sealed: all but its types. Outside mail/, only
+ * these may import it.
+ */
+const MAIL_USERS = ['gate/connect.ts', 'main.ts'];
+/** Typed secrets must not be echoed: this file has `process.stdin`, and no other has. */
+const TERMINAL = ['main.ts'];
 /** Every list above that lets something through, under the name that a failure shows. */
 const LISTS: Record<string, string[]> = {
   'network files': NETWORK,
@@ -129,6 +136,8 @@ const LISTS: Record<string, string[]> = {
   'the page server': PAGE_SERVER,
   'modules of the page': PAGE_MAY,
   'imports of the mail reader': READER_MAY,
+  'users of the mail connections': MAIL_USERS,
+  'files that read the terminal': TERMINAL,
 };
 
 /** True for an import of `createServer`, and of the type `Socket`, and of nothing else. */
@@ -352,6 +361,11 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
         const serves = serving && text === 'node:http';
         if (!network && !listens && !serves) report(`imports ${text}`);
       }
+      const inside = to?.split(sep).join('/');
+      const mail = inside !== undefined && /^mail(\/(?!types(\.ts)?$)|$)/.test(inside);
+      if (mail && !file.startsWith('mail/') && !allows(MAIL_USERS, file)) {
+        report('imports a mail connection');
+      }
       const calendar = to !== undefined && isCalendar(to);
       if (calendar && !allowed) report('imports the calendar');
       if (to !== undefined && isGoogle(to) && !/^(calendar|google|mail)\//.test(file)) {
@@ -382,7 +396,8 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
       if (ts.isIdentifier(node) && word === 'process') {
         const { parent } = node;
         const property = ts.isPropertyAccessExpression(parent) && parent.expression === node;
-        if (!property || !allows(PROCESS, parent.name.text)) {
+        const typed = property && parent.name.text === 'stdin' && allows(TERMINAL, file);
+        if (!property || !(typed || allows(PROCESS, parent.name.text))) {
           report('uses process for more than the listed properties');
         }
         if (file.startsWith('web/')) report('the page uses process');
@@ -557,6 +572,22 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['main.ts', "import { Google } from 'ROOT/calendar/google.ts';"],
     ['main.ts', "const name = './calendar/google.ts'; await import(name);"],
     ['main.ts', "const load = require; load('./calendar/google.ts');"],
+    ['gate/gate.ts', "import { GmailBox } from '../mail/gmail.ts';"],
+    ['gate/gate.ts', "import type { GmailBox } from '../mail/gmail.ts';"],
+    ['gate/blocks/mail/round.ts', "import { sealer } from '../../../mail/sealed.ts';"],
+    ['gate/page.ts', "const a = await import('../mail/anthropic.ts');"],
+    ['server/mcp.ts', "export * from '../mail/secrets.ts';"],
+    ['web/server.ts', "type S = import('../mail/secrets.ts').MailSecrets;"],
+    ['gate/connect.ts', "import { ReadStream } from 'node:tty';"],
+    ['main.ts', "import { WriteStream } from 'node:tty';"],
+    ['main.ts', "import * as tty from 'node:tty';"],
+    ['main.ts', "export { ReadStream } from 'node:tty';"],
+    ['main.ts', "import { ReadStream } from 'node:tty';"],
+    ['gate/connect.ts', 'process.stdin.setRawMode(true);'],
+    ['web/server.ts', 'const input = process.stdin;'],
+    ['main.ts', 'process.stdout.write(secret);'],
+    ['main.ts', "process.binding('tty_wrap');"],
+    ['main.ts', 'const { stdin } = process;'],
     ['main.ts', "import { createRequire } from 'node:module';"],
     ['server/mcp.ts', "await fetch('https://example.com');"],
     ['server/mcp.ts', 'const send = globalThis.fetch;'],
@@ -898,6 +929,11 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['calendar/google.ts', "import { sendOnce } from '../google/http.ts';"],
     ['google/signin.ts', "import { sendOnce } from './http.ts';"],
     ['mail/gmail.ts', "import { McpClient } from '../google/mcp.ts';"],
+    ['gate/connect.ts', "import { GmailBox } from '../mail/gmail.ts';"],
+    ['main.ts', "import { saveSecrets } from './mail/secrets.ts';"],
+    ['mail/secrets.ts', "import { sealer } from './sealed.ts';"],
+    ['gate/gate.ts', "import type { MailService } from '../mail/types.ts';"],
+    ['main.ts', 'const input = process.stdin;'],
     [
       'mail/anthropic.ts',
       "import { z } from 'zod'; import { sendOnce } from '../google/http.ts'; import { MailError } from './types.ts';",

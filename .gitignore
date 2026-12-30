@@ -18,6 +18,8 @@ summary.json
 reminders.json
 event-reminders.json
 nanoclaw.json
+mail.json
+mail-secrets
 page-link
 settings.yaml
 *.sock
