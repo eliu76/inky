@@ -114,8 +114,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T91 | done | lead | 0 | Public page: approved sentence on calendar reminders applied; site tests and pictures by the lead |
 | EM | doing | lead | 0 | Reading email: plan section 18 read by the lead. Round 1: T92, T93, T94, T95; round 2: T96, T97, T98; round 3: T99, T100. T95 waits for the user (18.11) |
 | T92 | done | lead | 0 | Email: fake mailbox and reader, `mail/types.ts`: read, applied and run by the lead |
-| T93 | doing | backend-dev | 0 | Email: seams of the gate, switch, policy lines, notice and yes, store (tasks/t93.md) |
-| T94 | doing | backend-dev | 0 | Email: holding back codes, checking findings, titles (tasks/t94.md) |
+| T93 | review | reviewer | 0 | Email: seams of the gate, switch, policy lines, notice and yes, store: read, applied and run by the lead: 4191 pass, 1 skipped, 74 of 74 blocked (tasks/em1-review.md) |
+| T94 | review | reviewer | 0 | Email: holding back codes, checking findings, titles: read and applied by the lead; its tests pass; full run together with T94b |
+| T94b | doing | backend-dev | 0 | Email: codes beside "log in", contradicting currency signs (tasks/t94b.md) |
+| T96 | doing | backend-dev | 0 | Email: rounds, suggestions, tab, `add` (tasks/t96.md) |
+| T97 | doing | backend-dev | 0 | Email: the calendar asks and adds; titles hidden from the assistant (tasks/t97.md) |
 | T95 | blocked | the user | 0 | Email: the connections to Gmail and the AI service, sealing; needs the three answers of plan 18.11 |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
@@ -457,3 +460,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-30: Q38 answered: a Gmail account of Inky's own, fed by forwarding rules. With Q39 and Q40 of 2026-12-29 the email step may be built with made-up mail. The user has no access to their computer for now, so U17 waits.
 - 2026-12-30: The corrections of plan 18.12 are in the spec: Google reads whole conversations, "a day" is any 24 hours, the price (Claude Haiku 5.5, under $1 a month by estimate). They change no decision of the user.
 - 2026-12-30: For T95 and T96, from T92 (assumed, not seen at Google): `list` takes `YYYY/MM/DD` or `YYYY-MM-DD`; the token's `scope` may name `email` as `https://www.googleapis.com/auth/userinfo.email`; `sender` is a bare address; `get_thread` gives `{id, messages}`; ended access: mailbox `sent:false`, reader `sent:true`.
+- 2026-12-30: For later tasks, from T93: tests/blocks/room.test.ts names A75 to A85 before they are written, so T99 must write them and end the calendar's share at A74; `gate.begin()` in main.ts has no test (T98); T98 hands `mail` to the gate.
