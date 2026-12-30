@@ -88,7 +88,7 @@ function connectMail(
       beforeRequest,
       ...(testPorts ? { url: `${loopback(testPorts.reader)}/v1/messages` } : {}),
     });
-    return { box, reader, ...records };
+    return { address, box, reader, ...records };
   } catch (error) {
     // Of these errors none holds a value.
     say(`Mail is not connected, so none is read: ${(error as Error).message}`);
