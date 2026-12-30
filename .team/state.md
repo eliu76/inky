@@ -118,9 +118,10 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T93b | done | lead | 0 | Email: a saved yes looks done everywhere; the notice once after "start": read, applied and run by the lead: 4399 pass, 1 skipped, A16 over its time limit (see log), 74 of 74 blocked |
 | T94 | rework | backend-dev | 1 | Email: holding back codes, checking findings, titles: findings good; review FAIL: ordinary sign-in and recovery mails pass the filter |
 | T94b | review | lead | 0 | Email: codes beside "log in", contradicting currency signs: read and applied by the lead; full run going. Of 16 ordinary mails with a log-in footer 4 are held |
-| T94c | doing | backend-dev | 0 | Email: sign-in links, recovery, new device, TAN; after T94b, same file (tasks/t94c.md) |
+| T94c | review | lead | 0 | Email: sign-in links, recovery, new device, TAN: read by the lead; applied after the run of T94b and T97. Known to pass still: "Use this link to access your account", "Entra con un clic", "Confirmer votre inscription" |
 | T96 | doing | backend-dev | 0 | Email: rounds, suggestions, tab, `add` (tasks/t96.md) |
 | T97 | review | lead | 0 | Email: the calendar asks and adds, titles hidden from the assistant: read and applied by the lead with its seam fix in own-calls.ts and gate.ts; full run going; reviewed with T96 |
+| T100 | doing | backend-dev | 0 | Email: guide, privacy text, 50 made-up mails for U16 (tasks/t100.md) |
 | T95 | doing | backend-dev | 0 | Email: the connections to Gmail and the AI service, sealing: approved by the user (tasks/t95.md) |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
