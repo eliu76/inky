@@ -1,0 +1,142 @@
+// The tab "Mail" (R75). Text only: what others wrote stands between « and », on a line that begins
+// with Inky's own word, with anything unseen spelled out.
+
+import { DAY_MS, formatRfc3339, localDate } from '../../../time.ts';
+import { address, shortened } from '../../message.ts';
+import { WHY } from './add.ts';
+import { DAILY_LIMIT } from './round.ts';
+import type { MailState, Suggestion } from './store.ts';
+import { current } from './suggestions.ts';
+import { draftOf } from './title.ts';
+
+export const INTRO =
+  'Found by an AI model in mail from other people. It can be wrong, and senders can be faked.';
+export const UNREADABLE = [
+  INTRO,
+  'Inky cannot read its mail records, so it reads and sends no mail.',
+];
+/** More would be a page without end; the soonest come first. */
+const MAX_SHOWN = 100;
+const MAX_NAME = 80;
+const MAX_ADDRESS = 120;
+const MAX_TEXT = 200;
+
+const PROBLEMS = new Map<string, string>([
+  ['unreachable', 'The mailbox could not be reached.'],
+  ['auth_expired', 'The access to the mailbox has ended. Sign Inky in to its mailbox again.'],
+  ['wrong_mailbox', 'The sign-in opened the wrong mailbox, so nothing is read.'],
+  ['refused', "Google's mail server turned a reading down."],
+  ['too_large', 'The mailbox sent more than Inky reads.'],
+  ['needs_approval', 'Google wants its own confirmation, which Inky never gives.'],
+  ['bad_reply', 'A reply of the mailbox could not be used.'],
+  ['reader', 'The AI service could not be reached, or did not take the key.'],
+]);
+
+const many = (count: number, one = 'mail', more = 'mails') =>
+  `${count} ${count === 1 ? one : more}`;
+
+const day = (date: string) =>
+  new Date(`${date}T00:00:00Z`)
+    .toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    })
+    .replace(',', '');
+
+function heading({ number, kind, date, start, amount, currency, otherZone }: Suggestion): string {
+  const due = kind === 'bill' || kind === 'deadline';
+  let when = 'date unclear';
+  if (date !== null) when = `${due ? 'due ' : ''}${day(date)}`;
+  return [
+    `No. ${number}   ${kind[0]!.toUpperCase()}${kind.slice(1)}`,
+    ...(amount === null ? [] : [`${Number(amount).toFixed(2)} ${currency}`]),
+    when,
+    ...(start === null ? [] : [`${start}${otherZone ? ' (another time zone)' : ''}`]),
+  ].join(', ');
+}
+
+function entry(one: Suggestion, now: Date, timeZone: string): string[] {
+  const draft = draftOf(one, one.fromName, now, timeZone);
+  return [
+    heading(one),
+    `Sender: ${shortened(one.fromName, MAX_NAME)} ${address(one.from.slice(0, MAX_ADDRESS))}`,
+    `Mail: ${shortened(one.subject, MAX_TEXT)}`,
+    `From the words: ${shortened(one.words, MAX_TEXT)}${one.workedOut ? '  day worked out, please check' : ''}`,
+    ...('why' in draft ? [`Cannot be added: ${WHY.get(draft.why)}.`] : []),
+  ];
+}
+
+/** How far reading has come: the second line. */
+function readSoFar(state: MailState, sending: string | undefined, now: Date, timeZone: string) {
+  const states = Object.entries(state.mails);
+  const count = (wanted: string) =>
+    states.filter(([id, is]) => is === wanted && id !== sending).length;
+  const readAt = state.last?.readAt;
+  let read = 'Not read yet.';
+  if (readAt !== undefined) {
+    const at = formatRfc3339(new Date(readAt), timeZone);
+    const date = at.startsWith(localDate(now, timeZone)) ? '' : `${at.slice(0, 10)} `;
+    read = `Read at ${date}${at.slice(11, 16)}.`;
+  }
+  const done = count('done');
+  const held = count('held');
+  // A "sending" that no round waits for was cut off.
+  const lost = count('lost') + count('sending');
+  const left = held > 0 ? `, ${held} left out because it may hold a sign-in code` : '';
+  return {
+    line: `${read} ${many(done)} looked through${left}.`,
+    done,
+    held,
+    lost,
+  };
+}
+
+export function tabLines(
+  state: MailState,
+  {
+    stopped,
+    sending,
+    now,
+    timeZone,
+  }: { stopped: boolean; sending?: string; now: Date; timeZone: string },
+): string[] {
+  const { line, done, held, lost } = readSoFar(state, sending, now, timeZone);
+  const lines = [INTRO, line];
+  if (stopped) return [...lines, 'Inky is stopped, so no mail is read. Send "start" first.'];
+
+  const { last } = state;
+  const waiting = last?.waiting ?? 0;
+  const large = Object.values(state.threads).filter((sign) => sign.startsWith('large:')).length;
+  if (last?.problem) lines.push(PROBLEMS.get(last.problem)!);
+  if (waiting > 0) {
+    const limited = state.sentAt.filter((at) => at > now.getTime() - DAY_MS).length >= DAILY_LIMIT;
+    const why = limited
+      ? `: the limit of ${DAILY_LIMIT} mails in 24 hours is reached`
+      : ' to be looked through';
+    lines.push(`${many(waiting)} ${waiting === 1 ? 'waits' : 'wait'}${why}.`);
+  }
+  if (lost > 0) {
+    lines.push(`${many(lost)} could not be looked through, and will not be sent again.`);
+  }
+  if (large > 0) lines.push(`${many(large, 'conversation', 'conversations')} too large to read.`);
+  if (last?.more) lines.push('There is too much mail: the older mail is not looked at.');
+
+  const all = current(state.suggestions, now, timeZone).sort(
+    (a, b) =>
+      (a.date ?? '9999').localeCompare(b.date ?? '9999') ||
+      (a.start ?? '').localeCompare(b.start ?? '') ||
+      a.number - b.number,
+  );
+  if (all.length === 0) {
+    const nothing = !last?.problem && waiting + lost + large === 0 && last?.readAt !== undefined;
+    if (nothing && done + held === 0) lines.push('There is no new mail.');
+    else if (done > 0) lines.push('There is nothing to add from the mail looked through.');
+    return lines;
+  }
+  for (const one of all.slice(0, MAX_SHOWN)) lines.push(...entry(one, now, timeZone));
+  if (all.length > MAX_SHOWN) lines.push(`${all.length - MAX_SHOWN} more are not shown.`);
+  lines.push('To add one, send "add" and its number to Inky\'s own bot.');
+  return lines;
+}

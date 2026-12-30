@@ -54,11 +54,13 @@ export function mailGate(name = 'mail') {
     chat: undefined as unknown as FakeChat,
     route: undefined as unknown as ChatRoute,
     calendar: undefined as unknown as FakeCalendar,
+    guard: undefined as unknown as CalendarGuard,
   };
 
   /** A gate over the folder, as after a restart of Inky. */
   function boot(how: { blocks?: readonly AnyBlock[]; mail?: MailService | null } = {}) {
     const guard = new CalendarGuard(new StopState(stopPath, clock));
+    state.guard = guard;
     const log = {
       write: (entry: LogEntry) => {
         if (state.failLog) throw new Error('disk full');

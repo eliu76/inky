@@ -6,8 +6,12 @@ import { dirname, join } from 'node:path';
 import type { Block, OpenParts, Opened } from '../../block.ts';
 import { loadPolicy } from '../../policy.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
+import { add } from './add.ts';
 import { consented, permitted, question, READ, recordOf, saveYes, SEND, words } from './consent.ts';
-import { forget } from './store.ts';
+import { Rounds } from './round.ts';
+import { forget, type MailStore } from './store.ts';
+import { drop } from './suggestions.ts';
+import { INTRO, tabLines, UNREADABLE } from './tab.ts';
 
 const FILE = 'mail.json';
 const NO_POLICY = 'The policy does not allow reading email, so none is read.';
@@ -31,10 +35,15 @@ export const mail: Block<never, never, never> = {
   words,
   page: {
     names: new Map([
-      [READ, { words: 'Read your mail' }],
+      [READ, { words: 'Read your mail', read: true }],
       [SEND, { words: 'Send a mail to the AI service' }],
     ]),
-    reasons: new Map(),
+    reasons: new Map([
+      ['wrong_mailbox', 'The sign-in opened another mailbox.'],
+      ['refused', 'The service turned it down.'],
+      ['bad_reply', 'The reply could not be used.'],
+      ['unusable_answer', 'The answer was thrown away.'],
+    ]),
     tab: { title: 'Mail', hiddenWhenOff: true },
   },
   open,
@@ -46,6 +55,7 @@ function open(parts: OpenParts): Opened<never, never> {
     service && undoPath !== undefined
       ? recordOf(join(dirname(undoPath), FILE), service)
       : undefined;
+  const rounds = record && new Rounds(parts, record, service!);
   const readable = () => {
     try {
       return record?.load() !== undefined;
@@ -71,17 +81,49 @@ function open(parts: OpenParts): Opened<never, never> {
       throw new Error('mail has no operation');
     },
     approved: async (approved) => saveYes(parts, record!, approved),
-    typed: (text, settings) => (/^mail$/i.test(text.trim()) ? asked(settings) : undefined),
+    typed: (text, settings) =>
+      /^mail$/i.test(text.trim())
+        ? asked(settings)
+        : add(text, settings, record, parts.clock.now()),
+    settled(number) {
+      // Added or turned down: either way it goes.
+      if (!record) return;
+      const state = record.load();
+      if (state.damaged) return;
+      drop(state, number);
+      record.save(state);
+    },
+    look: async (opened, context) => rounds?.look(opened, context),
     begin({ actionId, settings, policy, ask }) {
       const named = settings.mail;
       if (!record || !named || !readable() || consented(record, named.address)) return;
       if (!permitted(policy)) return parts.say(NO_POLICY);
       void ask(question(actionId, named.address), {});
     },
-    tab: () => {
-      const loaded = config && loadSettings(config.settingsPath);
-      const named = loaded?.ok ? loaded.settings.mail : undefined;
-      return record && named && consented(record, named.address) ? [] : [WAITING];
-    },
+    tab: (stopped) => tab(parts, record, rounds?.sending, stopped),
   };
+}
+
+function tab(
+  { config, clock }: OpenParts,
+  record: MailStore | undefined,
+  sending: string | undefined,
+  stopped: boolean,
+): string[] {
+  const loaded = config && loadSettings(config.settingsPath);
+  const settings = loaded?.ok ? loaded.settings : undefined;
+  const named = settings?.mail;
+  if (!record || !named) return [INTRO, 'Mail is not connected, so none is read.'];
+  let state;
+  try {
+    state = record.load();
+  } catch {
+    return UNREADABLE;
+  }
+  if (state.damaged) return [...UNREADABLE, 'Send "mail" to Inky\'s own bot to agree again.'];
+  if (!consented(record, named.address)) return [INTRO, WAITING];
+  const policy = loadPolicy(config!.policyPath);
+  if (!policy.ok || !permitted(policy.policy)) return [INTRO, NO_POLICY];
+  const { timezone: timeZone } = settings;
+  return tabLines(state, { stopped, sending, now: clock.now(), timeZone });
 }
