@@ -1,0 +1,10 @@
+Review of the second round of reading email, on the branch: T94b and T94c (held.ts, findings.ts), T95 (src/mail/, google/signin.ts, boundary test), T96 (round, suggestions, tab, add, store), T97 with its seam (src/gate/blocks/calendar/, own-calls.ts). Requirements: R71 to R78 in .team/spec.md; plan section 18. Not there yet, so not a finding: putting it together, secrets, the page's row after the yes (red test in tests/mail-consent.test.ts), a damaged outer part of mail.json (all T98); attacks A75 to A85 (T99); the guide (T100).
+Look hardest at:
+1. Can the same mail go to the reader twice, or more than 20 in 24 hours: crash and restart at each write, clock set back and forward, the yes given again, mail switched off and on, two rounds at once?
+2. The developer names: a clock set forward can block sending or skip waiting mail; a new yes after switching off with the clock set back could send again; a flood of mail rereads waiting conversations each round. Which of these can happen in normal use (summer time, a laptop asleep, 100 mails after a holiday)?
+3. "stop", a withdrawn yes, another address or policy during a round and during `add`.
+4. Does anything of a mail, its title above all, reach the assistant, the log, an error or the disk in plain text: list, overlaps, undo, repeat check, refusals, page log? Can the assistant confirm a guess?
+5. `add N`: old, added, declined, past numbers; twice quickly; the calendar changed or offline between question and yes; what the question shows with a hostile sender name.
+6. src/mail/: a token for another mailbox or with more scopes; redirects; huge, slow, broken replies; the key or an address in an error; sealing with a wrong or readable key file.
+7. The filter: ten new ordinary sign-in mails and ten new ordinary bills of your own; report the numbers.
+Run only against fakes. Run the four commands (A16 can run into its time limit under load; then run it alone and report both). FAIL only for faults possible in normal use or a broken rule of the user; rare ones separately. Per finding: file, line, how, effect. Change nothing. Under 300 words.
