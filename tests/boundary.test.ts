@@ -111,6 +111,9 @@ const LISTENS = ['server/mcp.ts', 'server/stop-socket.ts'];
 const PAGE_SERVER = ['web/server.ts'];
 /** All that a file of the page may import from outside its folder. */
 const PAGE_MAY = ['node:crypto', 'node:http'];
+/** What reads a mail may import nothing through which it could act (R73.1). */
+const READER = 'mail/anthropic.ts';
+const READER_MAY = ['google/http.ts', 'mail/types.ts', 'zod'];
 /** Every list above that lets something through, under the name that a failure shows. */
 const LISTS: Record<string, string[]> = {
   'network files': NETWORK,
@@ -125,6 +128,7 @@ const LISTS: Record<string, string[]> = {
   'files that listen': LISTENS,
   'the page server': PAGE_SERVER,
   'modules of the page': PAGE_MAY,
+  'imports of the mail reader': READER_MAY,
 };
 
 /** True for an import of `createServer`, and of the type `Socket`, and of nothing else. */
@@ -326,6 +330,9 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
         !(to === undefined ? allows(PAGE_MAY, text) : to.startsWith(`web${sep}`))
       ) {
         report('the page sees more than its own files');
+      }
+      if (file === READER && !allows(READER_MAY, to?.split(sep).join('/') ?? text)) {
+        report('the reader of mail imports more than it may');
       }
       // The chat may send requests, so only the start of the program may get hold of it.
       if (isChat(to)) {
@@ -787,6 +794,18 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['web/server.ts', "import { createServer } from 'node:net';"],
     ['web/server.ts', "import type { Gate } from '../gate/gate.ts';"],
     ['web/server.ts', 'const { env } = process.env;'],
+    ['mail/anthropic.ts', "import { readFileSync } from 'node:fs';"],
+    ['mail/anthropic.ts', "import type { Gate } from '../gate/gate.ts';"],
+    ['mail/anthropic.ts', "import { StopState } from '../gate/stop.ts';"],
+    ['mail/anthropic.ts', "import type { CalendarConnection } from '../calendar/types.ts';"],
+    ['mail/anthropic.ts', "import { GmailBox } from './gmail.ts';"],
+    ['mail/anthropic.ts', "import { McpClient } from '../google/mcp.ts';"],
+    ['mail/anthropic.ts', "import { GoogleSignIn } from '../google/signin.ts';"],
+    ['mail/anthropic.ts', "export * from '../files.ts';"],
+    ['mail/anthropic.ts', "const a = await import('./sealed.ts');"],
+    ['mail/anthropic.ts', "type A = import('../gate/settings.ts').Settings;"],
+    ['mail/anthropic.ts', "import { parseDocument } from 'yaml';"],
+    ['mail/anthropic.ts', "await fetch('https://example.com');"],
     ['gate/connect.ts', "import { sendOnce } from '../google/http.ts';"],
     ['server/mcp.ts', "import { GoogleSignIn } from '../google/signin.ts';"],
   ])('a violation planted in %s is found: %s', (file, text) => {
@@ -879,6 +898,10 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
     ['calendar/google.ts', "import { sendOnce } from '../google/http.ts';"],
     ['google/signin.ts', "import { sendOnce } from './http.ts';"],
     ['mail/gmail.ts', "import { McpClient } from '../google/mcp.ts';"],
+    [
+      'mail/anthropic.ts',
+      "import { z } from 'zod'; import { sendOnce } from '../google/http.ts'; import { MailError } from './types.ts';",
+    ],
     ['server/mcp.ts', "import { Server } from '@modelcontextprotocol/sdk/server/index.js';"],
     ['gate/gate.ts', 'structuredClone({}); queueMicrotask(run); items[0]; items["a b"];'],
     ['gate/read.ts', 'const mine = guests.filter((guest) => guest.self === true);'],
