@@ -114,9 +114,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T91 | done | lead | 0 | Public page: approved sentence on calendar reminders applied; site tests and pictures by the lead |
 | EM | doing | lead | 0 | Reading email: plan section 18 read by the lead. Round 1: T92, T93, T94, T95; round 2: T96, T97, T98; round 3: T99, T100. T95 waits for the user (18.11) |
 | T92 | done | lead | 0 | Email: fake mailbox and reader, `mail/types.ts`: read, applied and run by the lead |
-| T93 | review | reviewer | 0 | Email: seams of the gate, switch, policy lines, notice and yes, store: read, applied and run by the lead: 4191 pass, 1 skipped, 74 of 74 blocked (tasks/em1-review.md) |
-| T94 | review | reviewer | 0 | Email: holding back codes, checking findings, titles: read and applied by the lead; its tests pass; full run together with T94b |
+| T93 | rework | backend-dev | 1 | Email: seams, switch, policy lines, notice and yes, store: review FAIL: after "yes" the page says "Refused". Otherwise good: nothing writes without the gate, mail off changes nothing |
+| T93b | doing | backend-dev | 0 | Email: a saved yes looks done everywhere; the notice after "start" (tasks/t93b.md) |
+| T94 | rework | backend-dev | 1 | Email: holding back codes, checking findings, titles: findings good; review FAIL: ordinary sign-in and recovery mails pass the filter |
 | T94b | doing | backend-dev | 0 | Email: codes beside "log in", contradicting currency signs (tasks/t94b.md) |
+| T94c | todo | backend-dev | 0 | Email: sign-in links, recovery, new device, TAN; after T94b, same file (tasks/t94c.md) |
 | T96 | doing | backend-dev | 0 | Email: rounds, suggestions, tab, `add` (tasks/t96.md) |
 | T97 | doing | backend-dev | 0 | Email: the calendar asks and adds; titles hidden from the assistant (tasks/t97.md) |
 | T95 | blocked | the user | 0 | Email: the connections to Gmail and the AI service, sealing; needs the three answers of plan 18.11 |
@@ -462,3 +464,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-30: For T95 and T96, from T92 (assumed, not seen at Google): `list` takes `YYYY/MM/DD` or `YYYY-MM-DD`; the token's `scope` may name `email` as `https://www.googleapis.com/auth/userinfo.email`; `sender` is a bare address; `get_thread` gives `{id, messages}`; ended access: mailbox `sent:false`, reader `sent:true`.
 - 2026-12-30: For later tasks, from T93: tests/blocks/room.test.ts names A75 to A85 before they are written, so T99 must write them and end the calendar's share at A74; `gate.begin()` in main.ts has no test (T98); T98 hands `mail` to the gate.
 - 2026-12-30: T97 stopped before any code: three more files of the calendar block are needed (`operations.ts`, `overlaps.ts`, `again.ts`). Plan 18.9 widened by the lead; no failed review. The repeat check counts additions from mail one way only, so that a guessed title is not confirmed to the assistant.
+- 2026-12-30: Review of the first email round (tests 4391 passed, 1 skipped, 74 of 74 blocked, by the reviewer). Rare, for after T96 (same file): a cut-off `mail.json` blocks mail for good and is not deleted when mail is switched off; the tab should say how to repair it, and switching off should delete it. Not checked: the end of the process with a hanging block, a full disk.
