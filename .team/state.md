@@ -122,7 +122,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T96 | rework | backend-dev | 1 | Email: rounds, suggestions, tab, `add`: review FAIL: after a change of the address in the settings and a yes, the old mailbox was read. Never sent twice in 173 simulated crashes, at most 20 a day |
 | T96b | doing | backend-dev | 0 | Email: only the mailbox of the yes, one question per suggestion, filter, bounds (tasks/t96b.md) |
 | T97 | done | reviewer | 0 | Email: the calendar asks and adds; no title reached the assistant or the log |
-| T98 | doing | backend-dev | 0 | Email: putting it together, `mail-secrets`, stricter import rule, the page's row after the yes (tasks/t98.md) |
+| T98 | rework | backend-dev | 1 | Email: putting it together, `mail-secrets`, stricter import rule, the page's row after the yes: read by the lead, good, not applied: it loosened one rule of the boundary test (`node:tty` in main.ts) without the user's yes |
+| T98b | doing | backend-dev | 0 | Email: hide the typing of the secrets without that import (tasks/t98b.md) |
 | T99 | doing | backend-dev | 0 | Email: attacks A75 to A85 (tasks/t99.md) |
 | T100 | doing | backend-dev | 0 | Email: guide, privacy text, 50 made-up mails for U16 (tasks/t100.md) |
 | T95 | done | reviewer | 0 | Email: the connections to Gmail and the AI service, sealing: PASS |
