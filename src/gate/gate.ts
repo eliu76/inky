@@ -368,7 +368,7 @@ export class Gate implements GateApi {
       hasChat: () => this.#chat !== undefined,
       source: (block) => (block === this.#owner ? this.#source() : undefined),
       unfit: (block, settings) => block.refuses?.(this.#connectedTo(), settings),
-      ask: (block, request) => this.#askInChat(block, request, {}),
+      ask: (block, request, about) => this.#askInChat(block, request, about),
       open: () => this.openApprovals(),
       tell: (text) => this.#chat?.tell(text),
       log: (entry) => this.#tryWrite(entry),

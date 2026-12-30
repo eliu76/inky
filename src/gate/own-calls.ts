@@ -22,7 +22,11 @@ export type OwnParts = {
   /** For a new operation of the guard. */
   source(block: AnyBlock): Source<Reader> | undefined;
   unfit(block: AnyBlock, settings: Settings): { message: string } | undefined;
-  ask(block: AnyBlock, request: AskRequest): Promise<AskUserResult | undefined>;
+  ask(
+    block: AnyBlock,
+    request: AskRequest,
+    about: Parameters<Context['ask']>[1],
+  ): Promise<AskUserResult | undefined>;
   /** The open questions. */
   open(): { actionId: string; proposal: { action: string } }[];
   tell(text: string): void;
@@ -82,7 +86,7 @@ export class OwnCalls {
     if (this.#parts.open().some(({ proposal }) => proposal.action === action)) {
       return 'That question is already open.';
     }
-    const asked = await this.#parts.ask(block, request);
+    const asked = await this.#parts.ask(block, request, {});
     return asked?.ok ? '' : 'The question could not be asked. Nothing was changed.';
   }
 
@@ -186,8 +190,8 @@ export class OwnCalls {
       source: parts.source(block),
       actionId,
       log: (entry) => parts.log({ ...entry, actionId }),
-      ask: (request) => {
-        const asking = parts.ask(block, request);
+      ask: (request, about) => {
+        const asking = parts.ask(block, request, about);
         parts.track(asking.catch(() => {}));
         return asking;
       },
