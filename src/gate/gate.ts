@@ -369,7 +369,7 @@ export class Gate implements GateApi {
       source: (block) => (block === this.#owner ? this.#source() : undefined),
       unfit: (block, settings) => block.refuses?.(this.#connectedTo(), settings),
       ask: (block, request, about) => this.#askInChat(block, request, about),
-      open: () => this.openApprovals(),
+      open: () => [...this.openApprovals(), ...this.#approvals.running()],
       tell: (text) => this.#chat?.tell(text),
       log: (entry) => this.#tryWrite(entry),
       requests: () => guard.requests,

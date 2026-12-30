@@ -69,3 +69,28 @@ describe('at most one question for a suggestion', () => {
     },
   );
 });
+
+describe('while a "yes" is still being carried out', () => {
+  test('a further "add 1" asks no second question', async () => {
+    await w.write('add 1');
+    const calendar = held();
+    w.slow.writing = calendar.wait;
+    await w.state.chat.asUser(`yes ${w.code()}`);
+    await w.state.chat.asUser('add 1');
+    calendar.release();
+    await w.settled();
+    expect(w.drafts).toHaveLength(1);
+    expect(questions()).toEqual([]);
+  });
+
+  test('one that failed may be asked again', async () => {
+    await w.write('add 1');
+    w.slow.writing = async () => {
+      throw new Error('no calendar');
+    };
+    await w.write(`yes ${w.code()}`);
+    await w.write('add 1');
+    expect(w.drafts).toHaveLength(2);
+    expect(questions()).toHaveLength(1);
+  });
+});

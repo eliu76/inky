@@ -115,6 +115,13 @@ export class Approvals {
       .map((entry) => entry.approval);
   }
 
+  /** Those answered "yes" whose action has not finished. */
+  running(): Approval[] {
+    return [...this.#entries.values()]
+      .filter((entry) => entry.running)
+      .map((entry) => entry.approval);
+  }
+
   /** The open ones still within both clocks' limits. Unlike `sweep`, it ends nothing. */
   peek(): Approval[] {
     const now = this.#clock.now().getTime();
