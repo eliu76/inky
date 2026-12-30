@@ -18,6 +18,7 @@ const LOOK_ALIKES = new RegExp(`[${LOOK_ALIKE}]`, 'g');
 // Written as folded text reads: lower case and without accents. Spaces are single.
 const PHRASES = new RegExp(
   [
+    // Codes, resets and first forms of the others.
     // English
     '(verification|security|sign[- ]?(in|on)|log[- ]?in|one[- ]?time|authentication|access|confirmation) ?-?(code|password|passcode|pin)',
     'passcode|\\botp\\b|\\b2fa\\b|two[- ]?factor|(two|2)[- ]step',
@@ -45,8 +46,60 @@ const PHRASES = new RegExp(
     "codice (di )?(verifica|sicurezza|accesso|conferma)|monouso|due fattori|recupero (dell'? ?)?account",
     'nuovo accesso|avviso di sicurezza|attivita sospetta|link magico',
     '(verifica|conferma) (il tuo|la tua) (indirizzo|account|e-?mail|identita)',
+
+    // Confirming or recovering an account, address or device.
+    '(confirm|verify|activate|secure|recover|restore|unlock) (your|the|my) ([\\w-]+ ){0,2}?(account(?! (number|balance))|e-?mail|identity|device)',
+    "(confirm|verify) it(['’]?s| was) you|get back into your ([\\w-]+ )?account",
+    '(bestae?tig(e|en)|verifizier(e|en)|aktivier(e|en)) (sie )?(deine?n?|ihre?n?) ([\\w-]+ ){0,2}?([\\w-]*konto(?!nummer|stand|auszug)|e-?mail|identitae?t|gerae?t)',
+    '(konto|zugang|zugriff)[^.!?]{0,30}wieder ?her',
+    '(konto|account|e-?mail(-adresse)?) bestae?tigen',
+    '(activer|confirmer|verifier|recuperer) (mon|votre|le|ton) ([\\w-]+ )?compte',
+    '(confirmar|verificar|activar) (la |tu |su )?cuenta',
+    "(conferma|verifica|attiva) (l['’] ?)?(account|e-?mail)\\b",
+    '(recuper(ez|er|e)|confirme[rz]?|verifie[rz]?|activez|validez) (votre|ton|mon) ([\\w-]+ )?(compte|identite|appareil)',
+    'verification de (votre|ton) (adresse (e-?mail|electronique)|compte|identite)',
+    '(recupera|verifica|confirma|activa|verifique|confirme|active)r? (tu|su) ([\\w-]+ ){0,2}?(cuenta|correo|identidad|dispositivo)',
+    '(recupera|verifica|conferma|attiva) (il tuo|la tua|il suo|la sua) ([\\w-]+ )?(account|identita|dispositivo|indirizzo e-?mail)',
+
+    // A new sign-in or device, "was this you?", a closed account.
+    "did you (just )?(log|sign)(ed)? ?(in|on)|(was|if) (this|that|it) (was )?(not )?you\\b|wasn['’]?t you",
+    '(used to|someone( has)?( just)?) (sign|log)(g?ed)? ?(in|on)|(sign|log)[- ]?in (happened|occurred)',
+    'unrecogni[sz]ed (device|sign|log)|account (was|has been) (locked|suspended|compromised)',
+    'waren sie das|warst du (das|es)|(neue[sn]?|unbekannte[sn]?) gerae?t|konto (wurde )?(gesperrt|angemeldet)',
+    '(unbekannte|ungewoe?hnliche)[rn]? (anmeld|login)',
+    "est-ce (bien )?vous\\b|n['’](etait|est) pas vous|nouvel appareil|connecte a votre compte",
+    'has sido tu\\b|fuiste tu\\b|ha sido usted|(nuevo dispositivo|dispositivo nuevo)|(iniciado sesion en|accedido a) (tu|su)',
+    'sei stato tu|eri tu\\b|nuovo dispositivo|accesso al (tuo|suo) account',
+
+    'approve (the|this|your) (sign|log)[- ]?in|(sign|log)[- ]?in (request|approval)|trying to (sign|log)[- ]?in',
+    'accessed from a new|locked your account|anmeldung (von|auf|mit) (einem )?(neuen|unbekannten)',
+    'reset instructions|password (assistance|help)',
+
+    // A link or button that signs in.
+    'access link|without (a|your) password|(one[- ](tap|click)|tap) to (sign|log)[- ]?in',
+    'lien pour vous (identifier|connecter)|enlace para (entrar|acceder)',
+    '(click|tap|press|use|follow|select)[^.!?]{0,40}(button|link)[^.!?]{0,40}to (securely )?(log|sign)[- ]?(in|on)',
+    'link to (securely )?(sign|log)[- ]?(in|on)',
+    '(klick|tipp|drueck)[^.!?]{0,60}(button|schaltflaeche|schaltflache|link|knopf)[^.!?]{0,40}(anzumelden|anmelden|einzuloggen|einloggen)',
+    '(anmelde|login)[- ]link',
+    '(cliquez|appuyez)[^.!?]{0,60}(bouton|lien)[^.!?]{0,40}(connecter|connexion)',
+    '(haz clic|haga clic|pulsa|pulse)[^.!?]{0,60}(boton|enlace)[^.!?]{0,40}(iniciar sesion|acceder)',
+    'enlace (para |de )?(iniciar sesion|inicio de sesion|acceso)',
+    '(fai clic|clicca|premi|tocca)[^.!?]{0,60}(pulsante|link|bottone)[^.!?]{0,40}acced',
+    'link (di |per )(accesso|accedere)',
+
+    // Bank numbers for one payment.
+    '\\b(ihre?|deine?|your) tan\\b|\\b(m|sms|push|photo|chip)-?tan\\b',
   ].join('|'),
 );
+
+/** A subject that asks for nothing but signing in. In a text, footers say the same. */
+const SIGN_IN_SUBJECT =
+  /^((sign|log)[- ]?in (to|for)\b|bei [\w.-]+ (anmelden|einloggen)\b|connectez-vous\b|inicia sesion\b|accedi a\b)/;
+
+/** How long a sign-in link stays good. Only beside words for signing in. */
+const EXPIRY =
+  /(expire|valid|gueltig|valable|caduca|expira|valido|scade)[^.!?]{0,20}\b\d+ ?min|\d+ minuten gue?ltig/;
 
 const PASSWORD = /password|passwort|kennwort|mot de passe|contrasena|parola d'ordine/g;
 const CHANGE =
@@ -55,7 +108,7 @@ const CHANGE =
 /** Google's form of a code, which needs no word beside it. */
 const GOOGLE_CODE = /\bg-\p{Nd}{4,8}/u;
 
-const CODE_WORD = /code|codigo|codice|\bkode?\b|\bpin\b|otp\b/g;
+const CODE_WORD = /code|codigo|codice|\bkode?\b|\bpin\b|otp\b|\btan\b|\bclave\b/g;
 
 const DIGITS = [
   '(?<!\\p{Nd})\\p{Nd}{4,8}(?!\\p{Nd})',
@@ -66,11 +119,10 @@ const DIGITS = [
 ].join('|');
 const NUMBER = new RegExp(DIGITS, 'u');
 
-/** In the folded text, with its capitals. Also capitals and digits mixed. */
-const CODE = new RegExp(
-  `${DIGITS}|(?<![A-Za-z0-9])(?=[A-Z]{0,7}[0-9])(?=[0-9]{0,7}[A-Z])[A-Z0-9]{6,8}(?![A-Za-z0-9])`,
-  'u',
-);
+/** Capitals and digits mixed, so for the folded text with its capitals. */
+const MIXED = '(?<![A-Za-z0-9])(?=[A-Z]{0,7}[0-9])(?=[0-9]{0,7}[A-Z])[A-Z0-9]{6,8}(?![A-Za-z0-9])';
+const MIXED_CODE = new RegExp(MIXED, 'u');
+const CODE = new RegExp(`${DIGITS}|${MIXED}`, 'u');
 
 const SIGN_IN = new RegExp(
   [
@@ -94,8 +146,10 @@ const NOT_A_CODE = new RegExp(
       '(?: \\d\\d?(?:st|nd|rd|th)?)?|©|\\(c\\)|copyright),? (?:de |del )?20\\d\\d(?!\\d)',
     '\\bzip:? ?\\d{5}(?!\\d)',
   ].join('|'),
-  'g',
+  'gi',
 );
+
+const blank = (text: string) => text.replace(NOT_A_CODE, (found) => ' '.repeat(found.length));
 
 /** NFKC and then without accents and unseen characters, spaces single. */
 const fold = (text: string) =>
@@ -117,18 +171,22 @@ function near(text: string, word: RegExp, other: RegExp, original = text, reach 
   return false;
 }
 
+const lowered = (folded: string) =>
+  folded.toLowerCase().replace(LOOK_ALIKES, (letter) => LATIN.charAt(LOOK_ALIKE.indexOf(letter)));
+
 export function isHeld(subject: string, text: string): boolean {
   if (text.length > MAX_LENGTH || subject.length > MAX_LENGTH) return true;
   const folded = fold(`${subject}\n${text}`);
-  const lower = folded
-    .toLowerCase()
-    .replace(LOOK_ALIKES, (letter) => LATIN.charAt(LOOK_ALIKE.indexOf(letter)));
-  const unexplained = lower.replace(NOT_A_CODE, (found) => ' '.repeat(found.length));
+  const lower = lowered(folded);
+  const unexplained = blank(lower);
   return (
     PHRASES.test(lower) ||
+    SIGN_IN_SUBJECT.test(lowered(fold(subject.slice(0, NEAR))).trimStart()) ||
     GOOGLE_CODE.test(lower) ||
     near(lower, PASSWORD, CHANGE) ||
     near(lower, CODE_WORD, CODE, folded) ||
-    near(unexplained, SIGN_IN, NUMBER, unexplained, SIGN_IN_NEAR)
+    near(lower, SIGN_IN, EXPIRY) ||
+    near(unexplained, SIGN_IN, NUMBER, unexplained, SIGN_IN_NEAR) ||
+    near(unexplained, SIGN_IN, MIXED_CODE, blank(folded), SIGN_IN_NEAR)
   );
 }
