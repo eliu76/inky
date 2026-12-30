@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { words } from '../src/gate/blocks/mail/consent.ts';
 import { checkFindings, type Finding } from '../src/gate/blocks/mail/findings.ts';
 import { isHeld } from '../src/gate/blocks/mail/held.ts';
+import { INTRO } from '../src/gate/blocks/mail/tab.ts';
 import { parseSettings } from '../src/gate/settings.ts';
 
 const file = (path: string) =>
@@ -27,6 +28,14 @@ describe('the guide for email', () => {
     const proposal = { action: 'read_email', address };
     const lines = words.details(proposal as never, {} as never, 'UTC', 4000)!;
     expect(guide).toContain(lines.map((line) => `    ${line}\n`).join(''));
+  });
+
+  test('quotes what the page and the question say', () => {
+    expect(flat).toContain(INTRO);
+    expect(flat).toContain('Suggested from an email. Inky cannot check who sent it.');
+    expect(file('src/gate/blocks/calendar/question.ts')).toContain(
+      'Inky cannot check who sent it.',
+    );
   });
 
   test('gives the policy lines as they ship', () => {

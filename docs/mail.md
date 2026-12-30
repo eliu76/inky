@@ -253,10 +253,11 @@ You should see `The gate is running.` Then restart the assistant as under "Resta
    You should see `Saved. Inky reads mail that arrives from now on, while you have its page open.`
    If the code ran out, send `mail` to get the notice again.
 2. Open the page (`pnpm run page-link`, see "Open it" in setup.md) and choose the tab `Mail`. It
-   shows mail that arrived after your yes. Each suggestion has a number, the sender, the subject and
-   the words it was taken from. The tab also says how many mails were left out and, when something
-   is wrong, what. These words stand at the top:
+   shows mail that arrived after your yes. At the top it says:
    `Found by an AI model in mail from other people. It can be wrong, and senders can be faked.`
+   Then a line such as `Read at 14:12. 3 mails looked through, 1 left out because it may hold a
+   sign-in code.`, and what is wrong or still waiting, if anything. Each suggestion has a number,
+   the sender, the mail's subject and the words it was taken from.
 3. To add number 3, write `add 3` to **Inky's** bot. You should see the usual question, with
    `Suggested from an email. Inky cannot check who sent it.` and a code. Nothing is added until you
    answer `yes` and the code.
@@ -266,7 +267,7 @@ if that time is over. Another event with no end gets 1 hour, and the question sa
 with no clear date or time, another time zone, or a time that is over is shown but cannot be added.
 A suggestion goes away when added, when you answer `no`, when its date has passed, or after 30 days.
 
-`stop` to Inky's bot stops the reading too.
+`stop` to Inky's bot stops the reading too, and takes the suggestions off the page until `start`.
 
 **If the sign-in ends** (you changed that account's password, removed the access, or it was unused
 for six months), get a new refresh token and run `pnpm run mail-secrets` again.
@@ -288,10 +289,18 @@ Ubuntu files). Keep its recovery key somewhere else than the computer.
 
 **Do not copy or send the key file**, and do not back it up beside `~/.inky`.
 
-**If the key file is lost,** the sealed things cannot be opened again: the sign-in, the AI key, your
-yes and the suggestions. Make a new client secret or client, a new refresh token and a new AI key,
-run `pnpm run mail-secrets`, restart Inky and answer the notice again. **Check this:** that
-`mail-secrets` then makes a new key file by itself.
+**If the key file is lost,** what it sealed cannot be opened again: the sign-in, the AI key, your
+yes and the suggestions. Inky then says that the key is gone and names files to delete (**Check
+this:** its words). With the gate stopped, delete them:
+
+    rm ~/.inky/state/mail-secrets
+
+Nothing is shown.
+
+    rm ~/.inky/state/mail.json
+
+Nothing is shown. Then make a new client secret or client, a new refresh token and a new AI key, run
+`pnpm run mail-secrets`, start Inky and answer the notice again.
 
 ## 5. Switch off and delete
 
@@ -303,15 +312,20 @@ Remove the `mail:` line, save and leave. Then restart Inky (see "Restarting Inky
 deletes the suggestions, its list of mails sent and your yes. The tab `Mail` is gone. It keeps only
 the next suggestion's number and the times of the last sends.
 
-The sign-in and the AI key stay until you delete them:
+The sign-in, the AI key and that rest stay until you delete them, in this order. Do it only after
+the restart above.
 
     rm ~/.inky/state/mail-secrets
 
 Nothing is shown.
 
-    rm ~/.config/inky/key
+    rm ~/.inky/state/mail.json
 
 Nothing is shown.
+
+    rm ~/.config/inky/key
+
+Nothing is shown. If a command says `No such file or directory`, that file was not there.
 
 Events you added stay in your calendar. Delete them there if you want.
 
