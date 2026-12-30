@@ -10,6 +10,23 @@ const MAX_WORDS = 80;
 const CURRENCIES = new Set(
   'USD EUR GBP CHF CAD AUD NZD JPY CNY HKD SGD SEK NOK DKK PLN CZK HUF INR BRL MXN ZAR'.split(' '),
 );
+/** The currencies a sign can stand for. Any other sign fits none. */
+const SIGNS = new Map([
+  ['$', 'USD CAD AUD NZD HKD SGD MXN'],
+  ['R$', 'BRL'],
+  ['€', 'EUR'],
+  ['£', 'GBP'],
+  ['¥', 'JPY CNY'],
+  ['₹', 'INR'],
+]);
+const SIGN = /(?<![A-Za-z])R\$|\p{Sc}/gu;
+/** Before a number: the sign next to it, and a minus that belongs to it. */
+const SIGN_BEFORE = /(?:(?<![A-Za-z])R\$|\p{Sc}) ?(?=[\p{Pd}−]?$)/u;
+const MINUS_BEFORE = /(?:(?<![\p{L}\p{N}])[\p{Pd}−](?:\p{Sc}|[A-Z]{3} ?)?|\p{Sc} ?[\p{Pd}−])$/u;
+const SIGN_AFTER = /^ ?(\p{Sc})/u;
+/** After a number: a minus, or a word or letter that multiplies it. */
+const CHANGES_AFTER =
+  /^(?:[\p{Pd}−](?![\p{L}\p{N}])|[ \p{Pd}]?(?:k|m|mm|mn|mio|b|bn|mrd|tsd|grand|thousand|[mb]illion(?:s|en)?|milliard(?:s|en?)?|tausend|mille|mil|mill[oó]n(?:es)?|milion[ei]|mila|miliard[oi])(?!\p{L}))/iu;
 
 const text = z.string().nullable();
 const ANSWER = z.strictObject({
@@ -59,20 +76,36 @@ function valueOf(written: string): number | undefined {
 const plain = (value: string) => value.replace(ALL_UNSEEN, '').replace(/\s+/g, ' ');
 
 /**
- * The matches of `pattern` that lie whole inside `words`, at each place where `words` stands in
- * `source`: so words cut out of a longer number do not make a shorter one.
+ * The matches of `pattern` in `source` that lie whole inside `words` at a place where `words`
+ * stands there, each with what is beside it: so words cut out of a longer number do not make a
+ * shorter one.
  */
-function whole(source: string, words: string, pattern: RegExp): string[] {
-  const found: string[] = [];
-  for (let at = source.indexOf(words); at >= 0; at = source.indexOf(words, at + 1)) {
-    const from = Math.max(0, at - 20);
-    const around = source.slice(from, at + words.length + 20);
-    for (const match of around.matchAll(pattern)) {
-      const start = from + match.index;
-      if (start >= at && start + match[0].length <= at + words.length) found.push(match[0]);
-    }
-  }
-  return found;
+function whole(source: string, words: string, pattern: RegExp) {
+  return [...source.matchAll(pattern)].flatMap(({ 0: written, index }) => {
+    const end = index + written.length;
+    const at = source.indexOf(words, Math.max(0, end - words.length));
+    if (at < 0 || at > index) return [];
+    const before = source.slice(Math.max(0, index - 20), index);
+    return [{ written, before, after: source.slice(end, end + 20) }];
+  });
+}
+
+const fits = (sign: string, currency: string) =>
+  SIGNS.get(sign.normalize('NFKC'))?.includes(currency) === true;
+
+/** True if the number there is `value` in `currency`: not less than zero and not a multiple. */
+function isAmount(
+  { written, before, after }: ReturnType<typeof whole>[number],
+  value: number,
+  currency: string,
+): boolean {
+  const signs = [SIGN_BEFORE.exec(before)?.[0].trim(), SIGN_AFTER.exec(after)?.[1]];
+  return (
+    valueOf(written) === value &&
+    signs.every((sign) => sign === undefined || fits(sign, currency)) &&
+    !MINUS_BEFORE.test(before) &&
+    !CHANGES_AFTER.test(after)
+  );
 }
 
 function twelveMonthsOn(today: string): string {
@@ -97,11 +130,13 @@ function checked(read: Read, sources: string[], today: string): Finding | undefi
     const value = AMOUNT.test(amount) ? Number(amount) : 0;
     if (value === 0) return;
     if (currency === null || !CURRENCIES.has(currency) || OTHER_DIGIT.test(words)) return;
-    if (!inWords(NUMBER).some((written) => valueOf(written) === value)) return;
+    if (!(words.match(SIGN) ?? []).every((sign) => fits(sign, currency!))) return;
+    if (!inWords(NUMBER).some((number) => isAmount(number, value, currency!))) return;
   }
 
   const day = Number(date?.slice(8));
-  const workedOut = date !== null && !inWords(DAY_LIKE).some((written) => Number(written) === day);
+  const workedOut =
+    date !== null && !inWords(DAY_LIKE).some(({ written }) => Number(written) === day);
   return { ...read, end, currency, workedOut };
 }
 

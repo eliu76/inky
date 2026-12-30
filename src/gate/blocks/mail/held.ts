@@ -5,6 +5,8 @@
 const MAX_LENGTH = 200_000;
 /** How far a word may stand from what makes it suspect. */
 const NEAR = 60;
+/** The same for words for signing in: less, as ordinary mail has them in its footer. */
+const SIGN_IN_NEAR = 28;
 /** Room for the number itself, so that one that starts in reach is seen whole. */
 const ROOM = 12;
 
@@ -55,18 +57,44 @@ const GOOGLE_CODE = /\bg-\p{Nd}{4,8}/u;
 
 const CODE_WORD = /code|codigo|codice|\bkode?\b|\bpin\b|otp\b/g;
 
-/** In the folded text, with its capitals. */
+const DIGITS = [
+  '(?<!\\p{Nd})\\p{Nd}{4,8}(?!\\p{Nd})',
+  // Split in two, in pairs or into single digits.
+  '(?<!\\p{Nd})\\p{Nd}{3}[ \\p{Pd}_·.]\\p{Nd}{3}(?!\\p{Nd})',
+  '(?<!\\p{Nd})\\p{Nd}{2}(?:[ \\p{Pd}_·]\\p{Nd}{2}){1,2}(?!\\p{Nd})',
+  '(?<!\\p{Nd})\\p{Nd}(?:[ \\p{Pd}_·]\\p{Nd}){3}',
+].join('|');
+const NUMBER = new RegExp(DIGITS, 'u');
+
+/** In the folded text, with its capitals. Also capitals and digits mixed. */
 const CODE = new RegExp(
-  [
-    '(?<!\\p{Nd})\\p{Nd}{4,8}(?!\\p{Nd})',
-    // Split in two, in pairs or into single digits.
-    '(?<!\\p{Nd})\\p{Nd}{3}[ \\p{Pd}_·.]\\p{Nd}{3}(?!\\p{Nd})',
-    '(?<!\\p{Nd})\\p{Nd}{2}(?:[ \\p{Pd}_·]\\p{Nd}{2}){1,2}(?!\\p{Nd})',
-    '(?<!\\p{Nd})\\p{Nd}(?:[ \\p{Pd}_·]\\p{Nd}){3}',
-    // Capitals and digits mixed.
-    '(?<![A-Za-z0-9])(?=[A-Z]{0,7}[0-9])(?=[0-9]{0,7}[A-Z])[A-Z0-9]{6,8}(?![A-Za-z0-9])',
-  ].join('|'),
+  `${DIGITS}|(?<![A-Za-z0-9])(?=[A-Z]{0,7}[0-9])(?=[0-9]{0,7}[A-Z])[A-Z0-9]{6,8}(?![A-Za-z0-9])`,
   'u',
+);
+
+const SIGN_IN = new RegExp(
+  [
+    '\\b(?:log|sign)(?:s|g?ed|g?ing)?[- ]?(?:in|on)(?:to)?\\b|authenticat|verif',
+    'anmeld|anzumelden|einlogg|einzulogg|\\blogg(?:e|en|t)\\b|melden? (?:sie )?(?:sich|dich)\\b',
+    'connexion|connect(?:e|er|ez)\\b|identifiez',
+    'iniciar? (?:de )?sesion|inicio de sesion|\\bingres(?:a|ar|e)\\b|acced(?:a|e|er|i|ere)\\b',
+    '\\bacces(?:s?o)\\b|autentic',
+  ].join('|'),
+  'g',
+);
+
+/** Numbers of ordinary mail: amounts, dates, a ZIP. Only beside words for signing in. */
+const NOT_A_CODE = new RegExp(
+  [
+    '(?:[$€£¥₹]|\\b(?:usd|eur|gbp|chf)\\b) ?\\d+(?:[.,]\\d+)*',
+    '(?<![\\d.,])\\d+(?:[.,]\\d{3})*(?:[.,]\\d\\d(?![.,]?\\d)| ?(?:[$€£¥₹]|(?:usd|eur|gbp|chf)\\b))',
+    '(?<!\\d)(?:\\d\\d?([./-])\\d\\d?\\1(?:19|20)\\d\\d|20\\d\\d-\\d\\d-\\d\\d)(?!\\d)',
+    // A year after a month, also with the day between, or after a copyright sign.
+    '(?:\\b(?:jan|feb|fev|mar|apr|avr|abr|may|mai|mag|jun|jui|giu|jul|lug|aug|aou|ago|sep|set|oct|okt|ott|nov|dec|dez|dic|ene|gen)[a-z]*\\.?' +
+      '(?: \\d\\d?(?:st|nd|rd|th)?)?|©|\\(c\\)|copyright),? (?:de |del )?20\\d\\d(?!\\d)',
+    '\\bzip:? ?\\d{5}(?!\\d)',
+  ].join('|'),
+  'g',
 );
 
 /** NFKC and then without accents and unseen characters, spaces single. */
@@ -76,13 +104,13 @@ const fold = (text: string) =>
     .replace(/[\p{M}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
     .replace(/[\s\p{Cc}]+/gu, ' ');
 
-/** True if some `word` has `other` within `NEAR` characters before or after it. */
-function near(text: string, word: RegExp, other: RegExp, original = text): boolean {
+/** True if some `word` has `other` within `reach` characters before or after it. */
+function near(text: string, word: RegExp, other: RegExp, original = text, reach = NEAR): boolean {
   for (const { 0: found, index } of text.matchAll(word)) {
     const end = index + found.length;
     const around = [
-      original.slice(Math.max(0, index - NEAR - ROOM), index),
-      original.slice(end, end + NEAR + ROOM),
+      original.slice(Math.max(0, index - reach - ROOM), index),
+      original.slice(end, end + reach + ROOM),
     ];
     if (around.some((part) => other.test(part))) return true;
   }
@@ -95,10 +123,12 @@ export function isHeld(subject: string, text: string): boolean {
   const lower = folded
     .toLowerCase()
     .replace(LOOK_ALIKES, (letter) => LATIN.charAt(LOOK_ALIKE.indexOf(letter)));
+  const unexplained = lower.replace(NOT_A_CODE, (found) => ' '.repeat(found.length));
   return (
     PHRASES.test(lower) ||
     GOOGLE_CODE.test(lower) ||
     near(lower, PASSWORD, CHANGE) ||
-    near(lower, CODE_WORD, CODE, folded)
+    near(lower, CODE_WORD, CODE, folded) ||
+    near(unexplained, SIGN_IN, NUMBER, unexplained, SIGN_IN_NEAR)
   );
 }

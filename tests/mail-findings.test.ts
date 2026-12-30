@@ -180,6 +180,90 @@ describe('what the reader returns (R74)', () => {
     expect(amountIn(from, amount, text)).toBe(false);
   });
 
+  const paid = (from: string, currency: string, amount = '64', text = from) =>
+    kept({ words: from, amount, currency, date: null }, text);
+
+  test.each([
+    ['€64', 'USD'],
+    ['64 €', 'USD'],
+    ['$64', 'EUR'],
+    ['$64', 'GBP'],
+    ['$64', 'BRL'],
+    ['R$ 64', 'USD'],
+    ['£64', 'EUR'],
+    ['¥64', 'USD'],
+    ['₹64', 'USD'],
+    ['₩64', 'USD'],
+    ['＄64', 'EUR'],
+    ['€59 ($64)', 'EUR'],
+    ['Total in €: 64', 'USD'],
+  ])('a sign that contradicts: %s as %s', (from, currency) =>
+    expect(paid(from, currency)).toBe(false),
+  );
+
+  test.each<[string, string]>([
+    ...'USD CAD AUD NZD HKD SGD MXN'.split(' ').map((c): [string, string] => ['$64', c]),
+    ['US$ 64', 'USD'],
+    ['R$ 64', 'BRL'],
+    ['€64', 'EUR'],
+    ['£64', 'GBP'],
+    ['¥64', 'JPY'],
+    ['￥64', 'CNY'],
+    ['₹64', 'INR'],
+    ['64 CHF', 'CHF'],
+  ])('a sign that fits: %s as %s', (from, currency) => expect(paid(from, currency)).toBe(true));
+
+  test.each(['€64', '€ 64', '64 €'])('a sign cut off the words still counts: %s', (text) => {
+    expect(paid('64', 'USD', '64', text)).toBe(false);
+  });
+
+  test.each([
+    ['-$64', '64'],
+    ['$-64', '64'],
+    ['−64 USD', '64'],
+    ['USD -64.00', '64'],
+    ['–$64', '64'],
+    ['64.00- USD', '64'],
+    ['$2 million', '2'],
+    ['$2k', '2'],
+    ['$2 K', '2'],
+    ['$2M', '2'],
+    ['2 Mio. $', '2'],
+    ['$2 bn', '2'],
+    ['$2-million', '2'],
+    ['2 Mrd $', '2'],
+    ['2 Tsd. $', '2'],
+    ['$2 thousand', '2'],
+    ['2 millions $', '2'],
+    ['2 millones $', '2'],
+    ['2 millón $', '2'],
+    ['2 milioni $', '2'],
+    ['2 mila $', '2'],
+    ['$2 grand', '2'],
+  ])('%j is not an amount of %s', (from, amount) => {
+    expect(paid(from, 'USD', amount)).toBe(false);
+  });
+
+  test.each([
+    ['$64', '-$64'],
+    ['64', '-64'],
+    ['$2', '$2 million'],
+    ['2', '$2k'],
+  ])('%j cut out of %j is none either', (from, text) => {
+    expect(paid(from, 'USD', from.replace('$', ''), text)).toBe(false);
+  });
+
+  test.each([
+    'Rent - $64',
+    'Rent: $64 monthly',
+    '$64 min. payment',
+    'Invoice INV-7: $64',
+    '2026-64 $',
+    'CHF 64.-',
+  ])('%j is an amount of 64', (from) => {
+    expect(paid(from, from.startsWith('CHF') ? 'CHF' : 'USD')).toBe(true);
+  });
+
   test.each(['\u202E', '\u200B', '\u0007', '\u2028'])('words with the unseen %j', (unseen) => {
     const from = `pay ${unseen}64.00`;
     expect(amountIn(from, '64.00')).toBe(false);
@@ -209,12 +293,12 @@ describe('what the reader returns (R74)', () => {
   });
 
   test('a mail of 200,000 characters does not take long', () => {
-    for (const piece of ['1', '1 ', '1,', ' ', '1 234 ']) {
+    for (const piece of ['1', '1 ', '1,', ' ', '1 234 ', '-$1k ']) {
       const text = piece.repeat(200_000 / piece.length);
       const findings = Array(3).fill({ ...bill, words: text.slice(0, 80), amount: '1' });
       const start = performance.now();
       checkFindings({ findings }, { subject: text, text }, now, zone);
-      expect(performance.now() - start).toBeLessThan(1000);
+      expect(performance.now() - start).toBeLessThan(500);
     }
   });
 });

@@ -2,6 +2,7 @@
 // (R74.4, R76.3). The sender's name is the sender's own choice.
 
 import { addDays, atTime, DAY_MS, formatRfc3339 } from '../../../time.ts';
+import type { Draft } from '../../block.ts';
 import { tappable } from '../../message.ts';
 import type { Finding } from './findings.ts';
 
@@ -11,7 +12,6 @@ const MAX_CHECKED = 1000;
 const HIDDEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 const HOUR = DAY_MS / 24;
 
-export type Draft = { title: string; start: string; end: string; assumedEnd: boolean };
 export type NotAddable = { why: 'no_date' | 'no_time' | 'other_zone' | 'over' };
 
 /** One line of at most `MAX_NAME` characters, with nothing in it that a chat makes tappable. */
