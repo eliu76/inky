@@ -1765,9 +1765,9 @@ Only Q28, as already asked: the line `send_event_reminder: allow   # before an e
 //                 (rejects false only if certainly not sent; never resends); textOf(response, maxBytes)
 // google/signin.ts  new GoogleSignIn({credentials, tokenUrl, clock, timeoutMs, beforeRequest}).token(): Promise<string>; forget()  close(): void (ends a refresh under way)
 // google/mcp.ts     new McpClient({url, signIn, tools, beforeRequest, timeoutMs, maxBytes, maxMarks})
-//                   call(tool, args, {writes, allowOnce}): Promise<unknown>; close()
+//                   call(tool, args, {writes, allowOnce?: () => void}): Promise<unknown>; close()
 type GoogleErrorKind = 'unreachable'|'auth_expired'|'try_again'|'turned_down'|'too_large'|'needs_approval'|'tool_failed'|'unknown_result';
-// calendar/types.ts  write options gain confirmed?: boolean (true only after the user's "yes");
+// calendar/types.ts  write options gain confirmed?: () => void (given by the gate alone after the user's "yes"; it repeats the last look right before a form is answered, and throws if the change may not go out);
 //                    CalendarErrorKind and Failure gain 'needs_approval'; StoppedError gains nothingDone?: boolean
 // gate/send.ts       Ruled and Prepared 'send' gain again?: () => Promise<GateResponse | null>  (null: go on)
 // end state (CM7):   NewEvent has no id; patchEventTime/deleteEvent have no ifMatch; CalEvent has no etag
