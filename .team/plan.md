@@ -1945,7 +1945,7 @@ Real use needs all of: `mail:` in the settings, the sealed secrets (only the use
 | 1 | **T94** `blocks/mail/{held,findings,title}.ts` + tests | 18.7 texts; A78, A79, A80 |
 | 1 | **T95** `mail/{gmail,anthropic,sealed}.ts`, `google/signin.ts` (`account()`), `tests/boundary.test.ts` + tests on loopback | R71.3, R71.5; exact requests; no form answered; scope and address refusals; `anthropic.ts` imports only `google/http.ts`, `zod`, types (new rule, R73.1); calendar tests unchanged |
 | 2 | **T96** `blocks/mail/{round,suggestions,tab,add}.ts` (after T92-T94) | R71.4, R73.3-5, R75, R76.1, R76.4, R78; restart during a call, 1,000 mails, "stop" at each request |
-| 2 | **T97** `blocks/calendar/{from-outside,approved,perform,question,undo-store,page,read,carry-out,index}.ts` (after T93) | R76.2, R76.3, R77.2; phrase absent from every assistant operation, also overlaps and undo |
+| 2 | **T97** `blocks/calendar/{from-outside,approved,perform,question,undo-store,page,read,carry-out,index,operations,overlaps,again}.ts` (after T93) | R76.2, R76.3, R77.2; phrase absent from every assistant operation, also overlaps and undo |
 | 2 | **T98** `gate/connect.ts`, `main.ts` (`mail-secrets`), `package.json`, `.gitignore`, `.env.example` (name only if any), `nanoclaw/instructions.md` (after T93, T95) | off constructs nothing; missing secrets say which, never a value; R77.3 |
 | 3 | **T99** `tests/attacks/a75-a85.test.ts`, `harness.ts`, `scripts/attacks.ts`, `attacks-report.test.ts` (74 to 85) | A75-A85 and the permitted case, `add` to event |
 | 3 | **T100** `docs/`: second account, forwarding, what not to forward, deleting, privacy and Limited Use text, the injection guard and its limits; 50 made-up mails | U16 can start |
