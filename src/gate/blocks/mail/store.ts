@@ -102,8 +102,8 @@ export function keep(state: MailState, { mails, arrived, threads }: Tables): voi
 
 /** Keeps the newest of each: all are in the order they came. */
 function bounded<T extends z.infer<typeof inner>>(state: T): T {
-  const held = Object.keys(state.mails).filter((id) => state.mails[id] === 'held');
-  const gone = new Set(held.slice(0, -MAX_HELD));
+  const held = Object.entries(state.mails).filter(([, is]) => is === 'held');
+  const gone = new Set(held.slice(0, -MAX_HELD).map(([id]) => id));
   const without = <V>(table: Record<string, V>) =>
     Object.fromEntries(Object.entries(table).filter(([id]) => !gone.has(id)));
   return {
