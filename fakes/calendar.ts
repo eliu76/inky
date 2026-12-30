@@ -39,7 +39,7 @@ export type SeedEvent = Partial<CalEvent> & Pick<CalEvent, 'id' | 'start' | 'end
 
 /** Without what a connection is only told, and sends to no service. */
 const asSent = <T extends object>(options: T) => {
-  const { confirmed: _, ...sent } = options as T & { confirmed?: boolean };
+  const { confirmed: _, ...sent } = options as T & { confirmed?: () => void };
   return sent;
 };
 

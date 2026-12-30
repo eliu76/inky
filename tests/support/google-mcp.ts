@@ -12,9 +12,9 @@ import { GoogleSignIn } from '../../src/google/signin.ts';
 const TOOLS = ['list_events', 'get_event', 'create_event', 'update_event', 'delete_event'];
 export const ARGS = { eventId: 'abc123', calendarId: 'primary', notificationLevel: 'NONE' };
 export const OUTPUT = { id: 'abc123' };
-export const READ = { writes: false, allowOnce: false };
-export const WRITE = { writes: true, allowOnce: false };
-export const ALLOWED = { writes: true, allowOnce: true };
+export const READ = { writes: false };
+export const WRITE = { writes: true };
+export const ALLOWED = { writes: true, allowOnce: () => {} };
 
 export class Stop extends Error {}
 

@@ -45,8 +45,12 @@ export type NewEvent = Pick<
 
 export type SendUpdates = 'all' | 'none';
 
-/** `confirmed` is true only after the user's "yes" to this very change. */
-export type WriteOptions = { sendUpdates: SendUpdates; confirmed?: boolean };
+/**
+ * The gate alone gives `confirmed`, for a change the user said "yes" to. A connection calls it
+ * synchronously right before it answers its service's own approval form, and sends no answer if it
+ * throws. Without it no form is answered.
+ */
+export type WriteOptions = { sendUpdates: SendUpdates; confirmed?: () => void };
 
 export type ListQuery = { timeMin: string; timeMax: string; pageToken?: string };
 export type ListPage = { events: CalEvent[]; nextPageToken?: string };

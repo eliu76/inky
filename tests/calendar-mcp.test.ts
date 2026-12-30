@@ -2,6 +2,8 @@
 // Nothing here shows what Google itself does.
 
 import { describe, expect, test } from 'vitest';
+import { FakeClock } from '../fakes/clock.ts';
+import { answerWith, approvalForm, toolOutput } from '../fakes/google-mcp.ts';
 import {
   all,
   answer,
@@ -135,11 +137,10 @@ describe("Google's own approval", () => {
   const seed = () =>
     env.calendar.seed({ id: 'abc123', start: { dateTime: START }, end: { dateTime: END } });
 
-  test.each([undefined, false])('is not given when confirmed is %s', async (confirmed) => {
+  test('is not given to a write without `confirmed`', async () => {
     seed();
     env.fake.askNext();
-    const options = { ...none, confirmed };
-    expect(await failure(connect().deleteEvent('abc123', options))).toBe('needs_approval');
+    expect(await failure(connect().deleteEvent('abc123', none))).toBe('needs_approval');
     expect(env.fake.requests).toHaveLength(1);
     expect(env.calendar.events()).toMatchObject([{ status: 'confirmed' }]);
   });
@@ -147,9 +148,41 @@ describe("Google's own approval", () => {
   test('is given for a change the user said yes to', async () => {
     seed();
     env.fake.askNext();
-    await connect().deleteEvent('abc123', { ...none, confirmed: true });
+    const sentAtTheLook: number[] = [];
+    const confirmed = () => void sentAtTheLook.push(env.fake.requests.length);
+    await connect().deleteEvent('abc123', { ...none, confirmed });
+    // Asked once, when the form is there and its answer is not.
+    expect(sentAtTheLook).toEqual([1]);
     expect(env.fake.requests).toHaveLength(2);
     expect(env.calendar.events()).toMatchObject([{ status: 'cancelled' }]);
+  });
+
+  test('is asked for after the last wait before the answer, a new token included', async () => {
+    seed();
+    const clock = new FakeClock();
+    env.fake.next((response, request) => {
+      clock.advance(3_600_000);
+      answerWith(approvalForm())(response, request);
+    });
+    const done = toolOutput({ id: 'abc123' });
+    env.fake.next(answerWith(done));
+    let refreshes = 0;
+    const confirmed = () => void (refreshes = env.fake.refreshes.length);
+    await connect({ clock }).deleteEvent('abc123', { ...none, confirmed });
+    expect(refreshes).toBe(2);
+  });
+
+  test('is not given if `confirmed` throws, and that error is passed on', async () => {
+    seed();
+    env.fake.askNext();
+    const no = new Error('no longer');
+    const confirmed = () => {
+      throw no;
+    };
+    await expect(connect().deleteEvent('abc123', { ...none, confirmed })).rejects.toBe(no);
+    expect(no).toMatchObject({ nothingDone: true });
+    expect(env.fake.requests).toHaveLength(1);
+    expect(env.calendar.events()).toMatchObject([{ status: 'confirmed' }]);
   });
 
   test('is never given for a read', async () => {

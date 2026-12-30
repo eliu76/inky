@@ -52,8 +52,11 @@ export type McpClientOptions = {
 export type McpCall = {
   /** True if the tool can change something. */
   writes: boolean;
-  /** True to answer an approval form with "once". */
-  allowOnce: boolean;
+  /**
+   * With it, an approval form is answered with "once". It is called synchronously right before
+   * that answer is sent, which what it throws prevents.
+   */
+  allowOnce?: () => void;
 };
 
 const message = z.object({
@@ -207,8 +210,8 @@ export class McpClient {
 
   /**
    * The output of the tool: an object that nothing is known about yet. A call that Google answers
-   * with a form has done nothing. If what `beforeRequest` throws then keeps the answer from being
-   * sent, it is marked `nothingDone`.
+   * with a form has done nothing. If what `allowOnce` or `beforeRequest` throws then keeps the
+   * answer from being sent, it is marked `nothingDone`.
    */
   async call(
     tool: string,
@@ -219,11 +222,11 @@ export class McpClient {
     // A copy, so that a form's answer goes with exactly what was first sent.
     const params = { name: tool, arguments: structuredClone(args), _meta: CLIENT_META };
 
-    let found = await this.#ask(params, writes, false);
+    let found = await this.#ask(params, writes);
     if ('form' in found) {
       const approval = allowOnce ? approvalOf(found.form) : undefined;
       if (!approval) throw new GoogleError('needs_approval');
-      found = await this.#ask({ ...params, ...approval }, writes, true);
+      found = await this.#ask({ ...params, ...approval }, writes, allowOnce);
     }
     if ('form' in found) throw new GoogleError('needs_approval');
     if ('refused' in found) throw new GoogleError(found.refused);
@@ -237,17 +240,18 @@ export class McpClient {
     for (const request of this.#open) request.destroy();
   }
 
-  /** One request, after a token refresh if one is needed. */
-  async #ask(params: { name: string }, writes: boolean, answersForm: boolean): Promise<Found> {
+  /** One request, after a token refresh if one is needed. `allowOnce`: it answers a form. */
+  async #ask(params: { name: string }, writes: boolean, allowOnce?: () => void): Promise<Found> {
     const id = ++this.#id;
     let token: string;
     try {
       token = await this.#signIn.token();
       if (this.#closed) throw new GoogleError('unreachable');
-      // No `await` between this and the send.
+      // No `await` between these and the send.
+      allowOnce?.();
       this.#beforeRequest();
     } catch (error) {
-      if (answersForm && error instanceof Error && !(error instanceof GoogleError)) {
+      if (allowOnce && error instanceof Error && !(error instanceof GoogleError)) {
         Object.assign(error, { nothingDone: true });
       }
       throw error;

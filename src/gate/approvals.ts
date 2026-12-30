@@ -168,6 +168,13 @@ export class Approvals {
     return true;
   }
 
+  /** Why the time of an approval is over now, if it is, also for one that counts as sent. */
+  overdue(code: string): Lapse['why'] | undefined {
+    const entry = this.#entries.get(code);
+    if (!entry) return 'expired';
+    return lapsed(entry.approval, this.#clock.now().getTime(), this.#clock.monotonicMs());
+  }
+
   finish(code: string): void {
     const entry = this.#entries.get(code);
     if (entry) entry.running = false;

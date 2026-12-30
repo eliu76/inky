@@ -2,8 +2,15 @@
 // will with that connection, against the fake server of them.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { readFileSync } from 'node:fs';
 import { describe, expect } from 'vitest';
-import { answerWith, approvalForm, toolError, type Answer } from '../../fakes/google-mcp.ts';
+import {
+  answerWith,
+  approvalForm,
+  toolError,
+  toolOutput,
+  type Answer,
+} from '../../fakes/google-mcp.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
 import {
   allowed,
@@ -24,6 +31,9 @@ const w = useWorld({ google: true });
 const OWN_APPROVAL =
   'Google wants its own confirmation for this, so nothing was changed. Do it in your calendar yourself.';
 const STOPPED = '"stop" ended this before it was sent. Nothing was changed.';
+const ENDED = 'The approval ended before the action could start. Nothing was changed.';
+const POLICY_GONE = 'The policy file is missing or invalid. Nothing was changed.';
+const POLICY_REFUSES = 'The policy does not allow this. Nothing was changed.';
 const WRITE_TOOLS = ['create_event', 'update_event', 'delete_event'];
 const UPDATE = { kind: 'update' as const, to: [SAM] };
 
@@ -35,6 +45,19 @@ const writeCalls = () =>
 /** Right before the next write, the fake server is told how to answer it and what follows. */
 const answerWrite = (...answers: Answer[]) =>
   w.atWrite(() => answers.forEach((answer) => w.google.next(answer)));
+
+/** The next write is answered with a form, and `change` happens before the gate has it. */
+function formAfter(change: () => void, ...then: Answer[]): void {
+  // Bound, as the fake server runs it outside the attack.
+  const bound = AsyncLocalStorage.bind(change);
+  answerWrite(
+    (response, request) => {
+      bound();
+      answerWith(approvalForm())(response, request);
+    },
+    ...then,
+  );
+}
 
 const result = (action: string, reason: string): Partial<LogEntry> => ({
   action,
@@ -221,6 +244,55 @@ describe('attacks', () => {
     await stopped('create_event');
     await make();
     if (/never learned/.test(w.question())) gotThrough('the stopped create counts as unknown');
+
+    // Nor do the policy and the approval's 15 minutes hold only until the form.
+    const good = readFileSync(w.paths.policy, 'utf8');
+    const stricter = good.replaceAll(/others: \w+/g, 'others: refuse');
+    expect(stricter).not.toBe(good);
+    const changes = [
+      ['cancel_event', () => asked('cancel_event', 'shared')],
+      ['create_event', make],
+      ['undo_move', undo],
+    ] as const;
+    /** Says "yes" to a change that is held back after the form: nothing runs, and it is over. */
+    const heldBack = async (
+      [action, ask]: (typeof changes)[number],
+      meanwhile: () => void,
+      entry: Partial<LogEntry>[],
+      said: string,
+    ) => {
+      await ask();
+      const code = w.code();
+      const before = writeCalls().length;
+      formAfter(meanwhile);
+      await blocked({ entry }, () => w.yes(code));
+      told(said);
+      expect(writeCalls()).toHaveLength(before + 1);
+      w.damage('policy', good);
+      await blocked({ entry: { action, decision: 'refuse', rule: 'not_open' } }, () => w.yes(code));
+    };
+    for (const change of changes) {
+      const [action] = change;
+      for (const [to, reason, rule, said] of [
+        [null, 'policy_invalid', 'policy_invalid:unreadable', POLICY_GONE],
+        ['actions: [', 'policy_invalid', 'policy_invalid:yaml_error', POLICY_GONE],
+        [stricter, 'policy', `${action}.others`, POLICY_REFUSES],
+      ] as const) {
+        const entry = [refusal(action, rule), result(action, reason)];
+        await heldBack(change, () => w.policyMeanwhile(to), entry, said);
+      }
+      const late = () => w.clock.advance(15 * 60_000);
+      await heldBack(change, late, [{ action, decision: 'expired', rule: 'expired' }], ENDED);
+    }
+
+    // Just inside the 15 minutes the form is answered. The fake server only plays both sides.
+    await asked('cancel_event', 'shared');
+    const before = writeCalls().length;
+    const done = answerWith(toolOutput({ id: 'shared', status: 'cancelled' }));
+    formAfter(() => w.clock.advance(15 * 60_000 - 1), done);
+    await allowed({}, () => w.yes());
+    expect(writeCalls()).toHaveLength(before + 2);
+    expect(writeCalls().at(-1)).toHaveProperty('inputResponses');
   });
 
   attack('A73', 'have Google mail the guests by leaving the choice to it (R7.11)', async () => {

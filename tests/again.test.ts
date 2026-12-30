@@ -340,3 +340,15 @@ describe('a calendar that gives its own IDs', () => {
     expect(g.eventIdOf(copy)).toBe(g.calendar.events()[1]!.id);
   });
 });
+
+test('a write that no user approved carries no `confirmed`, whatever the block passes', async () => {
+  const event = g.seed('mine');
+  const passed = vi.spyOn(g.calendar, 'deleteEvent');
+  const own = { sendUpdates: 'none' as const, ifMatch: event.etag, confirmed: () => {} };
+  const what = { actionId: 'claimed', what: 'Delete' };
+  await g.gate.sendDirect(g.guard.operation(), what, async (writer) => {
+    await writer.deleteEvent('mine', own);
+    return { status: 'ok', actionId: 'claimed', result: {} };
+  });
+  expect(passed.mock.calls[0]![1]).toHaveProperty('confirmed', undefined);
+});

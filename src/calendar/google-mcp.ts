@@ -285,7 +285,7 @@ export class GoogleCalendarMcp implements CalendarConnection {
   // Internals.
 
   #read<T extends z.ZodType>(tool: string, args: Record<string, unknown>, schema: T) {
-    return this.#call(tool, args, schema, { writes: false, allowOnce: false });
+    return this.#call(tool, args, schema, { writes: false });
   }
 
   /** Every write says who gets Google's mail: a call that does not say sends it to all. */
@@ -296,7 +296,7 @@ export class GoogleCalendarMcp implements CalendarConnection {
     schema: T,
   ) {
     const notificationLevel = sendUpdates === 'all' ? 'ALL' : 'NONE';
-    const how = { writes: true, allowOnce: confirmed === true };
+    const how = { writes: true, allowOnce: confirmed };
     return this.#call(tool, { ...args, notificationLevel }, schema, how);
   }
 
