@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { order } from '../fakes/mail.ts';
+import { MailError } from '../src/mail/types.ts';
 import { recordOf } from '../src/gate/blocks/mail/consent.ts';
 import { example, shipped, withMail } from './support/mail-gate.ts';
 import { bill, billMail, DAY, mailReading, MINUTE, WORDS } from './support/mail-reading.ts';
@@ -415,5 +416,65 @@ describe('nothing of a mail leaves but to the reader and the tab (R78.2)', () =>
     await w.look();
     expect(numbers()).toHaveLength(1);
     expect(w.state.gate.openApprovals()).toEqual([]);
+  });
+});
+
+describe('what one conversation or a flood cannot do', () => {
+  const failing = (...subjects: string[]) => {
+    const threads = subjects.map((subject) => w.box.add({ subject }).threadId);
+    const read = w.box.read.bind(w.box);
+    w.box.read = async (thread) => {
+      const mails = await read(thread);
+      if (threads.includes(thread)) throw new MailError('unreachable', true);
+      return mails;
+    };
+  };
+
+  test('a conversation that always times out does not hold the others back', async () => {
+    mails(2);
+    failing('hangs');
+    await w.look();
+    expect(sent().sort()).toEqual(names(2));
+    expect(tab()).toContain('could not be reached');
+    w.clock.advance(16 * MINUTE);
+    mails(1, 3);
+    await w.look(false);
+    expect(sent().sort()).toEqual(names(3));
+  });
+
+  test('a mailbox that answers no reading is left after three', async () => {
+    failing('a', 'b', 'c', 'd', 'e');
+    await w.look();
+    expect(w.box.requests).toHaveLength(4);
+    expect(tab()).toContain('could not be reached');
+  });
+
+  test('the record keeps the newest and stays readable', () => {
+    const record = recordOf(w.record, w.connection);
+    const state = record.load();
+    const long = (length: number) => '\u0001'.repeat(length);
+    for (let number = 1; number <= 1800; number++) {
+      state.suggestions.push({
+        ...{ number, at: 1, kind: 'bill', date: null, start: null, end: null },
+        ...{ amount: null, currency: null, otherZone: false, words: long(80), workedOut: false },
+        ...{ from: long(320), fromName: long(1000), subject: long(200) },
+      });
+    }
+    for (let n = 0; n < 30_000; n++) {
+      const id = String(n).padStart(64, '0');
+      state.mails[id] = 'held';
+      (state.arrived ??= {})[id] = 1;
+      state.threads[id] = id;
+    }
+    state.mails['sent'] = 'lost';
+    record.save(state);
+    const kept = record.load();
+    expect(kept.damaged).toBeUndefined();
+    expect(kept.suggestions.map(({ number }) => number).at(-1)).toBe(1800);
+    expect(kept.suggestions).toHaveLength(200);
+    expect(kept.mails['sent']).toBe('lost');
+    expect(Object.keys(kept.mails)).toHaveLength(5001);
+    expect(Object.keys(kept.arrived!)).toHaveLength(5000);
+    expect(Object.keys(kept.threads)).toHaveLength(1000);
   });
 });

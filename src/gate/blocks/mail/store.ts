@@ -8,6 +8,11 @@ import { readSaved, Unusable, writeSaved } from '../../saved.ts';
 
 /** A larger file is damaged. */
 const MAX_BYTES = 4 * 1024 * 1024;
+// What strangers can fill without end, so that the file stays below that. A held mail or a
+// conversation that is forgotten is only looked at again.
+const MAX_SUGGESTIONS = 200;
+const MAX_HELD = 5000;
+const MAX_THREADS = 1000;
 
 /** Of mails that go to the reader in any 24 hours (R73.4). */
 export const DAILY_LIMIT = 20;
@@ -95,6 +100,21 @@ export function keep(state: MailState, { mails, arrived, threads }: Tables): voi
   state.threads = Object.fromEntries(threads);
 }
 
+/** Keeps the newest of each: all are in the order they came. */
+function bounded<T extends z.infer<typeof inner>>(state: T): T {
+  const held = Object.keys(state.mails).filter((id) => state.mails[id] === 'held');
+  const gone = new Set(held.slice(0, -MAX_HELD));
+  const without = <V>(table: Record<string, V>) =>
+    Object.fromEntries(Object.entries(table).filter(([id]) => !gone.has(id)));
+  return {
+    ...state,
+    mails: without(state.mails),
+    ...(state.arrived && { arrived: without(state.arrived) }),
+    threads: Object.fromEntries(Object.entries(state.threads).slice(-MAX_THREADS)),
+    suggestions: state.suggestions.slice(-MAX_SUGGESTIONS),
+  };
+}
+
 const nothing = () => ({ mails: {}, threads: {}, suggestions: [] });
 
 /** Nothing if there is no file. Throws `Unusable` for one that is damaged. */
@@ -140,7 +160,7 @@ export class MailStore {
   }
 
   save({ next, sentAt, damaged: _, ...rest }: MailState & { damaged?: true }): void {
-    const sealed = this.#seal.seal(Buffer.from(JSON.stringify(rest))).toString('base64');
+    const sealed = this.#seal.seal(Buffer.from(JSON.stringify(bounded(rest)))).toString('base64');
     write(this.#path, { next, sentAt, sealed });
   }
 }
