@@ -15,17 +15,82 @@ const outer = z.strictObject({
   sentAt: z.array(count),
   sealed: z.base64().optional(),
 });
+const text = z.string().nullable();
+/** A finding that passed the checks, with what the tab shows of its mail. */
+const suggestion = z.strictObject({
+  number: z.int().min(1),
+  /** When it was saved. */
+  at: count,
+  kind: z.enum(['bill', 'appointment', 'booking', 'event', 'deadline']),
+  date: text,
+  start: text,
+  end: text,
+  amount: text,
+  currency: text,
+  otherZone: z.boolean(),
+  words: z.string(),
+  workedOut: z.boolean(),
+  from: z.string(),
+  fromName: z.string(),
+  subject: z.string(),
+});
+
+export type Suggestion = z.infer<typeof suggestion>;
+
+/** What the last rounds came to, for the tab. */
+const last = z.strictObject({
+  /** When the mailbox was last read. */
+  readAt: count.optional(),
+  /** Why the last round did not do all of its work. */
+  problem: z
+    .enum([
+      'unreachable',
+      'auth_expired',
+      'wrong_mailbox',
+      'refused',
+      'too_large',
+      'needs_approval',
+      'bad_reply',
+      'reader',
+    ])
+    .optional(),
+  /** Mails that have not gone to the reader yet. */
+  waiting: count,
+  /** There were more conversations than are looked at. */
+  more: z.boolean(),
+});
+
 const inner = z.strictObject({
   /** The yes: to which notice, and when. Only mail that arrived after it is read. */
   yes: z.strictObject({ notice: z.string(), at: count }).optional(),
   /** By hash of its ID. */
-  mails: z.record(z.string(), z.enum(['sending', 'done', 'lost'])),
-  /** By hash of its ID: how many mails a conversation had. */
-  threads: z.record(z.string(), count),
-  suggestions: z.array(z.looseObject({ number: z.int().min(1) })),
+  mails: z.record(z.string(), z.enum(['sending', 'done', 'lost', 'held'])),
+  /** By hash of its ID: when a mail of `mails` arrived. */
+  arrived: z.record(z.string(), count).optional(),
+  /** A mail that arrived up to then is not read: it may have been forgotten from `mails`. */
+  floor: count.optional(),
+  /** By hash of its ID: what a conversation held when it was last dealt with. */
+  threads: z.record(z.string(), z.string()),
+  suggestions: z.array(suggestion),
+  last: last.optional(),
 });
 
 export type MailState = Pick<z.infer<typeof outer>, 'next' | 'sentAt'> & z.infer<typeof inner>;
+
+/** The tables of the record by key, to look up and change. `keep` puts them back. */
+export const tablesOf = ({ mails, arrived, threads }: MailState) => ({
+  mails: new Map(Object.entries(mails)),
+  arrived: new Map(Object.entries(arrived ?? {})),
+  threads: new Map(Object.entries(threads)),
+});
+
+export type Tables = ReturnType<typeof tablesOf>;
+
+export function keep(state: MailState, { mails, arrived, threads }: Tables): void {
+  state.mails = Object.fromEntries(mails);
+  state.arrived = Object.fromEntries(arrived);
+  state.threads = Object.fromEntries(threads);
+}
 
 const nothing = () => ({ mails: {}, threads: {}, suggestions: [] });
 
@@ -54,9 +119,9 @@ export class MailStore {
 
   /**
    * Throws if the counts cannot be read: then nothing may be sent. A sealed part that cannot be
-   * opened gives no yes and nothing else.
+   * opened gives no yes and nothing else, and is marked `damaged`.
    */
-  load(): MailState {
+  load(): MailState & { damaged?: true } {
     const { next, sentAt, sealed } = readOuter(this.#path) ?? { next: 1, sentAt: [] };
     let opened: z.infer<typeof inner> = nothing();
     if (sealed !== undefined) {
@@ -65,12 +130,13 @@ export class MailStore {
         opened = inner.parse(JSON.parse(plain.toString('utf8')));
       } catch {
         // As if there had never been a yes.
+        return { next, sentAt, ...opened, damaged: true };
       }
     }
     return { next, sentAt, ...opened };
   }
 
-  save({ next, sentAt, ...rest }: MailState): void {
+  save({ next, sentAt, damaged: _, ...rest }: MailState & { damaged?: true }): void {
     const sealed = this.#seal.seal(Buffer.from(JSON.stringify(rest))).toString('base64');
     write(this.#path, { next, sentAt, sealed });
   }
