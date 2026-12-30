@@ -1,0 +1,109 @@
+diff --git a/src/main.ts b/src/main.ts
+index 5ffb92e..58f78cf 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -30,7 +30,6 @@ import {
+ } from 'node:fs';
+ import { homedir } from 'node:os';
+ import { isAbsolute, join } from 'node:path';
+-import { ReadStream } from 'node:tty';
+ import { fileURLToPath } from 'node:url';
+ import { faultReporter } from './chat/faults.ts';
+ import { TelegramChat } from './chat/telegram.ts';
+@@ -632,7 +631,10 @@ export type Terminal = {
+ 
+ /** What is typed is not shown: in raw mode the terminal echoes nothing. */
+ export async function typedUnseen(
+-  input: Pick<ReadStream, 'iterator'> & { setRawMode(on: boolean): unknown },
++  input: {
++    iterator(options: { destroyOnReturn: boolean }): AsyncIterable<unknown>;
++    setRawMode(on: boolean): unknown;
++  },
+   show: (text: string) => void,
+   questions: string[],
+ ): Promise<string[]> {
+@@ -673,12 +675,15 @@ export async function typedUnseen(
+ const atTerminal: Terminal = {
+   ask: askAtTerminal,
+   async unseen(questions) {
++    const input = process.stdin;
++    if (!input.isTTY) {
++      throw new Error('Type the values at a terminal: nothing can be piped in. Nothing was saved.');
++    }
+     const output = openSync('/dev/tty', 'w');
+-    const input = new ReadStream(openSync('/dev/tty', 'r'));
+     try {
+       return await typedUnseen(input, (text) => writeSync(output, text), questions);
+     } finally {
+-      input.destroy();
++      input.pause();
+       closeSync(output);
+     }
+   },
+diff --git a/tests/boundary.test.ts b/tests/boundary.test.ts
+index f650c49..e004dba 100644
+--- a/tests/boundary.test.ts
++++ b/tests/boundary.test.ts
+@@ -119,8 +119,6 @@ const READER_MAY = ['google/http.ts', 'mail/types.ts', 'zod'];
+  * these may import it.
+  */
+ const MAIL_USERS = ['gate/connect.ts', 'main.ts'];
+-/** Typed secrets must not be echoed: of `node:tty` this file has `ReadStream`, and no other has any. */
+-const TERMINAL = ['main.ts'];
+ /** Every list above that lets something through, under the name that a failure shows. */
+ const LISTS: Record<string, string[]> = {
+   'network files': NETWORK,
+@@ -137,7 +135,6 @@ const LISTS: Record<string, string[]> = {
+   'modules of the page': PAGE_MAY,
+   'imports of the mail reader': READER_MAY,
+   'users of the mail connections': MAIL_USERS,
+-  'files that read the terminal': TERMINAL,
+ };
+ 
+ /** True for an import of `createServer`, and of the type `Socket`, and of nothing else. */
+@@ -322,7 +319,6 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
+       taken: string[],
+       listening = false,
+       serving = false,
+-      terminal = false,
+     ): boolean => {
+       if (!specifier) return false;
+       if (file === TYPES && taken.length > 0) {
+@@ -360,7 +356,7 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
+         const network = allows(NETWORK_NODE, text) && allows(NETWORK, file);
+         const listens = listening && text === 'node:net';
+         const serves = serving && text === 'node:http';
+-        if (!network && !listens && !serves && !terminal) report(`imports ${text}`);
++        if (!network && !listens && !serves) report(`imports ${text}`);
+       }
+       const inside = to?.split(sep).join('/');
+       const mail = inside !== undefined && /^mail(\/(?!types(\.ts)?$)|$)/.test(inside);
+@@ -407,11 +403,7 @@ function violations(root: string, used = new Map<string[], Set<string>>()): stri
+         const clause = node.importClause;
+         const listening = onlyListens(node) && allows(LISTENS, file);
+         const serving = onlyServes(node) && allows(PAGE_SERVER, file);
+-        const taken = valuesTaken(node);
+-        const from = (node.moduleSpecifier as ts.StringLiteral).text;
+-        const ttyOnly = from === 'node:tty' && taken.every((one) => one === 'ReadStream');
+-        const terminal = ttyOnly && allows(TERMINAL, file);
+-        const calendar = imports(node.moduleSpecifier, taken, listening, serving, terminal);
++        const calendar = imports(node.moduleSpecifier, valuesTaken(node), listening, serving);
+         if (calendar && gate && clause && !clause.isTypeOnly) {
+           if (clause.name) values.add(clause.name.text);
+           const bindings = clause.namedBindings;
+@@ -586,6 +578,7 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
+     ['main.ts', "import { WriteStream } from 'node:tty';"],
+     ['main.ts', "import * as tty from 'node:tty';"],
+     ['main.ts', "export { ReadStream } from 'node:tty';"],
++    ['main.ts', "import { ReadStream } from 'node:tty';"],
+     ['main.ts', "import { createRequire } from 'node:module';"],
+     ['server/mcp.ts', "await fetch('https://example.com');"],
+     ['server/mcp.ts', 'const send = globalThis.fetch;'],
+@@ -931,7 +924,6 @@ describe('only the gate can reach a calendar connection (R1.6)', () => {
+     ['main.ts', "import { saveSecrets } from './mail/secrets.ts';"],
+     ['mail/secrets.ts', "import { sealer } from './sealed.ts';"],
+     ['gate/gate.ts', "import type { MailService } from '../mail/types.ts';"],
+-    ['main.ts', "import { ReadStream } from 'node:tty';"],
+     [
+       'mail/anthropic.ts',
+       "import { z } from 'zod'; import { sendOnce } from '../google/http.ts'; import { MailError } from './types.ts';",
