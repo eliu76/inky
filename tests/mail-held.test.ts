@@ -432,5 +432,6 @@ describe('a customer number of an Italian bill', () => {
     'Accedi con il codice cliente 493021',
     'Codice cliente per accedere: 493021',
     'Codice di verifica cliente 493021',
+    'Codice cliente 493 021',
   ])('still held: %s', (text) => expect(held(text)).toBe(true));
 });
