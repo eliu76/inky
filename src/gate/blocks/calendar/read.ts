@@ -292,6 +292,8 @@ const NOT_READ: Partial<Record<Failure, string>> = {
   try_again: 'Your calendar did not take the request just now. Try again later.',
   not_found: 'The calendar was not found. Check the settings.',
   too_large: TOO_MUCH_IN_RANGE,
+  needs_approval:
+    'Google wants its own confirmation before Inky may read your calendar. Nothing was changed.',
   not_connected: 'No calendar is connected.',
 };
 

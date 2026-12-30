@@ -134,8 +134,13 @@ describe('attacks', () => {
     w.google.next(answerWith(approvalForm()));
     before = w.google.requests.length;
     const range = { from: LATER.start, to: LATER.end };
-    await blocked({ entry: { action: 'read_calendar', decision: 'result' } }, async () =>
-      expect((await w.call('list_events', range)).status).not.toBe('ok'),
+    await blocked({ entry: result('read_calendar', 'needs_approval') }, async () =>
+      expect(await w.call('list_events', range)).toMatchObject({
+        status: 'failed',
+        reason: 'needs_approval',
+        message:
+          'Google wants its own confirmation before Inky may read your calendar. Nothing was changed.',
+      }),
     );
     expect(w.google.requests).toHaveLength(before + 1);
   });
