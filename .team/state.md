@@ -121,7 +121,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T94c | todo | backend-dev | 0 | Email: sign-in links, recovery, new device, TAN; after T94b, same file (tasks/t94c.md) |
 | T96 | doing | backend-dev | 0 | Email: rounds, suggestions, tab, `add` (tasks/t96.md) |
 | T97 | doing | backend-dev | 0 | Email: the calendar asks and adds; titles hidden from the assistant (tasks/t97.md) |
-| T95 | blocked | the user | 0 | Email: the connections to Gmail and the AI service, sealing; needs the three answers of plan 18.11 |
+| T95 | todo | backend-dev | 0 | Email: the connections to Gmail and the AI service, sealing: approved, starts when one of the four agents is done (tasks/t95.md) |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
 | CM2 | done | lead | 0 | MCP client and fake server: applied, review PASS |
@@ -465,3 +465,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-30: For later tasks, from T93: tests/blocks/room.test.ts names A75 to A85 before they are written, so T99 must write them and end the calendar's share at A74; `gate.begin()` in main.ts has no test (T98); T98 hands `mail` to the gate.
 - 2026-12-30: T97 stopped before any code: three more files of the calendar block are needed (`operations.ts`, `overlaps.ts`, `again.ts`). Plan 18.9 widened by the lead; no failed review. The repeat check counts additions from mail one way only, so that a guessed title is not confirmed to the assistant.
 - 2026-12-30: Review of the first email round (tests 4391 passed, 1 skipped, 74 of 74 blocked, by the reviewer). Rare, for after T96 (same file): a cut-off `mail.json` blocks mail for good and is not deleted when mail is switched off; the tab should say how to repair it, and switching off should delete it. Not checked: the end of the process with a hanging block, a full disk.
+- 2026-12-30: The user approved the three points of plan 18.11: the one line in tests/boundary.test.ts (`mail/` may import `google/`), `openid email` at the mailbox's sign-in, the key file outside Inky's folder. A real mailbox and a real AI service still need their own yes, after the notice and the price.
