@@ -12,6 +12,7 @@ import { loadPolicy, type Policy } from './policy.ts';
 import { loadSettings, type Settings } from './settings.ts';
 
 type Context = BlockContext<Reader, Writer>;
+type Asked = { from: Opened<Reader, Writer>; ref: number; asking: boolean };
 
 export type OwnParts = {
   clock: Clock;
@@ -42,7 +43,9 @@ const FAILED = 'Something went wrong inside Inky, so nothing was done.';
 export class OwnCalls {
   #parts: OwnParts;
   /** By action: the drafts that were asked about, and whose they are. */
-  #drafts = new Map<string, { from: Opened<Reader, Writer>; ref: number }>();
+  #drafts = new Map<string, Asked>();
+  /** Those that were added or turned down, should a block not manage to drop its own. */
+  #settled: Omit<Asked, 'asking'>[] = [];
   /** The blocks that are looking now. */
   #looking = new Set<AnyBlock>();
   /** Inky was stopped at `begin`, so nothing was asked. */
@@ -102,15 +105,23 @@ export class OwnCalls {
     if (!block || !target) return 'Inky cannot add that: nothing takes it.';
     const unfit = this.#parts.unfit(block, settings);
     if (unfit) return `${unfit.message} Nothing was changed.`;
-    const asked = this.#parts.open().some(({ actionId }) => {
-      const one = this.#drafts.get(actionId);
-      return one?.from === from && one.ref === ref;
-    });
-    if (asked) return 'That question is already open.';
+    const same = (one: Omit<Asked, 'asking'>) => one.from === from && one.ref === ref;
+    if (this.#settled.some(same)) return 'That was already answered. Nothing was changed.';
+    // Nothing is awaited from here until the draft is noted, so no second `add` gets in between.
+    const open = new Set(this.#parts.open().map(({ actionId }) => actionId));
+    if ([...this.#drafts].some(([id, one]) => same(one) && (one.asking || open.has(id)))) {
+      return 'That question is already open.';
+    }
     const context = this.#context(block, loadPolicyOf(this.#parts.config!), settings);
     // Before the call: the answer to the question may come before it returns.
-    this.#drafts.set(context.actionId, { from, ref });
-    const response: GateResponse = await target.adds!(draft, context);
+    const noted = { from, ref, asking: true };
+    this.#drafts.set(context.actionId, noted);
+    let response: GateResponse;
+    try {
+      response = await target.adds!(draft, context);
+    } finally {
+      noted.asking = false;
+    }
     if (response.status === 'pending_approval') return '';
     this.#drafts.delete(context.actionId);
     return response.status === 'ok' ? '' : response.message;
@@ -130,6 +141,7 @@ export class OwnCalls {
     const draft = this.#drafts.get(actionId);
     if (!draft) return;
     this.#drafts.delete(actionId);
+    this.#settled.push(draft);
     try {
       draft.from.settled?.(draft.ref, how);
     } catch {
