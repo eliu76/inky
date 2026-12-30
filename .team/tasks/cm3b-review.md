@@ -1,5 +1,0 @@
-Second, short review: only CM3b, the repairs of the check program (scripts/calendar-check*.ts) and its guide. On the branch: the two commits before "Start the second review of the check program". The first review (FAIL) and its probes: /tmp/claude-0/s/910826812961/scratchpad/cm3-review.
-1. Repeat your probes for findings 1 and 3 to 9. Can any answer still be "good" without the thing having been seen to work?
-2. The new clean-up and record: can it delete or name anything it did not make, or say "deleted" of something that is left? Crash or lost reply at any point, then a second run. Mail still only to the one announced address?
-3. The guide, steps 0 to 6 as a person new to Linux would do them: order, blocks, what is seen, step 0b with an Inky that is set up. What would stop them? (Links and versions were checked by the lead.)
-Run it only against the fake. Run the four commands. FAIL only for harm to a real calendar, mail to others, a leaked secret, a false "good" that can happen in a normal run, or a guide that cannot be followed. Rare ones separately. Per finding: file, line, how, effect. Change nothing. Under 250 words.

@@ -113,12 +113,12 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T90 | done | lead | 0 | Own reminders accept real full dates; titles and places as strict as before. Small change, read and applied by the lead: 3735 pass, 1 skipped, 68 of 68 blocked. A time right after the date without a word between them is still refused |
 | T91 | done | lead | 0 | Public page: approved sentence on calendar reminders applied; site tests and pictures by the lead |
 | EM | doing | architect | 0 | Reading email: Q39 (suggestions on the user's page) and Q40 (build, with the three policy lines) answered yes; Q38 (own mailbox) open, the user first wants to know how others do it (tasks/em-others.md). The mail connection waits for it |
-| CM | doing | lead | 0 | Calendar through Google's MCP server: CM1 to CM6b on the branch, run by the lead: 4035 pass, 1 skipped, 74 of 74 blocked. The adapter is not switched on. Next CM3, then U17 by the user, then CM7 |
+| CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
 | CM2 | done | lead | 0 | MCP client and fake server: applied, review PASS |
 | CM2b | done | lead | 0 | Four small findings repaired: applied |
-| CM3 | rework | backend-dev | 1 | Check program for the user, U17: review FAIL: safe for others' events, mail and secrets, but errors could be reported as "good", a failed delete as done, and the guide does not say how to get the code. Repairs: CM3b |
-| CM3b | review | reviewer | 0 | Repairs of the check program and its guide: applied, read and run by the lead: 4106 pass, 1 skipped, 74 of 74 blocked. Second review: tasks/cm3b-review.md. The user may do steps 0 to 3 of the guide now, not step 4 |
+| CM3 | done | reviewer | 1 | Check program for the user, U17: repaired by CM3b |
+| CM3b | done | reviewer | 0 | Second review PASS: 240 runs with faults, no event left, mail only to the announced address |
 | CM4 | done | lead | 0 | Adapter for the calendar's MCP server: applied, not switched on; reviewed with CM6 |
 | CM5 | done | reviewer | 0 | Gate: second look, ID from the reply, R7.14: review PASS, 7,500 random timings without a violation |
 | CM5b | done | lead | 0 | Three findings repaired, one in part. Read, applied and run by the lead: 3815 pass, 1 skipped, 68 of 68 blocked. Left for CM7: with IDs given by the calendar, the log's question, approval and unknown-result entries of a create still name Inky's own proposed ID |
@@ -449,3 +449,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-29: For the user's check U17, from the review of CM4 and CM6: does undoing a solo create bring a form; the error for a deleted event; do birthdays, holidays and working locations carry `availability` (without it they block whole days); times without an offset; `resultType` always there; one content block; `timeZone` on an empty list; `status` in the delete reply; denials without `_meta`; series or occurrences; shortened guest lists.
 - 2026-12-30: Second review of the approval forms PASS. For CM7: `sendNow` also checks `unanswered` when a block returns normally. For U17: a move or restore of an event without length. Accepted: an event edited between Google's form and the answer is not looked at again, part of the loss the user approved.
 - 2026-12-30: The user said yes to the check program without the gate (separate account, made-up events, up to 250 made-up guests, removed afterwards) and to the new lines in `tests/boundary.test.ts`. Q38 (mailbox) is still open: the user asked again how the others do it.
+- 2026-12-30: For whoever reads the U17 report: `availability: null` would count as "good"; "no mail" says nothing if the typed address was the test account's own (the user was told to type others). After a lost reply twice in a row an event without length can stay in the test calendar. Accepted, the program is removed in CM7.
