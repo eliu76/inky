@@ -117,14 +117,15 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T93 | done | backend-dev | 1 | Email: seams, switch, policy lines, notice and yes, store: review FAIL: after "yes" the page says "Refused", repaired by T93b. Otherwise good: nothing writes without the gate, mail off changes nothing |
 | T93b | done | lead | 0 | Email: a saved yes looks done everywhere; the notice once after "start": read, applied and run by the lead: 4399 pass, 1 skipped, A16 over its time limit (see log), 74 of 74 blocked |
 | T94 | rework | backend-dev | 1 | Email: holding back codes, checking findings, titles: findings good; review FAIL: ordinary sign-in and recovery mails pass the filter |
-| T94b | review | reviewer | 0 | Email: codes beside "log in", contradicting currency signs: applied; 4551 pass, 1 skipped, 74 of 74 blocked by the lead's run (tasks/em2-review.md) |
-| T94c | review | reviewer | 0 | Email: sign-in links, recovery, new device, TAN: read and applied by the lead. Known to pass still: "Use this link to access your account", "Entra con un clic", "Confirmer votre inscription" |
-| T96 | review | reviewer | 0 | Email: rounds, suggestions, tab, `add`: read and applied by the lead |
-| T97 | review | reviewer | 0 | Email: the calendar asks and adds, titles hidden from the assistant: applied with its seam fix; 4551 pass, 1 skipped, 74 of 74 blocked by the lead's run |
+| T94b | done | reviewer | 0 | Email: codes beside "log in", contradicting currency signs |
+| T94c | done | reviewer | 0 | Email: sign-in links, recovery, new device, TAN: on ten new sign-in mails 8 held, on ten new bills 9 passed; two more sentences in T96b |
+| T96 | rework | backend-dev | 1 | Email: rounds, suggestions, tab, `add`: review FAIL: after a change of the address in the settings and a yes, the old mailbox was read. Never sent twice in 173 simulated crashes, at most 20 a day |
+| T96b | doing | backend-dev | 0 | Email: only the mailbox of the yes, one question per suggestion, filter, bounds (tasks/t96b.md) |
+| T97 | done | reviewer | 0 | Email: the calendar asks and adds; no title reached the assistant or the log |
 | T98 | doing | backend-dev | 0 | Email: putting it together, `mail-secrets`, stricter import rule, the page's row after the yes (tasks/t98.md) |
 | T99 | doing | backend-dev | 0 | Email: attacks A75 to A85 (tasks/t99.md) |
 | T100 | doing | backend-dev | 0 | Email: guide, privacy text, 50 made-up mails for U16 (tasks/t100.md) |
-| T95 | review | reviewer | 0 | Email: the connections to Gmail and the AI service, sealing: read and applied by the lead |
+| T95 | done | reviewer | 0 | Email: the connections to Gmail and the AI service, sealing: PASS |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
 | CM2 | done | lead | 0 | MCP client and fake server: applied, review PASS |
@@ -473,3 +474,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-30: Attack A16 ran over its limit of 120 s in three full runs, each while other agents worked. Measured by the lead: alone it takes 54 to 73 s now and 64 to 77 s on the code from before email, so email did not slow it; five of five runs alone passed. The test and its limit stay. A full run on the quiet machine is due before the end; making the test quicker without testing less is a possible later task.
 - 2026-12-30: From T97, for the review and the guide: someone else's invitation that has the words "Suggested from an email" in its description is shown to the assistant as "an event from your mail"; the assistant's `undo` can take back an added event without a code, as with any own event; an older version of Inky calls the new `undo.json` damaged.
 - 2026-12-30: T94c, T95 and T96 joined. One conflict in blocks/mail/index.ts between T93b and T96, solved by keeping both changes. Known red until T98: tests/mail-consent.test.ts, "a saved yes is done everywhere": T96 hides rounds of reading from the page's list, and with them the yes. A16 passed in the lead's full run on a quieter machine.
+- 2026-12-30: Second email review, accepted as rare: a clock changed by hand by an hour or a day can repeat a few mails and pass 20 in 24 hours (up to 55 in the reviewer's run); summer time is harmless. For the guide or the user's own check: 100 new mails at once mean about 82 requests to Gmail in every round until all are looked through.
