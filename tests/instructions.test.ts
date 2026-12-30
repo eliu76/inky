@@ -49,6 +49,12 @@ describe('the text', () => {
     for (const rule of rules) expect(sections.get(rule), rule).toMatch(/\w/);
   });
 
+  test('says what to answer about mail (R77.3)', () => {
+    expect(sections.get('Mail')).toContain('say that you cannot see it');
+    expect(sections.get('Mail')).toContain('on their Inky page');
+    expect(sections.get('Mail')).toContain('Never say that there is no new mail.');
+  });
+
   // One sentence or two that carry each rule; the reviewer checks the rest.
   test.each([
     ['R13.2', 'Use at most three sentences'],
