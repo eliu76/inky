@@ -6,6 +6,7 @@ import { FakeCalendar } from '../../fakes/calendar.ts';
 import { FakeChat } from '../../fakes/chat.ts';
 import { FakeClock } from '../../fakes/clock.ts';
 import type { CalEvent } from '../../src/calendar/types.ts';
+import type { AnyBlock } from '../../src/gate/blocks/index.ts';
 import { CalendarGuard } from '../../src/gate/calendar-guard.ts';
 import { ChatRoute } from '../../src/gate/chat.ts';
 import { Gate } from '../../src/gate/gate.ts';
@@ -18,7 +19,7 @@ export const at = (time: string) => `2026-03-09T${time}:00-07:00`;
 export const TIMES = { start: at('10:00'), end: at('10:30') };
 export const LATER = { start: at('14:00'), end: at('14:30') };
 
-export function calendarGate(options: { ownIds?: boolean } = {}) {
+export function calendarGate(options: { ownIds?: boolean; blocks?: readonly AnyBlock[] } = {}) {
   const made = gateFolder('again');
   const { folder, policyPath, settingsPath } = made;
   const clock = new FakeClock();
@@ -40,6 +41,7 @@ export function calendarGate(options: { ownIds?: boolean } = {}) {
       log,
       guard,
       calendar,
+      blocks: options.blocks,
       config: { policyPath, settingsPath },
       undoPath: join(folder, 'undo.json'),
     });

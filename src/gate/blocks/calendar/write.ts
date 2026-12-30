@@ -41,7 +41,7 @@ export type WriteRequest = Request<'create_event' | 'move_event' | 'cancel_event
 type Times = { start: string; end: string; from: number; to: number };
 
 /** The times as they will be shown and sent: whole seconds, in the user's zone. */
-function proposedTimes(
+export function proposedTimes(
   args: { start: string; end: string },
   timeZone: string,
   now: Date,

@@ -11,7 +11,7 @@ import {
   writeQuestion as frame,
   type Words,
 } from '../../message.ts';
-import type { FrozenProposal } from './operations.ts';
+import { addsEvent, FROM_MAIL, type FrozenProposal } from './operations.ts';
 
 /** The event as the calendar stores it, for a question whose proposal does not hold it. */
 export type StoredEvent = {
@@ -78,6 +78,7 @@ const UNLEARNED =
 
 const actions: Record<FrozenProposal['action'], string> = {
   create_event: 'Create an event',
+  add_event_from_email: 'Create an event',
   move_event: 'Move an event',
   cancel_event: 'Cancel an event',
   undo_create: 'Undo: remove the event that was created',
@@ -159,14 +160,18 @@ function closingLines(proposal: FrozenProposal, organizer: string | undefined): 
   if (organizer !== undefined) {
     after.push(`Organizer (not you): ${organizer === '' ? 'unknown' : address(organizer)}`);
   }
-  if (proposal.action === 'create_event' || proposal.action === 'undo_cancel') {
+  if (addsEvent(proposal) || proposal.action === 'undo_cancel') {
     after.push(`Shown as: ${proposal.transparency === 'opaque' ? 'busy' : 'free'}`);
   }
   after.push(
     `Calendar: ${shown(proposal.calendarId)}`,
     `Messages to guests: ${proposal.sendUpdates === 'all' ? 'sent' : 'not sent'}`,
   );
-  if (proposal.action === 'create_event' && proposal.unlearned) after.push(UNLEARNED);
+  if (addsEvent(proposal) && proposal.unlearned) after.push(UNLEARNED);
+  if (proposal.action === 'add_event_from_email') {
+    after.push(`${FROM_MAIL}. Inky cannot check who sent it.`);
+    if (proposal.assumedEnd) after.push('Its length of 1 hour is assumed.');
+  }
   if (proposal.action === 'undo_cancel') {
     const { visibility, visibilityLost: lost } = proposal;
     if (lost) after.push(visibilityLost(lost));
@@ -187,7 +192,7 @@ function details(
   userTimeZone: string,
   room: number,
 ): string[] | undefined {
-  const creates = proposal.action === 'create_event' || proposal.action === 'undo_cancel';
+  const creates = addsEvent(proposal) || proposal.action === 'undo_cancel';
   const event = creates ? proposal : stored(context);
   const moves = proposal.action === 'move_event' || proposal.action === 'undo_move';
   const removes = proposal.action === 'cancel_event' || proposal.action === 'undo_create';

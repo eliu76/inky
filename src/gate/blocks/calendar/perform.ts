@@ -6,7 +6,7 @@ import type { GateResponse } from '../../../types.ts';
 import { id, UNCHANGED } from '../../block.ts';
 import { StoppedError } from '../../calendar-guard.ts';
 import { ownTurn } from './bounds.ts';
-import type { FrozenProposal } from './operations.ts';
+import { addsEvent, type FrozenProposal } from './operations.ts';
 import { CALENDAR_FAILED, failed } from './problems.ts';
 import type { UndoStore } from './undo-store.ts';
 
@@ -32,7 +32,7 @@ export async function perform(
   onWritten?: (event: CalEvent) => void,
 ): Promise<GateResponse> {
   const { eventId, sendUpdates } = proposal;
-  const creates = proposal.action === 'create_event' || proposal.action === 'undo_cancel';
+  const creates = addsEvent(proposal) || proposal.action === 'undo_cancel';
   try {
     let written: CalEvent | undefined;
     if (creates) {

@@ -60,6 +60,21 @@ export type Request<N extends Name> = {
   [K in N]: { name: K; args: z.infer<(typeof schemas)[K]> };
 }[N];
 
+/** The whole description of an event suggested from a mail. */
+export const FROM_MAIL = 'Suggested from an email';
+/** What the assistant gets as the title of such an event: the real one is taken from the mail. */
+export const HIDDEN_TITLE = 'an event from your mail';
+
+/** Also if something was added to it, as an editor of the calendar may do. */
+export const isFromMail = (description: unknown): boolean =>
+  typeof description === 'string' && description.includes(FROM_MAIL);
+
+/** A proposal to make an event, as the assistant or the user asked. */
+export const addsEvent = <P extends { action: string }>(
+  proposal: P,
+): proposal is P & { action: 'create_event' | 'add_event_from_email' } =>
+  proposal.action === 'create_event' || proposal.action === 'add_event_from_email';
+
 const TIMES = 'Times are RFC 3339 with an offset.';
 
 export const descriptions: Record<Name, string> = {
@@ -105,24 +120,28 @@ export type Restoring = {
   visibilityLost?: { was: string | null };
 };
 
+/** An event to be made, with all of it. */
+type NewEventProposal = {
+  calendarId: string;
+  eventId: string;
+  title: string;
+  description: string;
+  location: string;
+  guests: { email: string; flagged: boolean }[];
+  start: string;
+  end: string;
+  timeZone: string;
+  transparency: 'opaque' | 'transparent';
+  sendUpdates: SendUpdates;
+  /** Set if Inky never learned whether this very event was made before. Then it asks. */
+  unlearned?: true;
+} & Restoring;
+
 /** Exactly what will be sent. */
 export type Proposal =
-  | ({
-      action: 'create_event' | 'undo_cancel';
-      calendarId: string;
-      eventId: string;
-      title: string;
-      description: string;
-      location: string;
-      guests: { email: string; flagged: boolean }[];
-      start: string;
-      end: string;
-      timeZone: string;
-      transparency: 'opaque' | 'transparent';
-      sendUpdates: SendUpdates;
-      /** Set if Inky never learned whether this very event was made before. Then it asks. */
-      unlearned?: true;
-    } & Restoring)
+  | ({ action: 'create_event' | 'undo_cancel' } & NewEventProposal)
+  /** `assumedEnd` is set if the mail gave no end. */
+  | ({ action: 'add_event_from_email'; assumedEnd?: true } & NewEventProposal)
   | {
       action: 'move_event' | 'undo_move';
       calendarId: string;

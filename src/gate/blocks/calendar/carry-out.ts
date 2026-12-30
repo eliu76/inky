@@ -9,7 +9,7 @@ import { limitRule, type Limited, type Place } from '../../limit.ts';
 import { limitReason } from '../../message.ts';
 import type { Settings } from '../../settings.ts';
 import { MAX_FIELD } from './bounds.ts';
-import type { Proposal } from './operations.ts';
+import { HIDDEN_TITLE, type Proposal } from './operations.ts';
 import { overlapNote, type Overlaps } from './overlaps.ts';
 import { withNote, type OneWrite } from './perform.ts';
 import type { Problem } from './problems.ts';
@@ -90,12 +90,12 @@ export async function runDirect(
   const what = summarise(proposal, question, settings.timezone);
   // Made before the write: nothing that can throw may come between a write and its reply.
   const overlapping = overlapNote(found, settings.timezone, false);
-  const overlaps = found.listed.map(({ id, title, start, end }) => ({
+  const overlaps = found.listed.map(({ id, title, fromMail, start, end }) => ({
     // Outside text: a longer one is no ID that could be used.
     eventId: id.length <= MAX_FIELD ? id : '',
     start,
     end,
-    untrusted: { title },
+    untrusted: { title: fromMail ? HIDDEN_TITLE : title },
   }));
   let called = false;
   const { subject, within, again, claim } = write;

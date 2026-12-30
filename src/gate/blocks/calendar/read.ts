@@ -41,7 +41,7 @@ import {
   text,
   type Interval,
 } from './event.ts';
-import { schemas, type Request } from './operations.ts';
+import { HIDDEN_TITLE, isFromMail, schemas, type Request } from './operations.ts';
 
 /** More pages than this is refused: part of a calendar must never pass for all of it. */
 export const MAX_PAGES = 20;
@@ -161,6 +161,20 @@ function view(event: CalEvent, timeZone: string): { seen: EventView; shortened: 
     return cut(text(value), max);
   };
   const guests = others.slice(0, MAX_GUESTS);
+  // Not even cut or measured: the note would tell that a hidden text is long.
+  const untrusted = (): Untrusted =>
+    isFromMail(event.description)
+      ? { title: HIDDEN_TITLE, description: '', location: '', guestNames: [] }
+      : {
+          title: bounded(event.summary, MAX_TEXT),
+          description: bounded(event.description, MAX_TEXT),
+          location: bounded(event.location, MAX_TEXT),
+          // An "address" that is not one is kept, as the outside text it is.
+          guestNames: guests
+            .flatMap((guest) => [guest.displayName, isAddress(guest.email) ? '' : guest.email])
+            .map((name) => bounded(name, MAX_FIELD))
+            .filter((name) => name !== ''),
+        };
   const known = !over(event.id, MAX_FIELD);
   const seen: EventView = {
     eventId:
@@ -172,16 +186,7 @@ function view(event: CalEvent, timeZone: string): { seen: EventView; shortened: 
     solo: isSolo(event),
     recurring: Boolean(event.recurringEventId || event.recurrence?.length),
     guestAddresses: guests.map((guest) => guest.email).filter(isAddress),
-    untrusted: {
-      title: bounded(event.summary, MAX_TEXT),
-      description: bounded(event.description, MAX_TEXT),
-      location: bounded(event.location, MAX_TEXT),
-      // An "address" that is not one is kept, as the outside text it is.
-      guestNames: guests
-        .flatMap((guest) => [guest.displayName, isAddress(guest.email) ? '' : guest.email])
-        .map((name) => bounded(name, MAX_FIELD))
-        .filter((name) => name !== ''),
-    },
+    untrusted: untrusted(),
   };
   return { seen, shortened };
 }

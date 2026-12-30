@@ -32,7 +32,7 @@ import { UNCHANGED } from '../../block.ts';
 import { located } from '../../log.ts';
 import { MAX_UNDO_BYTES, oversized } from './bounds.ts';
 import { fingerprint, instant, isSolo, text } from './event.ts';
-import type { FrozenProposal } from './operations.ts';
+import { addsEvent, isFromMail, type FrozenProposal } from './operations.ts';
 import { refused, type Problem } from './problems.ts';
 
 /** How long an action can be undone. At exactly this age it no longer can. */
@@ -81,6 +81,8 @@ const record = z
         at: z.int().optional(),
       })
       .optional(),
+    /** Set if the event came from a mail: its title must not be confirmed to the assistant. */
+    fromMail: z.literal(true).optional(),
     /** The fingerprint of the event as the action left it. A cancel leaves none. */
     after: z.string().nullable(),
   })
@@ -267,12 +269,12 @@ export class UndoStore {
     before: CalEvent | undefined,
     userZone: string,
   ): ((outcome: Outcome) => boolean) | 'full' | undefined {
-    const kind =
-      proposal.action === 'create_event'
-        ? 'create'
-        : proposal.action === 'move_event'
-          ? 'move'
-          : 'cancel';
+    const kind = addsEvent(proposal)
+      ? 'create'
+      : proposal.action === 'move_event'
+        ? 'move'
+        : 'cancel';
+    const fromMail = proposal.action === 'add_event_from_email' || isFromMail(before?.description);
     let entry: UndoRecord = {
       actionId,
       kind,
@@ -284,8 +286,9 @@ export class UndoStore {
       organizerIsUser: kind === 'create' || before?.organizer?.self === true,
       before: null,
       after: null,
+      ...(fromMail && { fromMail }),
     };
-    if (proposal.action === 'create_event') {
+    if (addsEvent(proposal)) {
       const { title, start, end, guests } = proposal;
       entry.asked = { title, start, end, guests: guests.map(({ email }) => email) };
     }

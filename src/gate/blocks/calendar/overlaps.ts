@@ -3,13 +3,21 @@
 import { shortened } from '../../message.ts';
 import { cut, inTurns } from './bounds.ts';
 import { earlierFirst, interval, isBusy, text, writtenTime } from './event.ts';
+import { isFromMail } from './operations.ts';
 import { MAX_OVERLAPS, span } from './question.ts';
 import { readAround, type Source } from './read.ts';
 
 /** Of the title of an overlapping event, in a question, a note or a result. */
 const MAX_OVERLAP_TITLE = 200;
 
-type Found = { id: string; title: string; start?: string; end?: string };
+type Found = {
+  id: string;
+  title: string;
+  /** Set if the title is not for the assistant. The user's question and notes still name it. */
+  fromMail?: true;
+  start?: string;
+  end?: string;
+};
 
 /** `ids` holds every overlap, for R3.4. Only the first few are formatted, to be listed. */
 export type Overlaps = { ids: string[]; listed: Found[] };
@@ -41,6 +49,7 @@ export async function findOverlaps(
       return {
         id: event.id,
         title: cut(text(event.summary), MAX_OVERLAP_TITLE),
+        ...(isFromMail(event.description) ? { fromMail: true as const } : {}),
         ...(start && end ? { start, end } : {}),
       };
     }),

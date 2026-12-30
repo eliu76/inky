@@ -4,7 +4,7 @@
 import { parseRfc3339 } from '../../../time.ts';
 import type { GateResponse } from '../../../types.ts';
 import { fingerprint } from './event.ts';
-import type { FrozenProposal } from './operations.ts';
+import { addsEvent, type FrozenProposal } from './operations.ts';
 import { CALENDAR_FAILED, failed, readProblem, type Problem } from './problems.ts';
 import type { Source } from './read.ts';
 import { readTarget, subjectOf, type Target } from './target.ts';
@@ -48,19 +48,25 @@ const sameness = (title: string, start: string, end: string, guests: readonly st
     [...new Set(guests.map((guest) => guest.toLowerCase()))].sort(),
   ]);
 
-/** Whether Inky never learned if this very event was made, within the last 24 hours (R7.14). */
+/**
+ * Whether Inky never learned if this very event was made, within the last 24 hours (R7.14). What
+ * came from a mail counts only for another from a mail: else the assistant could confirm a guess of
+ * its title by the question it then gets.
+ */
 export function mayBeMade(
   recorder: UndoStore | undefined,
   proposal: FrozenProposal,
   now: Date,
 ): boolean {
-  if (proposal.action !== 'create_event') return false;
+  if (!addsEvent(proposal)) return false;
+  const mail = proposal.action === 'add_event_from_email';
   const { calendarId, title, start, end, guests } = proposal;
   const emails = guests.map(({ email }) => email);
   const wanted = sameness(title, start, end, emails);
   return (recorder?.unlearned() ?? []).some(
     ({ asked, ...one }) =>
       asked !== undefined &&
+      (mail || !one.fromMail) &&
       one.calendarId === calendarId &&
       // Not "at least 0": a clock set back must not let it go unasked.
       now.getTime() - attemptedAt({ ...one, asked }) < UNDO_WINDOW_MS &&

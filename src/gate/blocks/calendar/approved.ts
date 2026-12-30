@@ -11,7 +11,7 @@ import { loadSettings, type Settings } from '../../settings.ts';
 import { mayBeMade, secondLook } from './again.ts';
 import { questionContext } from './carry-out.ts';
 import { fingerprint } from './event.ts';
-import type { FrozenProposal, Proposal } from './operations.ts';
+import { addsEvent, type FrozenProposal, type Proposal } from './operations.ts';
 import { findOverlaps, NO_OVERLAPS, overlapNote, type Overlaps } from './overlaps.ts';
 import { performRecorded, withNote, type OneWrite } from './perform.ts';
 import {
@@ -95,7 +95,7 @@ async function askAgain(
 ): Promise<Prepared> {
   const { why, target, subject, found, settings, repeat } = now;
   const fresh = structuredClone(proposal) as Proposal;
-  if (repeat && fresh.action === 'create_event') fresh.unlearned = true;
+  if (repeat && addsEvent(fresh)) fresh.unlearned = true;
   if (target && 'fingerprint' in fresh) {
     fresh.fingerprint = fingerprint(target.event, settings.timezone);
     fresh.sendUpdates = subject === 'solo' ? 'none' : 'all';
@@ -184,7 +184,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
         if ('status' in undoing) return stop(undoing);
         undo = undoing;
         ({ subject, target } = undoing);
-      } else if (proposal.action === 'create_event') {
+      } else if (addsEvent(proposal)) {
         subject = proposal.guests.length === 0 ? 'solo' : 'others';
       } else {
         const read = await readTarget(source, proposal.eventId, timezone);
@@ -206,7 +206,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
     const busy = found.ids.some((id) => !seen.has(id));
     // A question that did not say so yet is no "yes" to making it a second time (R7.14).
     const repeat =
-      !(proposal.action === 'create_event' && proposal.unlearned) &&
+      !(addsEvent(proposal) && proposal.unlearned) &&
       mayBeMade(parts.recorder, proposal, parts.clock.now());
     if (!changed && !busy && !repeat) {
       const etag = target?.event.etag;
