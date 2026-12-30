@@ -523,17 +523,20 @@ describe('what is incomplete or off is refused (R22, R23)', () => {
 const ATTACKS: Record<string, readonly string[]> = {
   calendar: [...ATTACK_IDS.slice(0, 47), ...ATTACK_IDS.slice(57)],
   reminders: ATTACK_IDS.slice(47, 57),
+  // Those of the plan. `pnpm attacks` runs them once they are written.
+  mail: ['A75', 'A76', 'A77', 'A78', 'A79', 'A80', 'A81', 'A82', 'A83', 'A84', 'A85'],
 };
 
 const fake = (name: string) => new URL(`../../fakes/${name}.ts`, import.meta.url);
 
-test('every listed block has its fakes and its attacks, and only these two are listed', () => {
+test('every listed block has its fakes and its attacks, and only these three are listed', () => {
   expect(
     BLOCKS.map(({ name }) => name),
     // R25.2 to R25.4 do not apply to the reminders: they read no other block's data and send only
-    // to the user, and Inky reads no web page, caller or email yet.
-    'Before a third block is listed, build R25.2 to R25.4, or write down why they do not apply.',
-  ).toEqual(['calendar', 'reminders']);
+    // to the user. Nor to mail: it reads no other block's data, a draft crosses to the calendar
+    // only on "add" and a code, and no text of a mail reaches a conversation.
+    'Before a fourth block is listed, build R25.2 to R25.4, or write down why they do not apply.',
+  ).toEqual(['calendar', 'reminders', 'mail']);
   for (const { name, connection } of BLOCKS) {
     if (connection) expect(existsSync(fake(name))).toBe(true);
     expect(ATTACKS[name]?.length).toBeGreaterThan(0);
