@@ -12,6 +12,8 @@ const file = (path: string) =>
   readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
 const guide = file('docs/mail.md');
 const flat = guide.replace(/\s+/g, ' ');
+/** The made-up address the guide shows, read from it. */
+const address = /wants to read the mailbox (\S+) to find/.exec(guide)![1]!;
 
 describe('the guide for email', () => {
   test('warns against a real mailbox before anything else', () => {
@@ -22,7 +24,7 @@ describe('the guide for email', () => {
   });
 
   test('shows the notice as Inky sends it', () => {
-    const proposal = { action: 'read_email', address: 'inky.example@gmail.com' };
+    const proposal = { action: 'read_email', address };
     const lines = words.details(proposal as never, {} as never, 'UTC', 4000)!;
     expect(guide).toContain(lines.map((line) => `    ${line}\n`).join(''));
   });
@@ -39,7 +41,7 @@ describe('the guide for email', () => {
     const line = /^ {4}(mail: .*)$/m.exec(guide)![1]!;
     const settings = file('config.example/settings.example.yaml');
     const parsed = parseSettings(`${settings}\n${line}\n`);
-    expect(parsed.ok && parsed.settings.mail?.address).toBe('inky.example@gmail.com');
+    expect(parsed.ok && parsed.settings.mail?.address).toBe(address);
   });
 
   test('asks for no permission that can change mail', () => {
