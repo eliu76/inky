@@ -115,13 +115,13 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | EM | doing | lead | 0 | Reading email: plan section 18 read by the lead. Round 1: T92, T93, T94, T95; round 2: T96, T97, T98; round 3: T99, T100. T95 waits for the user (18.11) |
 | T92 | done | lead | 0 | Email: fake mailbox and reader, `mail/types.ts`: read, applied and run by the lead |
 | T93 | rework | backend-dev | 1 | Email: seams, switch, policy lines, notice and yes, store: review FAIL: after "yes" the page says "Refused". Otherwise good: nothing writes without the gate, mail off changes nothing |
-| T93b | doing | backend-dev | 0 | Email: a saved yes looks done everywhere; the notice after "start" (tasks/t93b.md) |
+| T93b | review | lead | 0 | Email: a saved yes looks done everywhere; the notice once after "start": read and applied by the lead; the full run is going |
 | T94 | rework | backend-dev | 1 | Email: holding back codes, checking findings, titles: findings good; review FAIL: ordinary sign-in and recovery mails pass the filter |
 | T94b | doing | backend-dev | 0 | Email: codes beside "log in", contradicting currency signs (tasks/t94b.md) |
 | T94c | todo | backend-dev | 0 | Email: sign-in links, recovery, new device, TAN; after T94b, same file (tasks/t94c.md) |
 | T96 | doing | backend-dev | 0 | Email: rounds, suggestions, tab, `add` (tasks/t96.md) |
 | T97 | doing | backend-dev | 0 | Email: the calendar asks and adds; titles hidden from the assistant (tasks/t97.md) |
-| T95 | todo | backend-dev | 0 | Email: the connections to Gmail and the AI service, sealing: approved, starts when one of the four agents is done (tasks/t95.md) |
+| T95 | doing | backend-dev | 0 | Email: the connections to Gmail and the AI service, sealing: approved by the user (tasks/t95.md) |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
 | CM2 | done | lead | 0 | MCP client and fake server: applied, review PASS |
@@ -466,3 +466,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-30: T97 stopped before any code: three more files of the calendar block are needed (`operations.ts`, `overlaps.ts`, `again.ts`). Plan 18.9 widened by the lead; no failed review. The repeat check counts additions from mail one way only, so that a guessed title is not confirmed to the assistant.
 - 2026-12-30: Review of the first email round (tests 4391 passed, 1 skipped, 74 of 74 blocked, by the reviewer). Rare, for after T96 (same file): a cut-off `mail.json` blocks mail for good and is not deleted when mail is switched off; the tab should say how to repair it, and switching off should delete it. Not checked: the end of the process with a hanging block, a full disk.
 - 2026-12-30: The user approved the three points of plan 18.11: the one line in tests/boundary.test.ts (`mail/` may import `google/`), `openid email` at the mailbox's sign-in, the key file outside Inky's folder. A real mailbox and a real AI service still need their own yes, after the notice and the price.
+- 2026-12-30: T93b changed one call in blocks/mail/index.ts beyond its list: accepted, since the saved yes now takes the gate's own way of sending instead of a looser check in send.ts. Attack A16 timed out once in the developer's run while several agents worked; five runs by the lead: five passed. Wording to look at in T98: "Done: Read the mailbox ..." after the yes sounds as if mail had been read already.
