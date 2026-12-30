@@ -23,6 +23,7 @@ import { FakeCalendar } from '../fakes/calendar.ts';
 import { FakeClock } from '../fakes/clock.ts';
 import { FAKE_TOKEN, FAKE_USER, FakeTelegramApi, refuse } from '../fakes/telegram-api.ts';
 import { CHAT_FAULTS } from '../src/chat/faults.ts';
+import { Gate } from '../src/gate/gate.ts';
 import { init, layout, startGate, type GateOptions, type RunningGate } from '../src/main.ts';
 import { STOPPED } from '../src/server/stop-socket.ts';
 import { askOnce, turnOnCalendar } from './support/running-gate.ts';
@@ -198,6 +199,18 @@ describe('end to end with the fake Telegram and the fake calendar', () => {
     await told('Already being sent');
     held.release();
     await asked;
+  });
+});
+
+describe('the start', () => {
+  test('tells the gate to begin once its chat is connected', async () => {
+    const connected = vi.spyOn(Gate.prototype, 'connectChat');
+    const begun = vi.spyOn(Gate.prototype, 'begin');
+    await start();
+    expect(begun).toHaveBeenCalledOnce();
+    expect(begun.mock.invocationCallOrder[0]).toBeGreaterThan(
+      connected.mock.invocationCallOrder[0]!,
+    );
   });
 });
 

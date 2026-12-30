@@ -41,6 +41,8 @@ export class OwnCalls {
   #drafts = new Map<string, { from: Opened<Reader, Writer>; ref: number }>();
   /** The blocks that are looking now. */
   #looking = new Set<AnyBlock>();
+  /** Inky was stopped at `begin`, so nothing was asked. */
+  #unasked = false;
 
   constructor(parts: OwnParts) {
     this.#parts = parts;
@@ -132,6 +134,7 @@ export class OwnCalls {
   }
 
   begin(): void {
+    this.#unasked = this.#parts.stopped();
     if (!this.#parts.hasChat()) return;
     for (const [block, opened, context] of this.#wanting((one) => one.begin !== undefined)) {
       try {
@@ -140,6 +143,11 @@ export class OwnCalls {
         // It takes nothing from the other blocks, or from the start.
       }
     }
+  }
+
+  /** After a "start": what a start of the program while stopped left unasked, once. */
+  started(): void {
+    if (this.#unasked) this.begin();
   }
 
   look(justOpened: boolean): void {

@@ -181,6 +181,40 @@ describe('the notice (R72.1)', () => {
   });
 });
 
+describe('a start while stopped', () => {
+  const notices = () => w.state.chat.sent.filter((text) => text.includes(NOTICE));
+
+  test('the notice comes once after "start", and not at the next one', async () => {
+    w.boot();
+    w.state.gate.stop('user');
+    w.boot();
+    await w.begin();
+    expect(w.state.chat.sent).toEqual([]);
+    // After such a restart the first "start" only asks for another.
+    for (const answer of [0, 1]) {
+      w.clock.advance(1000);
+      await w.write('start');
+      expect(notices()).toHaveLength(answer);
+    }
+    await w.write('stop');
+    w.clock.advance(1000);
+    await w.write('start');
+    expect(notices()).toHaveLength(1);
+    expect(asked()).toEqual([]);
+  });
+
+  test('a notice already asked is not asked again by "start"', async () => {
+    w.boot();
+    await w.begin();
+    await w.write('stop');
+    w.clock.advance(1000);
+    await w.write('start');
+    expect(w.state.gate.stopped).toBe(false);
+    expect(notices()).toHaveLength(1);
+    expect(asked()).toEqual([]);
+  });
+});
+
 describe('the policy lines (R72, R78.2)', () => {
   const older = shipped.replace(LINES, '');
 

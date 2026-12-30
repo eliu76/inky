@@ -281,6 +281,8 @@ describe('the start and the open page', () => {
     await w.begin();
     w.state.gate.lookTabs(true);
     w.state.gate.start();
+    // The "start" makes up for the `begin` that found Inky stopped.
+    expect(calls.splice(0)).toEqual([['begin']]);
     w.policy('nonsense: [');
     await w.begin();
     w.state.gate.lookTabs(true);

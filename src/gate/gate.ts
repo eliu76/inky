@@ -1025,7 +1025,10 @@ export class Gate implements GateApi {
       outbox.drop(this.#clock.now(), loaded.settings.timezone);
     }
     const result = state.start();
-    if (result.started) return { outcome: 'started' };
+    if (result.started) {
+      this.#own.started();
+      return { outcome: 'started' };
+    }
     this.#tryWrite({ ...entry, decision: 'refuse', rule: 'not_saved' });
     return { outcome: 'not_saved', staysStopped: result.staysStopped };
   }
