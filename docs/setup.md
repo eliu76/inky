@@ -8,6 +8,8 @@ confirmed, and where to look.
 
 Use made-up events only, until every check has passed.
 
+Reading email for dates and bills has a guide of its own, [mail.md](mail.md). Read its warning first.
+
 ## What you need
 
 - A computer with Linux, or Windows with WSL2. On Windows, type every command in the Linux
