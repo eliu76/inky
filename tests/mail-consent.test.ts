@@ -183,7 +183,7 @@ describe('the notice (R72.1)', () => {
 });
 
 describe('what the chat, the log and the page say of the answer', () => {
-  const read = `Read the mailbox ${ADDRESS}`;
+  const read = `Permission to read the mailbox ${ADDRESS}`;
 
   /** The page's rows about this action, from the entries written to a log as the gate's are. */
   function rows() {
@@ -215,6 +215,15 @@ describe('what the chat, the log and the page say of the answer', () => {
     const answer = await w.state.gate.handle('list_events', day, ctx);
     expect(answer).toMatchObject({ status: 'ok' });
     expect(JSON.stringify(answer)).not.toMatch(/mail|Saved/);
+  });
+
+  test('the rounds that follow the yes are not listed', async () => {
+    w.boot();
+    await agree();
+    const round = { actionId: 'round', action: 'read_email' };
+    w.entries.push({ ...round, decision: 'allow', rule: 'read_email' });
+    w.entries.push({ ...round, decision: 'result', rule: 'ok', result: 'ok' });
+    expect(rows()).toEqual([['Done', 'Read your mail', '']]);
   });
 
   test('"no" is declined everywhere', async () => {

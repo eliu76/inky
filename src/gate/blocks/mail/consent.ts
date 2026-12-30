@@ -55,7 +55,8 @@ export const words: Words = {
   alone: (action) => action === READ,
   details: (proposal) => notice((proposal as unknown as { address: string }).address).split('\n'),
   askedAgain: () => undefined,
-  summary: (proposal) => `Read the mailbox ${(proposal as unknown as { address: string }).address}`,
+  summary: (proposal) =>
+    `Permission to read the mailbox ${(proposal as unknown as { address: string }).address}`,
   tooLong: () => 'The notice about your mail was too long to send, so no mail is read.',
 };
 

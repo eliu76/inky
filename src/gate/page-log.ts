@@ -35,6 +35,8 @@ type Entry = {
   decision: string;
   rule: string;
   result?: string;
+  /** The user was asked about this action. */
+  asked?: true;
 };
 /** `label` and `note` where they are not the outcome's and the reason's. */
 type Told = { outcome: Outcome; what: string; label?: string; note?: string; why?: string };
@@ -123,7 +125,7 @@ const notUnderstood: Told = { outcome: 'not_understood', what: 'Log entry' };
 
 /** What the last entry about an action says of it. Nothing if it is not listed. */
 function told(entry: Entry, words: LogWords, waiting: ReadonlySet<string>): Told | undefined {
-  const { actionId, action, decision, rule, result } = entry;
+  const { actionId, action, decision, rule, result, asked } = entry;
   // Before any look at the name, which the assistant wrote.
   if (decision === 'refuse' && NOT_OFFERED.test(rule)) {
     return { outcome: 'refused', what: 'An operation Inky does not have', why: rule };
@@ -137,6 +139,8 @@ function told(entry: Entry, words: LogWords, waiting: ReadonlySet<string>): Told
   const name = OWN.get(action) ?? words.names.get(action);
   if (!name) return notUnderstood;
   const what = name.words;
+  // What the user answered is listed, also where the action is named like a read.
+  const unlisted = name.read && !asked;
   const is = (outcome: Outcome, why?: string): Told => ({ outcome, what, why });
   const daily = [words.daily, words.sent, words.watched].includes(action);
   const unknown = () => ({ ...is('unknown'), note: `Check ${daily ? 'your chat' : words.noun}.` });
@@ -148,12 +152,12 @@ function told(entry: Entry, words: LogWords, waiting: ReadonlySet<string>): Told
         if (result !== 'unknown') return notUnderstood;
         return unknown();
       }
-      if (rule === 'ok') return name.read ? undefined : is('done');
+      if (rule === 'ok') return unlisted ? undefined : is('done');
       if (rule === 'failed' && result === 'unknown_result') return unknown();
       if (rule === 'failed') return is('failed', result);
       return rule === 'refused' || rule === 'needs_input' ? is('refused', result) : notUnderstood;
     case 'allow':
-      return name.read ? undefined : is('no_result');
+      return unlisted ? undefined : is('no_result');
     case 'approved':
       return is('no_result');
     case 'ask':
@@ -194,6 +198,8 @@ function read(lines: string[]) {
     const entry = parse(line);
     if (!entry) damaged++;
     else if (!follows(entry)) {
+      const before = last.get(entry.actionId);
+      if (before?.decision === 'ask' || before?.asked) entry.asked = true;
       last.delete(entry.actionId);
       last.set(entry.actionId, entry);
     }
