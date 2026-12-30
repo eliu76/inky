@@ -236,7 +236,7 @@ export type Block<C, R, W> = Readonly<{
   /** Without it, the block is always on. Read once, when Inky starts. */
   switchedOn?(settings: Settings): boolean;
   /** Called at the start if valid settings leave it off. `folder` is where the state is kept. */
-  switchedOff?(folder: string): void;
+  switchedOff?(folder: string, now: Date): void;
   usesMail?: true;
   /** Policy lines of other blocks that permit nothing while this one is off. */
   alsoUnused?: readonly string[];

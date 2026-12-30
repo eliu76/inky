@@ -9,6 +9,9 @@ import { readSaved, Unusable, writeSaved } from '../../saved.ts';
 /** A larger file is damaged. */
 const MAX_BYTES = 4 * 1024 * 1024;
 
+/** Of mails that go to the reader in any 24 hours (R73.4). */
+export const DAILY_LIMIT = 20;
+
 const count = z.int().min(0);
 const outer = z.strictObject({
   next: z.int().min(1),
@@ -142,8 +145,18 @@ export class MailStore {
   }
 }
 
-/** Deletes the yes and all that came from the mailbox. */
-export function forget(path: string): void {
-  const file = readOuter(path);
+/**
+ * Deletes the yes and all that came from the mailbox, also a damaged file. Its counts are lost with
+ * it, so as many mails as a day allows are then taken to have been sent `now`.
+ */
+export function forget(path: string, now: Date): void {
+  let file;
+  try {
+    file = readOuter(path);
+  } catch (error) {
+    if (!(error instanceof Unusable)) throw error;
+    write(path, { next: 1, sentAt: Array<number>(DAILY_LIMIT).fill(now.getTime()) });
+    return;
+  }
   if (file?.sealed !== undefined) write(path, { next: file.next, sentAt: file.sentAt });
 }

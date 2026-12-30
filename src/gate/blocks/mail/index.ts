@@ -5,13 +5,14 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { Block, OpenParts, Opened } from '../../block.ts';
 import { loadPolicy } from '../../policy.ts';
+import { Unusable } from '../../saved.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
 import { add } from './add.ts';
 import { consented, permitted, question, READ, recordOf, saveYes, SEND, words } from './consent.ts';
 import { Rounds } from './round.ts';
 import { forget, type MailStore } from './store.ts';
 import { drop } from './suggestions.ts';
-import { INTRO, tabLines, UNREADABLE } from './tab.ts';
+import { INTRO, REPAIR, tabLines, UNREADABLE } from './tab.ts';
 
 const FILE = 'mail.json';
 const NO_POLICY = 'The policy does not allow reading email, so none is read.';
@@ -21,7 +22,7 @@ export const mail: Block<never, never, never> = {
   name: 'mail',
   noun: 'your mail',
   switchedOn: (settings) => settings.mail !== undefined,
-  switchedOff: (folder) => forget(join(folder, FILE)),
+  switchedOff: (folder, now) => forget(join(folder, FILE), now),
   usesMail: true,
   operations: new Map(),
   actions: [READ, SEND],
@@ -117,8 +118,8 @@ function tab(
   let state;
   try {
     state = record.load();
-  } catch {
-    return UNREADABLE;
+  } catch (error) {
+    return error instanceof Unusable ? [...UNREADABLE, REPAIR] : UNREADABLE;
   }
   if (state.damaged) return [...UNREADABLE, 'Send "mail" to Inky\'s own bot to agree again.'];
   if (!consented(record, named.address)) return [INTRO, WAITING];

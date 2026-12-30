@@ -12,10 +12,16 @@ import { loadSettings } from '../../settings.ts';
 import { consented, permitted, READ, SEND } from './consent.ts';
 import { checkFindings } from './findings.ts';
 import { isHeld } from './held.ts';
-import { keep, tablesOf, type MailState, type MailStore, type Tables } from './store.ts';
+import {
+  DAILY_LIMIT,
+  keep,
+  tablesOf,
+  type MailState,
+  type MailStore,
+  type Tables,
+} from './store.ts';
 import { current, suggest } from './suggestions.ts';
 
-export const DAILY_LIMIT = 20;
 const EVERY_MS = 15 * 60_000;
 const WINDOW_MS = 14 * DAY_MS;
 const MAX_PAGES = 4;

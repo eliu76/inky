@@ -4,8 +4,7 @@
 import { DAY_MS, formatRfc3339, localDate } from '../../../time.ts';
 import { address, shortened } from '../../message.ts';
 import { WHY } from './add.ts';
-import { DAILY_LIMIT } from './round.ts';
-import type { MailState, Suggestion } from './store.ts';
+import { DAILY_LIMIT, type MailState, type Suggestion } from './store.ts';
 import { current } from './suggestions.ts';
 import { draftOf } from './title.ts';
 
@@ -15,6 +14,9 @@ export const UNREADABLE = [
   INTRO,
   'Inky cannot read its mail records, so it reads and sends no mail.',
 ];
+/** For a file that will stay as it is. */
+export const REPAIR =
+  'To repair this, take the "mail" line out of settings.yaml and restart Inky, then put it back and restart. No mail then goes to the AI service for 24 hours.';
 /** More would be a page without end; the soonest come first. */
 const MAX_SHOWN = 100;
 const MAX_NAME = 80;

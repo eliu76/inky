@@ -352,7 +352,7 @@ export class Gate implements GateApi {
       for (const block of off) {
         try {
           if (block.switchedOn?.(atStart.settings) === false) {
-            block.switchedOff?.(dirname(undoPath));
+            block.switchedOff?.(dirname(undoPath), clock.now());
           }
         } catch {
           const say = parts.say ?? console.error;
