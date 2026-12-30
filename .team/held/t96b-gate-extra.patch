@@ -1,0 +1,80 @@
+From 08c4c87941cd22bcbd337c5a388d2eb2c086cd71 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 08:03:15 +0000
+Subject: [PATCH] Count a question as open while its yes is carried out
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01GwnHAHY5xjyz2r6mxPDDxM
+---
+ src/gate/approvals.ts   |  7 +++++++
+ src/gate/gate.ts        |  2 +-
+ tests/mail-once.test.ts | 25 +++++++++++++++++++++++++
+ 3 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/src/gate/approvals.ts b/src/gate/approvals.ts
+index 22cff80..2ea210d 100644
+--- a/src/gate/approvals.ts
++++ b/src/gate/approvals.ts
+@@ -115,6 +115,13 @@ export class Approvals {
+       .map((entry) => entry.approval);
+   }
+ 
++  /** Those answered "yes" whose action has not finished. */
++  running(): Approval[] {
++    return [...this.#entries.values()]
++      .filter((entry) => entry.running)
++      .map((entry) => entry.approval);
++  }
++
+   /** The open ones still within both clocks' limits. Unlike `sweep`, it ends nothing. */
+   peek(): Approval[] {
+     const now = this.#clock.now().getTime();
+diff --git a/src/gate/gate.ts b/src/gate/gate.ts
+index 0b5fb20..b8212d6 100644
+--- a/src/gate/gate.ts
++++ b/src/gate/gate.ts
+@@ -369,7 +369,7 @@ export class Gate implements GateApi {
+       source: (block) => (block === this.#owner ? this.#source() : undefined),
+       unfit: (block, settings) => block.refuses?.(this.#connectedTo(), settings),
+       ask: (block, request, about) => this.#askInChat(block, request, about),
+-      open: () => this.openApprovals(),
++      open: () => [...this.openApprovals(), ...this.#approvals.running()],
+       tell: (text) => this.#chat?.tell(text),
+       log: (entry) => this.#tryWrite(entry),
+       requests: () => guard.requests,
+diff --git a/tests/mail-once.test.ts b/tests/mail-once.test.ts
+index f5ec77d..31d4c38 100644
+--- a/tests/mail-once.test.ts
++++ b/tests/mail-once.test.ts
+@@ -69,3 +69,28 @@ describe('at most one question for a suggestion', () => {
+     },
+   );
+ });
++
++describe('while a "yes" is still being carried out', () => {
++  test('a further "add 1" asks no second question', async () => {
++    await w.write('add 1');
++    const calendar = held();
++    w.slow.writing = calendar.wait;
++    await w.state.chat.asUser(`yes ${w.code()}`);
++    await w.state.chat.asUser('add 1');
++    calendar.release();
++    await w.settled();
++    expect(w.drafts).toHaveLength(1);
++    expect(questions()).toEqual([]);
++  });
++
++  test('one that failed may be asked again', async () => {
++    await w.write('add 1');
++    w.slow.writing = async () => {
++      throw new Error('no calendar');
++    };
++    await w.write(`yes ${w.code()}`);
++    await w.write('add 1');
++    expect(w.drafts).toHaveLength(2);
++    expect(questions()).toHaveLength(1);
++  });
++});
+-- 
+2.43.0
+
