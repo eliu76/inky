@@ -6,7 +6,7 @@ const MAX_LENGTH = 200_000;
 /** How far a word may stand from what makes it suspect. */
 const NEAR = 60;
 /** The same for words for signing in: less, as ordinary mail has them in its footer. */
-const SIGN_IN_NEAR = 28;
+const SIGN_IN_NEAR = 40;
 /** Room for the number itself, so that one that starts in reach is seen whole. */
 const ROOM = 12;
 

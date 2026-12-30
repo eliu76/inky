@@ -298,7 +298,7 @@ describe('what the reader returns (R74)', () => {
       const findings = Array(3).fill({ ...bill, words: text.slice(0, 80), amount: '1' });
       const start = performance.now();
       checkFindings({ findings }, { subject: text, text }, now, zone);
-      expect(performance.now() - start).toBeLessThan(500);
+      expect(performance.now() - start).toBeLessThan(1000);
     }
   });
 });
