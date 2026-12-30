@@ -36,6 +36,8 @@ export type Words = {
   summary(proposal: FrozenProposal, context: Context, timeZone: string): string;
   /** For a question that did not fit. */
   tooLong(action: string): string;
+  /** Set if the message is the details and the line that says how to reply, and nothing else. */
+  alone?(action: string): boolean;
 };
 
 /** Why a change is asked although the policy allows it. In gate words only, without a full stop. */
@@ -155,6 +157,12 @@ export function writeQuestion(
   userTimeZone: string,
 ): string {
   const { code, proposal } = approval;
+  if (words.alone?.(proposal.action)) {
+    const reply = `Reply "yes ${code}" or "no ${code}" within 15 minutes.`;
+    const room = MAX_MESSAGE_LENGTH - reply.length - 1;
+    const details = words.details(proposal, context, userTimeZone, room);
+    return details ? [...details, reply].join('\n') : TOO_LONG;
+  }
   const again = words.askedAgain(context);
   const before = [
     'Inky asks for your approval. Text between « and » is not from Inky.',

@@ -493,6 +493,7 @@ export async function startGate(options: GateOptions): Promise<RunningGate> {
       });
     const web = await startPage(paths, options, page, clock, say);
     say(`The gate is running. The assistant's socket: ${paths.socket}`);
+    gate.begin();
 
     const tick = () => {
       gate.tick();
