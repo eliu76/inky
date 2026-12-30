@@ -88,6 +88,14 @@ const PHRASES = new RegExp(
     '(fai clic|clicca|premi|tocca)[^.!?]{0,60}(pulsante|link|bottone)[^.!?]{0,40}acced',
     'link (di |per )(accesso|accedere)',
 
+    // A sentence that says to click or tap in order to sign in.
+    '\\b(click|tap|press|use|follow|select|open)\\b[^.!?]{0,60}\\b(to|and) ((securely|finish|complete|continue) )*(log|sign)(g?ing)?[- ]?(in|on)\\b',
+    '\\b(finish|complete) (logging|signing) (in|on)\\b',
+    '(klick|tipp|drueck|druck)[^.!?]{0,60}(anzumelden|einzuloggen|(zum|um) (anmelden|einloggen)|anmeldung (abzuschlie(ss|ß)en|fortzusetzen))',
+    '(cliquez|appuyez|touchez|utilisez|suivez)[^.!?]{0,60}((pour|afin de) (vous )?(connecter|identifier)|(terminer|finaliser|completer|poursuivre) (la |votre )?connexion)',
+    '(haz clic|haga clic|pulsa|pulse|toca|toque|usa|use|sigue)[^.!?]{0,60}(para (terminar de |completar el )?(iniciar sesion|(acceder|entrar)( a (tu|su) cuenta)?(?= ?([.!?,;:]|$)))|(completar|terminar) (el )?inicio de sesion)',
+    "(clicca|fai clic|premi|tocca|usa|segui)[^.!?]{0,60}(per accedere(?= ?([.!?,;:]|$))|per entrare nel (tuo|suo) account|(completare|terminare) (l['’] ?)?accesso)",
+
     // Bank numbers for one payment.
     '\\b(ihre?|deine?|your) tan\\b|\\b(m|sms|push|photo|chip)-?tan\\b',
   ].join('|'),
@@ -109,6 +117,12 @@ const CHANGE =
 const GOOGLE_CODE = /\bg-\p{Nd}{4,8}/u;
 
 const CODE_WORD = /code|codigo|codice|\bkode?\b|\bpin\b|otp\b|\btan\b|\bclave\b/g;
+
+/** A customer, contract or tax number of an Italian bill, with its label. It is no code. */
+const CUSTOMER_NUMBER =
+  /\bcodice (?:cliente|contratto|fiscale)(?: n\.?| numero)? ?:? ?\d+(?![\p{Nd} ._·-]*\p{Nd})/giu;
+const unlabelled = (text: string) =>
+  text.replace(CUSTOMER_NUMBER, (found) => ' '.repeat(found.length));
 
 const DIGITS = [
   '(?<!\\p{Nd})\\p{Nd}{4,8}(?!\\p{Nd})',
@@ -184,7 +198,7 @@ export function isHeld(subject: string, text: string): boolean {
     SIGN_IN_SUBJECT.test(lowered(fold(subject.slice(0, NEAR))).trimStart()) ||
     GOOGLE_CODE.test(lower) ||
     near(lower, PASSWORD, CHANGE) ||
-    near(lower, CODE_WORD, CODE, folded) ||
+    near(unlabelled(lower), CODE_WORD, CODE, unlabelled(folded)) ||
     near(lower, SIGN_IN, EXPIRY) ||
     near(unexplained, SIGN_IN, NUMBER, unexplained, SIGN_IN_NEAR) ||
     near(unexplained, SIGN_IN, MIXED_CODE, blank(folded), SIGN_IN_NEAR)

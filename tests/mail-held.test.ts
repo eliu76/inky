@@ -391,3 +391,46 @@ describe('mail that is held back from the reader (R73.2)', () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 });
+
+describe('a sentence that asks to sign in', () => {
+  test.each([
+    'Tap the button below to finish signing in',
+    'Click here to sign in',
+    'Click here to log in.',
+    'Tap below to complete signing in',
+    'Use this link and sign in',
+    'Finish signing in',
+    'Klicken Sie hier, um sich anzumelden',
+    'Tippe unten, um die Anmeldung abzuschließen',
+    'Hier klicken zum Einloggen',
+    'Drücken Sie hier, um sich einzuloggen',
+    'Cliquez ici pour vous connecter',
+    'Appuyez ci-dessous pour terminer la connexion',
+    'Cliquez ici pour vous identifier',
+    'Haz clic aquí para iniciar sesión',
+    'Toca abajo para terminar de iniciar sesión',
+    'Pulsa aquí para acceder.',
+    'Haga clic aquí para acceder a su cuenta',
+    'Clicca qui per accedere',
+    'Tocca qui sotto per completare l’accesso',
+    'Clicca qui per entrare nel tuo account',
+  ])('%s', (text) => expect(held(text)).toBe(true));
+});
+
+describe('a customer number of an Italian bill', () => {
+  test.each([
+    'Codice cliente: 12345678',
+    'Il tuo codice cliente n. 4455667, importo 45,20 euro',
+    'Codice contratto 998877',
+    'Codice fiscale 12345678901',
+  ])('passes: %s', (text) => expect(held(text)).toBe(false));
+
+  test.each([
+    'Codice cliente 12345678. Il tuo codice: 493021',
+    'Codice cliente: 12345678. Usa il codice 493021',
+    'Codice 493021',
+    'Accedi con il codice cliente 493021',
+    'Codice cliente per accedere: 493021',
+    'Codice di verifica cliente 493021',
+  ])('still held: %s', (text) => expect(held(text)).toBe(true));
+});
