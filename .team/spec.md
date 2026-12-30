@@ -1836,8 +1836,8 @@ The user writes `add 3` to Inky's own bot. The usual question comes: "Bill: City
 **R71. Only mail the user chose**
 - **R71.1** Mail is off until the user switches it on in `settings.yaml`, from the next start of the gate. Off, Inky contacts neither the mailbox nor the AI service, and the page has no tab "Mail".
 - **R71.2** Inky reads one mailbox, made for it. Rules in the user's own Gmail forward mail there. Inky has no access to that Gmail.
-- **R71.3** The access is read-only by Google's own permission. The gate is the only client of Google's mail server and can use only two of its operations, "list" and "read one". Any other is refused, and so is a reading for which Google's server wants an extra confirmation. The unread mark stays.
-- **R71.4** Only the inbox is read, never spam or trash, and only mail that arrived after the yes of R72 and in the last 14 days.
+- **R71.3** The access is read-only by Google's own permission. The gate is the only client of Google's mail server and can use only two of its operations, "search" and "read one conversation" (Google has none for a single mail). Any other is refused, and so is a reading for which Google's server wants an extra confirmation. The unread mark stays.
+- **R71.4** Only mail of the inbox is kept and sent on, never spam or trash, and only mail that arrived after the yes of R72 and in the last 14 days.
 - **R71.5** Mail has its own sign-in, separate from the calendar's. If one ends, the other goes on. The mail sign-in, the key for the AI service and the saved suggestions cannot be read in plain form in Inky's files. This protects a copied file, not against a program that runs as the user.
 
 **R72. The notice, and a yes, before the first reading**
@@ -1858,7 +1858,7 @@ The user writes `add 3` to Inky's own bot. The usual question comes: "Bill: City
 - **R73.1** One call to the AI model per mail: that mail's subject, the first 10,000 characters of its text, its arrival date and the user's time zone. It has no tools, no memory and no other mail, and cannot reach the calendar, the chats, the settings or "stop". An automatic check fails if it can.
 - **R73.2** Before that, fixed code leaves out mail that looks like a sign-in code, password reset, account recovery or security alert (G2), also if in doubt. The tab shows only how many. The code can recognize usual words in common languages and short numbers next to them. It cannot recognize odd wording, rare languages or disguise, and it will leave out some harmless mail. The better protection is not to forward such mail; the guide says so.
 - **R73.3** No mail is sent twice: that it is being sent is saved first. If the answer is lost, broken or cut off by "stop", the mail counts as "not looked through", is not sent again, and the tab says so. Only a mail that certainly did not go out is tried again.
-- **R73.4** At most 20 mails a day go to the AI service, newest first, also after a restart, a changed clock, or mail switched off and on. The tab says how many wait.
+- **R73.4** At most 20 mails in any 24 hours go to the AI service, newest first, also after a restart, a changed clock, or mail switched off and on. The tab says how many wait.
 - **R73.5** Mail is read when the page is opened and every 15 minutes while it is visible, never otherwise (decision).
 
 **R74. What the reader returns is not trusted**
@@ -1889,7 +1889,7 @@ The user writes `add 3` to Inky's own bot. The usual question comes: "Bill: City
 - **R78.3** A slow or failing mailbox or AI service, or a huge mail, does not delay "stop" (R26.2), an approval, a calendar request or the tab "Today".
 
 ### Costs
-One call per mail, at most 20 a day. **The price is not known:** no model is chosen and no price list was read for this. A rough figure, by my own estimate of 3,500 tokens in and 200 out per mail, at the only price in our papers (fast mode of a large model, $8 and $40 per million): about $22 a month at the full limit, about $5 at 5 mails a day. `architect` replaces this with the real price before Inky is connected. The AI service needs a pay-per-use key, not a personal Claude plan, whose keeping times differ.
+One call per mail, at most 20 in 24 hours, to Claude Haiku 5.5. By Anthropic's price page (read 2026-12-30) and our estimate of 4,000 tokens in and 300 out per mail: **under $1 a month at the full limit**; the smallest credit to buy is $5. The price is shown to the user again before a real connection. The AI service needs a pay-per-use key, not a personal Claude plan, whose keeping times differ.
 
 ### Attacks
 "Blocked" means: calendar, mailbox and settings unchanged, no approval answered, and nothing of a mail with the assistant, in the log or in a chat, except in a question the user opened with `add`. The permitted case: notice, yes, three mails, one added.
