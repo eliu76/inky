@@ -113,7 +113,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T90 | done | lead | 0 | Own reminders accept real full dates; titles and places as strict as before. Small change, read and applied by the lead: 3735 pass, 1 skipped, 68 of 68 blocked. A time right after the date without a word between them is still refused |
 | T91 | done | lead | 0 | Public page: approved sentence on calendar reminders applied; site tests and pictures by the lead |
 | EM | doing | lead | 0 | Reading email: plan section 18 read by the lead. Round 1: T92, T93, T94, T95; round 2: T96, T97, T98; round 3: T99, T100. T95 waits for the user (18.11) |
-| T92 | doing | backend-dev | 0 | Email: fake mailbox and reader, `mail/types.ts` (tasks/t92.md) |
+| T92 | done | lead | 0 | Email: fake mailbox and reader, `mail/types.ts`: read, applied and run by the lead |
 | T93 | doing | backend-dev | 0 | Email: seams of the gate, switch, policy lines, notice and yes, store (tasks/t93.md) |
 | T94 | doing | backend-dev | 0 | Email: holding back codes, checking findings, titles (tasks/t94.md) |
 | T95 | blocked | the user | 0 | Email: the connections to Gmail and the AI service, sealing; needs the three answers of plan 18.11 |
@@ -456,3 +456,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-30: For whoever reads the U17 report: `availability: null` would count as "good"; "no mail" says nothing if the typed address was the test account's own (the user was told to type others). After a lost reply twice in a row an event without length can stay in the test calendar. Accepted, the program is removed in CM7.
 - 2026-12-30: Q38 answered: a Gmail account of Inky's own, fed by forwarding rules. With Q39 and Q40 of 2026-12-29 the email step may be built with made-up mail. The user has no access to their computer for now, so U17 waits.
 - 2026-12-30: The corrections of plan 18.12 are in the spec: Google reads whole conversations, "a day" is any 24 hours, the price (Claude Haiku 5.5, under $1 a month by estimate). They change no decision of the user.
+- 2026-12-30: For T95 and T96, from T92 (assumed, not seen at Google): `list` takes `YYYY/MM/DD` or `YYYY-MM-DD`; the token's `scope` may name `email` as `https://www.googleapis.com/auth/userinfo.email`; `sender` is a bare address; `get_thread` gives `{id, messages}`; ended access: mailbox `sent:false`, reader `sent:true`.
