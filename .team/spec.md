@@ -1844,7 +1844,7 @@ The user writes `add 3` to Inky's own bot. The usual question comes: "Bill: City
 - **R72.1** With mail switched on, Inky's own bot sends this notice alone, with a code. Until the user approves it, nothing is read or sent. If it expires, the word `mail` in that chat brings it again.
 
       Inky wants to read the mailbox inky.example@gmail.com to find dates and bills.
-      It sends the subject, text and arrival date of each mail to Anthropic, an AI company in the US.
+      It sends the subject, text and arrival date of each mail, and your time zone, to Anthropic, an AI company in the US.
       Anthropic keeps them up to 30 days, and up to 2 years if its safety check flags them.
       Its terms say that it does not train its models on them.
       Inky leaves out mail that looks like a sign-in code or password reset, but can miss some.

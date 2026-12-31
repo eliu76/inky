@@ -44,7 +44,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T15 | done | reviewer | 5 | T15a (adapter): review 4 FAIL: all flood targets met, but an update without a number can hold up "stop" without end; rework 4 finished, lead's run in a clean copy: 2639 pass, 1 skipped, 29 of 29 blocked; review 5 FAIL on one point: with no number known, a "stop" can be dropped untold (needs updates without numbers); rework 5 built, lead's run: 2707 pass, 1 skipped, 29 of 29 blocked; done, PASS (6th review). T15b (wiring in `main.ts`, stop socket, `gate/chat.ts`): done, PASS (1st review), 2533 pass, 29 of 29 blocked, "stop" answered in at most 20 ms. T15c (NanoClaw files, setup guide): built and simplified, lead's run without tests/telegram.test.ts: 2410 pass, both patches apply to a clean copy; review 1 FAIL on the guide only (three steps); patches and relay hold; done, PASS (2nd review), 2633 pass, 29 of 29 blocked |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | done | lead | 0 | Cleanup of the code, as B0 to B3 and C1 to C6. Open only: the guard against slow trimming (C1, user) |
-| FINAL | done | reviewer | 0 | Full pass over the branch in two halves (tasks/final.md), 139 criteria: 120 PASS, 0 FAIL, 14 only provable with real accounts (U2, U8, U9), 5 later as agreed. A (R1 to R6, R21 to R26) and B (R7 to R13) both PASS |
+| FINAL | rework | backend-dev | 1 | Final review of the whole branch: FAIL, two small repairs (the guide leaves an older `instructions.md`; no test for "no log entry, no sending"): T102. R72, R74, R75, R76 PASS; R71, R73 pass on fakes, UNVERIFIED with real services; R77, R78 after T102 |
+| T102 | doing | backend-dev | 0 | Email: repairs after the final review (tasks/t102.md) |
 | F1 | done | lead | 0 | Time zone the same on both sides (guide and instructions), README, no "Overlaps: none" for `undo_create`. Checked against the source of NanoClaw and applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | F2 | done | lead | 0 | Outdated comments and unused imports. Applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | M1 | done | lead | 0 | Morning summary (T23 to T27). Built and reviewed with fakes; U10 with real accounts is the user's |
@@ -120,16 +121,16 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T94b | done | reviewer | 0 | Email: codes beside "log in", contradicting currency signs |
 | T94c | done | reviewer | 0 | Email: sign-in links, recovery, new device, TAN: on ten new sign-in mails 8 held, on ten new bills 9 passed; two more sentences in T96b |
 | T96 | done | backend-dev | 1 | Email: rounds, suggestions, tab, `add`: review FAIL: after a change of the address in the settings and a yes, the old mailbox was read, repaired by T96b. Never sent twice in 173 simulated crashes, at most 20 a day |
-| T96b | review | reviewer | 0 | Email: only the mailbox of the yes, one question per suggestion, filter, bounds: applied; for the final review |
+| T96b | done | reviewer | 0 | Email: only the mailbox of the yes, one question per suggestion, filter, bounds: applied |
 | T97 | done | reviewer | 0 | Email: the calendar asks and adds; no title reached the assistant or the log |
-| T98 | review | reviewer | 1 | Email: putting it together: applied with T98c, without the loosened line; for the final review |
+| T98 | done | reviewer | 1 | Email: putting it together: applied with T98c, without the loosened line |
 | T98b | done | the user | 0 | Email: hide the typing of the secrets: evidence and draft; decided by the user, finished by T98c |
-| T98c | review | reviewer | 0 | Email: `mail-secrets` finished, guide matched: read, applied and run by the lead: 5146 pass, 1 skipped, 85 of 85 blocked, 51 browser checks ok; for the final review |
-| T99 | review | reviewer | 0 | Email: attacks A75 to A85: applied, all blocked in the lead's run; for the final review |
-| T100 | review | reviewer | 0 | Email: guide docs/mail.md and 50 made-up mails: read, applied, its tests run by the lead. Matched with the program by T98c; for the final review |
-| EM-S | review | reviewer | 0 | Email: tidied: read, applied and run by the lead: 5146 pass, 1 skipped, 85 of 85 blocked, as before |
+| T98c | done | reviewer | 0 | Email: `mail-secrets` finished, guide matched: read, applied and run by the lead: 5146 pass, 1 skipped, 85 of 85 blocked, 51 browser checks ok |
+| T99 | done | reviewer | 0 | Email: attacks A75 to A85: applied, all blocked in the lead's run |
+| T100 | rework | reviewer | 0 | Email: guide docs/mail.md and 50 made-up mails: read, applied, its tests run by the lead. Matched with the program by T98c; for the final review |
+| EM-S | done | reviewer | 0 | Email: tidied: read, applied and run by the lead: 5146 pass, 1 skipped, 85 of 85 blocked, as before |
 | FINAL | doing | reviewer | 0 | Final review of the whole branch against main (tasks/final-review.md) |
-| T101 | review | reviewer | 0 | Email: program for U16, `pnpm run mail-check`, and docs/mail-check.md: read, applied and run by the lead; short review after the final one. Not to be started before the user's yes |
+| T101 | review | reviewer | 0 | Email: program for U16, `pnpm run mail-check`, and docs/mail-check.md: read, applied and run by the lead; short review: tasks/t101-review.md. Not to be started before the user's yes |
 | T95 | done | reviewer | 0 | Email: the connections to Gmail and the AI service, sealing: PASS |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
@@ -487,3 +488,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-31: The user said yes to the one exception in tests/boundary.test.ts: `process.stdin` in src/main.ts only. Not part of that yes: the test with the real AI model and a real mailbox, each asked on its own after the price and the notice.
 - 2026-12-31: The lead's full run of the joined copy on a quiet machine: 5119 pass, 1 skipped, 2 red, both for `process.stdin` ("the source keeps to it" and A8, which runs the same look over the source); 84 of 85 blocked; A16 passed in time.
 - 2026-12-31: The held patches are applied as one series of 15 commits and `.team/held/` is deleted. The line for `node:tty` stands in no commit. policy.yaml, BRIEF.md and the golden transcript did not change in it. For the final review: the message for a lost key names only `mail-secrets`, the guide says to delete `mail.json` too.
+- 2026-12-31: Final review at 51d1ea6. The notice now also names the time zone, which is sent too (R72.1): more is said, nothing more is done. No real yes exists yet, so none is lost. The reviewer once made `/.inky` in the cloud container by an empty variable and removed it; checked by the lead: gone, nothing of the user's was there.
