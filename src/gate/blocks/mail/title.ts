@@ -35,13 +35,19 @@ const dueDay = (date: string) =>
     timeZone: 'UTC',
   });
 
-const isDue = ({ kind }: Finding) => kind === 'bill' || kind === 'deadline';
+export const isDue = ({ kind }: Finding): boolean => kind === 'bill' || kind === 'deadline';
+
+export const kindName = ({ kind }: Finding): string => `${kind[0]!.toUpperCase()}${kind.slice(1)}`;
+
+/** Nothing if it has none. */
+export const amountOf = ({ amount, currency }: Finding): string[] =>
+  amount === null ? [] : [`${Number(amount).toFixed(2)} ${currency}`];
 
 export function titleOf(finding: Finding, fromName: string): string {
-  const { kind, amount, currency, date } = finding;
+  const { date } = finding;
   return [
-    `${kind[0]!.toUpperCase()}${kind.slice(1)}: ${sender(fromName)}`,
-    ...(amount === null ? [] : [`${Number(amount).toFixed(2)} ${currency}`]),
+    `${kindName(finding)}: ${sender(fromName)}`,
+    ...amountOf(finding),
     ...(isDue(finding) && date !== null ? [`due ${dueDay(date)}`] : []),
   ].join(', ');
 }

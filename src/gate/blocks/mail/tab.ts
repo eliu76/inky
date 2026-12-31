@@ -16,7 +16,7 @@ import {
   type Suggestion,
 } from './store.ts';
 import { current } from './suggestions.ts';
-import { draftOf } from './title.ts';
+import { amountOf, draftOf, isDue, kindName } from './title.ts';
 
 export const INTRO =
   'Found by an AI model in mail from other people. It can be wrong, and senders can be faked.';
@@ -58,13 +58,13 @@ const day = (date: string) =>
     })
     .replace(',', '');
 
-function heading({ number, kind, date, start, amount, currency, otherZone }: Suggestion): string {
-  const due = kind === 'bill' || kind === 'deadline';
+function heading(one: Suggestion): string {
+  const { number, date, start, otherZone } = one;
   let when = 'date unclear';
-  if (date !== null) when = `${due ? 'due ' : ''}${day(date)}`;
+  if (date !== null) when = `${isDue(one) ? 'due ' : ''}${day(date)}`;
   return [
-    `No. ${number}   ${kind[0]!.toUpperCase()}${kind.slice(1)}`,
-    ...(amount === null ? [] : [`${Number(amount).toFixed(2)} ${currency}`]),
+    `No. ${number}   ${kindName(one)}`,
+    ...amountOf(one),
     when,
     ...(start === null ? [] : [`${start}${otherZone ? ' (another time zone)' : ''}`]),
   ].join(', ');
