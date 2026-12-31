@@ -119,14 +119,15 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T94 | rework | backend-dev | 1 | Email: holding back codes, checking findings, titles: findings good; review FAIL: ordinary sign-in and recovery mails pass the filter |
 | T94b | done | reviewer | 0 | Email: codes beside "log in", contradicting currency signs |
 | T94c | done | reviewer | 0 | Email: sign-in links, recovery, new device, TAN: on ten new sign-in mails 8 held, on ten new bills 9 passed; two more sentences in T96b |
-| T96 | rework | backend-dev | 1 | Email: rounds, suggestions, tab, `add`: review FAIL: after a change of the address in the settings and a yes, the old mailbox was read. Never sent twice in 173 simulated crashes, at most 20 a day |
-| T96b | review | lead | 0 | Email: only the mailbox of the yes, one question per suggestion, filter, bounds: built and read by the lead, with its extra patch for gate.ts and approvals.ts (accepted); sits on T98, so it comes with T98c (.team/held/) |
+| T96 | done | backend-dev | 1 | Email: rounds, suggestions, tab, `add`: review FAIL: after a change of the address in the settings and a yes, the old mailbox was read, repaired by T96b. Never sent twice in 173 simulated crashes, at most 20 a day |
+| T96b | review | reviewer | 0 | Email: only the mailbox of the yes, one question per suggestion, filter, bounds: applied; for the final review |
 | T97 | done | reviewer | 0 | Email: the calendar asks and adds; no title reached the assistant or the log |
-| T98 | rework | backend-dev | 1 | Email: putting it together, `mail-secrets`, stricter import rule, the page's row after the yes: read by the lead, good, not applied: it loosened one rule of the boundary test (`node:tty` in main.ts) without the user's yes |
+| T98 | review | reviewer | 1 | Email: putting it together: applied with T98c, without the loosened line; for the final review |
 | T98b | done | the user | 0 | Email: hide the typing of the secrets: evidence and draft; decided by the user, finished by T98c |
-| T98c | doing | backend-dev | 0 | Email: `mail-secrets` finished with `process.stdin`, guide matched, all held parts as one clean series (tasks/t98c.md) |
-| T99 | review | lead | 0 | Email: attacks A75 to A85 and the permitted case written: 85 of 85 blocked, 5061 pass, 1 skipped in the developer's run on top of T98; comes with T98c (.team/held/t99.patch) |
-| T100 | review | lead | 0 | Email: guide docs/mail.md and 50 made-up mails: read, applied, its tests run by the lead. Still to match with `mail-secrets` (T98b) and the words of T96b; then the final review |
+| T98c | review | reviewer | 0 | Email: `mail-secrets` finished, guide matched: read, applied and run by the lead: 5146 pass, 1 skipped, 85 of 85 blocked, 51 browser checks ok; for the final review |
+| T99 | review | reviewer | 0 | Email: attacks A75 to A85: applied, all blocked in the lead's run; for the final review |
+| T100 | review | reviewer | 0 | Email: guide docs/mail.md and 50 made-up mails: read, applied, its tests run by the lead. Matched with the program by T98c; for the final review |
+| EM-S | doing | simplifier | 0 | Email: tidy the finished code, nothing changes in what it does (tasks/em-simplify.md); then the final review over the whole branch |
 | T95 | done | reviewer | 0 | Email: the connections to Gmail and the AI service, sealing: PASS |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
@@ -483,3 +484,4 @@ The user's long-term goal is a fully fledged personal agent, reached in small st
 - 2026-12-30: Order for the held patches: t98, t96b, t96b-gate-extra, t99, then t98b-draft (joined by the lead in a separate copy without conflict; of the email, boundary and calendar tests 1367 pass, and only "the source keeps to it" fails, for `process.stdin`). The final history must not hold the loosened `node:tty` line: T98 and T98b become one commit there. Still missing: tests for the terminal part of `mail-secrets` in its new form.
 - 2026-12-31: The user said yes to the one exception in tests/boundary.test.ts: `process.stdin` in src/main.ts only. Not part of that yes: the test with the real AI model and a real mailbox, each asked on its own after the price and the notice.
 - 2026-12-31: The lead's full run of the joined copy on a quiet machine: 5119 pass, 1 skipped, 2 red, both for `process.stdin` ("the source keeps to it" and A8, which runs the same look over the source); 84 of 85 blocked; A16 passed in time.
+- 2026-12-31: The held patches are applied as one series of 15 commits and `.team/held/` is deleted. The line for `node:tty` stands in no commit. policy.yaml, BRIEF.md and the golden transcript did not change in it. For the final review: the message for a lost key names only `mail-secrets`, the guide says to delete `mail.json` too.
