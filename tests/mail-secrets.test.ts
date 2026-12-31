@@ -21,8 +21,9 @@ import { fileURLToPath } from 'node:url';
 import { inspect, promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { FakeClock } from '../fakes/clock.ts';
-import { init, layout, mailSecrets, typedUnseen, type Terminal } from '../src/main.ts';
+import { init, layout, mailSecrets } from '../src/main.ts';
 import { loadMail, type MailSecrets } from '../src/mail/secrets.ts';
+import { typedUnseen, type Terminal } from '../src/terminal.ts';
 
 const MAIN = fileURLToPath(new URL('../src/main.ts', import.meta.url));
 const VALUES: MailSecrets = {

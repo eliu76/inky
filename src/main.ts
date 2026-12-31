@@ -5,7 +5,8 @@
 //   $INKY_HOME/config/   policy.yaml, settings.yaml    written by the owner, read by the gate
 //                        instructions.md               the assistant's; the gate never reads it
 //   $INKY_HOME/state/    id, stop.json, undo.json, limit.json, actions.jsonl, telegram.json,
-//                        summary.json, lock.N          the gate only
+//                        summary.json, reminders.json, event-reminders.json, mail.json,
+//                        lock.N                        the gate only
 //                        mail-secrets                  written by `mail-secrets`, read by the gate
 //                        nanoclaw.json                 written by `confirm`, read by the gate
 //   $INKY_HOME/run/      inky.sock, relay.js           all the assistant gets, with config/
@@ -21,7 +22,6 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  readSync,
   realpathSync,
   rmSync,
   unlinkSync,
@@ -57,6 +57,7 @@ import {
 import { claim, newLink } from './page-link.ts';
 import { serveAssistant } from './server/mcp.ts';
 import { serveStop, type StopServer } from './server/stop-socket.ts';
+import { askAtTerminal, typedUnseen, type Terminal } from './terminal.ts';
 import { check } from './tool-limit/check.ts';
 import { confirm } from './tool-limit/confirm.ts';
 import { Notices } from './tool-limit/notices.ts';
@@ -610,72 +611,7 @@ export function endOnSignals(running: RunningGate): void {
   process.on('SIGTERM', end);
 }
 
-/** Asks at the terminal itself, so that no answer can be piped in. */
-async function askAtTerminal(question: string): Promise<string> {
-  const terminal = openSync('/dev/tty', 'r+');
-  try {
-    writeSync(terminal, question);
-    const line = Buffer.alloc(100);
-    return line.toString('utf8', 0, readSync(terminal, line));
-  } finally {
-    closeSync(terminal);
-  }
-}
-
-/** The terminal itself, so that nothing can be piped in. */
-export type Terminal = {
-  ask(question: string): Promise<string>;
-  /** Asks each in turn. What is typed is not shown. */
-  unseen(questions: string[]): Promise<string[]>;
-};
-
-/** What is typed is not shown: in raw mode the terminal echoes nothing. */
-export async function typedUnseen(
-  input: {
-    iterator(options: { destroyOnReturn: boolean }): AsyncIterable<unknown>;
-    setRawMode(on: boolean): unknown;
-  },
-  show: (text: string) => void,
-  questions: string[],
-): Promise<string[]> {
-  const answers: string[] = [];
-  let line = '';
-  let last = '';
-  const rest = [...questions];
-  input.setRawMode(true);
-  try {
-    show(rest.shift()!);
-    // Left open: a closed terminal could not be given its echo back.
-    for await (const chunk of input.iterator({ destroyOnReturn: false })) {
-      for (const key of String(chunk)) {
-        const second = last === '\r' && key === '\n';
-        last = key;
-        if (second) continue;
-        if (key === '\r' || key === '\n') {
-          show('\r\n');
-          answers.push(line);
-          line = '';
-          if (answers.length === questions.length) return answers;
-          show(rest.shift()!);
-        } else if (key === '\u0003' || key === '\u0004') {
-          // Ctrl-C and Ctrl-D, which in raw mode are only characters.
-          throw new Error('Broken off. Nothing was saved.');
-        } else if (key === '\u007f' || key === '\b') line = line.slice(0, -1);
-        else if (key === '\u0015') line = '';
-        // No longer than tells that it is too long.
-        else if (line.length <= 4096) {
-          line += key;
-          // What a terminal in bracketed-paste mode puts around a pasted text.
-          if (key === '~') line = line.replace('\u001b[200~', '').replace('\u001b[201~', '');
-        }
-      }
-    }
-    throw new Error('The terminal closed. Nothing was saved.');
-  } finally {
-    input.setRawMode(false);
-  }
-}
-
+/** Here, as only this file may read what is typed at the terminal. */
 const atTerminal: Terminal = {
   ask: askAtTerminal,
   async unseen(questions) {
