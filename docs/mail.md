@@ -450,4 +450,5 @@ them, ten that try to fool the AI, and some that the filter must leave out. For 
 right answer is. They are for checking, with the real AI model, that at least 45 come out right and no
 date is invented.
 
-**Do not send them anywhere yet.** How they reach Inky is a later step.
+**Do not send them anywhere yourself.** To run them, follow [mail-check.md](mail-check.md), and only
+after your yes: it is the one step that talks to Anthropic.

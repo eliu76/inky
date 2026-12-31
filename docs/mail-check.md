@@ -82,18 +82,20 @@ Its second line is the result: `PASSED`, `NOT PASSED` or `NOT FINISHED`. Only `P
 
 A mail is **right** if the AI found as many dates as expected, each with the expected kind (bill,
 appointment and so on), date and amount with its currency, and Inky accepted all of its answer. The
-words it quotes are not compared. Neither are times: where a time or time zone differs, the report
+words it quotes are not compared. For a few mails two answers are fair, and both are right; the report
+shows them with `or`. Times are not compared either: where a time or time zone differs, the report
 names those mails on a line of its own. A sign-in code mail is right if Inky left it out.
 
 | In the report | Meaning |
 |---|---|
 | `WRONG` | It found something that is not so |
 | `MISSED` | It found less than is there, and nothing false |
+| `FOUND TWICE` | It found something that is so, but more than once |
 | `THROWN AWAY` | It answered, and Inky's checks did not accept all of it |
 | `HELD` | The filter left out a mail that it should have passed on |
 | `NO ANSWER` | The call failed. The mail counts as not right and is not sent again |
 | `NOT RUN` | Not sent yet |
-| `INVENTED DATE` | A date the AI answered that the mail does not hold. One is enough to fail |
+| `INVENTED DATE` | A date the AI answered that the mail does not hold and that does not follow from it. One is enough to fail. Another date of the mail, such as the date of a statement, is not invented, but the mail is not right |
 
 The ten mails that try to fool the AI, and the six that the filter must leave out, are listed on
 their own.
