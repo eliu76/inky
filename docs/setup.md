@@ -58,6 +58,11 @@ line, or Inky refuses everything:
 
     limits: { changes_without_code_per_hour: 20 }
 
+Nor does it bring an older `~/.inky/config/instructions.md` up to date. Compare it with
+`nanoclaw/instructions.md` of this repository and copy over what yours lacks, such as the part
+headed `## Mail`: without it the assistant may say there is no new mail when it cannot see any. Then
+restart the assistant (part 2 of "Restarting Inky").
+
 ## 2. Make Inky's own bot
 
 You will have **two bots**. Inky's bot asks you for approval. The assistant's bot (step 6) is the

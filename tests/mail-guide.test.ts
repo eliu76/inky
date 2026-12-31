@@ -49,6 +49,25 @@ describe('the guide for email', () => {
     for (const line of lines) expect(guide).toContain(`    ${line}\n`);
   });
 
+  test.each(['docs/mail.md', 'docs/setup.md'])(
+    '%s brings the instructions of an older folder up to date',
+    (path) => {
+      const together = file(path)
+        .split(/\n(?=#)/)
+        .map((part) => part.replace(/\s+/g, ' '))
+        .filter((part) => part.includes('`~/.inky/config/instructions.md`'))
+        .filter(
+          (part) => part.includes('`nanoclaw/instructions.md`') && part.includes('`## Mail`'),
+        );
+      expect(together).toHaveLength(1);
+    },
+  );
+
+  test('names a part of the instructions that is there, and is their last', () => {
+    const parts = file('nanoclaw/instructions.md').match(/^## .*$/gm)!;
+    expect(parts.at(-1)).toBe('## Mail');
+  });
+
   test('gives a settings line that Inky takes, with an address put in', () => {
     const line = /^ {4}(mail: .*)$/m.exec(guide)![1]!;
     const settings = file('config.example/settings.example.yaml');

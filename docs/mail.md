@@ -51,7 +51,7 @@ assistant sees its title.
 Before Inky reads anything, its own bot sends you this, with Inky's address where `<inky-address>` stands here, and a code:
 
     Inky wants to read the mailbox <inky-address> to find dates and bills.
-    It sends the subject, text and arrival date of each mail to Anthropic, an AI company in the US.
+    It sends the subject, text and arrival date of each mail, and your time zone, to Anthropic, an AI company in the US.
     Anthropic keeps them up to 30 days, and up to 2 years if its safety check flags them.
     Its terms say that it does not train its models on them.
     Inky leaves out mail that looks like a sign-in code or password reset, but can miss some.
@@ -167,6 +167,17 @@ Add the missing ones, save with Ctrl+O and Enter, and leave with Ctrl+X.
       read_email: allow             # only Inky's own mailbox, read only, after the user's yes to the notice
       send_email_to_reader: allow   # one mail at a time to the AI service, at most 20 a day
       add_event_from_email: ask     # always with a code
+
+### The assistant's instructions
+
+`init` never overwrites `~/.inky/config/instructions.md`, so an older folder's file has nothing about
+mail, and the assistant may say there is no new mail when it cannot see any.
+
+    nano ~/.inky/config/instructions.md
+
+If it has no part headed `## Mail`, copy that part, from its heading to the end, from
+`nanoclaw/instructions.md` of this repository to the end of your file. Save and leave as above. It
+counts when you restart the assistant, under "Switch it on" below.
 
 ### A Google project for Inky's mailbox only
 
