@@ -130,7 +130,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T100 | rework | reviewer | 0 | Email: guide docs/mail.md and 50 made-up mails: read, applied, its tests run by the lead. Matched with the program by T98c; for the final review |
 | EM-S | done | reviewer | 0 | Email: tidied: read, applied and run by the lead: 5146 pass, 1 skipped, 85 of 85 blocked, as before |
 | FINAL | doing | reviewer | 0 | Final review of the whole branch against main (tasks/final-review.md) |
-| T101 | review | reviewer | 0 | Email: program for U16, `pnpm run mail-check`, and docs/mail-check.md: read, applied and run by the lead; short review: tasks/t101-review.md. Not to be started before the user's yes |
+| T101 | done | reviewer | 0 | Email: program for U16, `pnpm run mail-check`: PASS: sends 20, 20 and 4, none twice, key nowhere; no way to a false "passed" found. Not to be started before the user's yes |
+| T101b | doing | backend-dev | 0 | Email: fair scoring of the 50 mails, fixed before any real answer is seen; dates nobody misreads (tasks/t101b.md) |
 | T95 | done | reviewer | 0 | Email: the connections to Gmail and the AI service, sealing: PASS |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
