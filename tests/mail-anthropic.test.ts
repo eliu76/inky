@@ -7,7 +7,7 @@ import { drop, held, json } from '../fakes/loopback.ts';
 import { order } from '../fakes/mail.ts';
 import { FAKE_API_KEY, FakeReaderApi, message } from '../fakes/reader-api.ts';
 import { ANTHROPIC_URL, AnthropicReader, type ReaderOptions } from '../src/mail/anthropic.ts';
-import { MailError } from '../src/mail/types.ts';
+import { mailFailure } from './support/mail-failure.ts';
 
 const INPUT = {
   subject: 'A made-up bill',
@@ -42,19 +42,7 @@ function connect(extra: Partial<ReaderOptions> = {}) {
   return reader;
 }
 
-/** The kind and `sent` of a `MailError` that does not hold the key or the mail. */
-async function failure(call: Promise<unknown>): Promise<[string, boolean]> {
-  const error = await call.then(
-    () => expect.fail('it succeeded'),
-    (thrown: unknown) => thrown as MailError,
-  );
-  expect(error).toBeInstanceOf(MailError);
-  expect(error).toMatchObject({ message: error.kind });
-  expect(error.cause).toBeUndefined();
-  const shown = inspect(error, { showHidden: true, depth: 9 });
-  for (const secret of [FAKE_API_KEY, INPUT.text]) expect(shown).not.toContain(secret);
-  return [error.kind, error.sent];
-}
+const failure = (call: Promise<unknown>) => mailFailure(call, [FAKE_API_KEY, INPUT.text]);
 
 const body = () => JSON.parse(api.requests[0]!.body);
 

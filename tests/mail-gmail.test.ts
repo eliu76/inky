@@ -8,7 +8,7 @@ import { FakeGmailMcp, MAIL_ADDRESS, MAIL_CREDENTIALS } from '../fakes/gmail-mcp
 import { FakeMailbox } from '../fakes/mail.ts';
 import { approvalForm, drop, held, json, messageFor, toolOutput } from '../fakes/mcp-server.ts';
 import { GMAIL_MCP_URL, GmailBox, type GmailBoxOptions } from '../src/mail/gmail.ts';
-import { MailError } from '../src/mail/types.ts';
+import { mailFailure } from './support/mail-failure.ts';
 
 const SINCE = '2026/02/16';
 const SCOPE = 'https://www.googleapis.com/auth';
@@ -47,19 +47,7 @@ function connect(extra: Partial<GmailBoxOptions> = {}) {
   return box;
 }
 
-/** The kind and `sent` of a `MailError` that holds nothing secret. */
-async function failure(call: Promise<unknown>): Promise<[string, boolean]> {
-  const error = await call.then(
-    () => expect.fail('it succeeded'),
-    (thrown: unknown) => thrown as MailError,
-  );
-  expect(error).toBeInstanceOf(MailError);
-  expect(error).toMatchObject({ message: error.kind });
-  expect(error.cause).toBeUndefined();
-  const shown = inspect(error, { showHidden: true, depth: 9 });
-  for (const secret of SECRETS) expect(shown).not.toContain(secret);
-  return [error.kind, error.sent];
-}
+const failure = (call: Promise<unknown>) => mailFailure(call, SECRETS);
 
 /** The next tool call gets this output, whatever it asked. */
 const nextOutput = (output: unknown) =>

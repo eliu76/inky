@@ -11,6 +11,7 @@ import { mailGate, shipped } from './mail-gate.ts';
 export const MINUTE = 60_000;
 export const DAY = 24 * 60 * MINUTE;
 
+export const WORDS = '$64.00 is due on March 20';
 export const bill = (changes: Record<string, unknown> = {}) => ({
   kind: 'bill',
   date: '2026-03-20',
@@ -19,10 +20,9 @@ export const bill = (changes: Record<string, unknown> = {}) => ({
   amount: '64.00',
   currency: 'USD',
   otherZone: false,
-  words: '$64.00 is due on March 20',
+  words: WORDS,
   ...changes,
 });
-export const WORDS = '$64.00 is due on March 20';
 /** A mail whose reader finds `findings`. */
 export const billMail = (findings: unknown[] = [bill()]) => ({
   subject: 'Your March bill',

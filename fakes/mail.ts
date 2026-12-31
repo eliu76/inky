@@ -1,7 +1,8 @@
 // The mailbox and the AI reader, in memory. Every mail here is made up. The reader is as gullible as
 // a model can be: it answers whatever a mail tells it to.
 
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { sealer } from '../src/mail/sealed.ts';
 import {
   MailError,
   type Listed,
@@ -186,22 +187,10 @@ export class FakeReader extends Faults implements Reader {
 
 /** The connection the gate is given, sealing with a key that lasts as long as it does. */
 export function fakeMailService(clock?: Clock, address = 'inky@example.com') {
-  const key = randomBytes(32);
   return {
     address,
     box: new FakeMailbox(clock),
     reader: new FakeReader(),
-    seal(plain: Buffer): Buffer {
-      const iv = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm', key, iv);
-      const body = Buffer.concat([cipher.update(plain), cipher.final()]);
-      return Buffer.concat([iv, cipher.getAuthTag(), body]);
-    },
-    open(sealed: Buffer): Buffer {
-      const iv = sealed.subarray(0, 12);
-      const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
-      decipher.setAuthTag(sealed.subarray(12, 28));
-      return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]);
-    },
+    ...sealer(randomBytes(32), 'records'),
   } satisfies MailService;
 }

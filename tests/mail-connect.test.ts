@@ -20,19 +20,10 @@ import { StopState } from '../src/gate/stop.ts';
 import { saveSecrets } from '../src/mail/secrets.ts';
 import { example, gateFolder } from './support/gate-folder.ts';
 import { withMail } from './support/mail-gate.ts';
+import { bill, WORDS } from './support/mail-reading.ts';
 import { inPlace } from './support/tool-limit.ts';
 
 const SECRETS = { ...MAIL_CREDENTIALS, apiKey: FAKE_API_KEY };
-const BILL = {
-  kind: 'bill',
-  date: '2026-03-20',
-  start: null,
-  end: null,
-  amount: '64.00',
-  currency: 'USD',
-  otherZone: false,
-  words: '$64.00 is due on March 20',
-};
 
 let paths: ReturnType<typeof gateFolder>;
 let keys: string;
@@ -124,10 +115,10 @@ function boot({ fakes = true } = {}) {
 }
 const portOf = (url: string) => Number(new URL(url).port);
 
-const bill = () =>
-  mailbox.add({ subject: 'Your bill', text: `Your bill of ${BILL.words}.`, fromName: 'Water' });
+const addBill = () =>
+  mailbox.add({ subject: 'Your bill', text: `Your bill of ${WORDS}.`, fromName: 'Water' });
 const answer = () =>
-  reader.next((response) => json(response, message(JSON.stringify({ findings: [BILL] }))));
+  reader.next((response) => json(response, message(JSON.stringify({ findings: [bill()] }))));
 
 describe('connected', () => {
   test('reads after the yes, through the guard, and the page says only what was agreed', async () => {
@@ -135,7 +126,7 @@ describe('connected', () => {
     const w = boot();
     expect(await w.agree()).toContain('Done: Permission to read the mailbox');
     expect(sent()).toBe(0);
-    bill();
+    addBill();
     answer();
     await w.look();
     expect(reader.requests).toHaveLength(1);
@@ -153,7 +144,7 @@ describe('connected', () => {
     save();
     const w = boot();
     await w.agree();
-    bill();
+    addBill();
     const slow = held();
     gmail.nextToken(slow.answer);
     w.gate.lookTabs(true);
@@ -252,7 +243,7 @@ describe('a mail record with a damaged outer part', () => {
     writeFileSync(paths.settingsPath, withMail(example, MAIL_ADDRESS));
     const w = boot();
     await w.agree();
-    bill();
+    addBill();
     await w.look();
     expect(reader.requests).toEqual([]);
     expect(w.tab()).toContain('the limit of 20 mails in 24 hours is reached');
