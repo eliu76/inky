@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { recordOf } from '../src/gate/blocks/mail/consent.ts';
+import { MailStore } from '../src/gate/blocks/mail/store.ts';
 import { ADDRESS, example, withMail } from './support/mail-gate.ts';
 import { billMail, mailReading, MINUTE } from './support/mail-reading.ts';
 
@@ -18,7 +18,7 @@ afterEach(() => w.remove());
 
 const change = (address = OTHER) => w.settings(withMail(example, address));
 const record = () => readFileSync(w.record, 'utf8');
-const state = () => recordOf(w.record, w.connection).load();
+const state = () => new MailStore(w.record, w.connection).load();
 
 describe('asking and the yes', () => {
   test('"mail" asks nothing', async () => {

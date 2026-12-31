@@ -4,30 +4,28 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { Block, OpenParts, Opened } from '../../block.ts';
-import { loadPolicy } from '../../policy.ts';
-import { Unusable } from '../../saved.ts';
-import { loadSettings, type Settings } from '../../settings.ts';
+import type { Settings } from '../../settings.ts';
 import { add } from './add.ts';
 import {
   changed,
   CHANGED,
   consented,
+  NO_POLICY,
+  NOT_CONNECTED,
   permitted,
+  permittedNow,
   question,
   READ,
-  recordOf,
   saveYes,
   SEND,
   words,
 } from './consent.ts';
 import { Rounds } from './round.ts';
-import { forget, type MailStore } from './store.ts';
+import { forget, MailStore } from './store.ts';
 import { drop } from './suggestions.ts';
-import { INTRO, REPAIR, tabLines, UNREADABLE } from './tab.ts';
+import { tab } from './tab.ts';
 
 const FILE = 'mail.json';
-const NO_POLICY = 'The policy does not allow reading email, so none is read.';
-const WAITING = 'Inky waits for your yes before it reads any mail. Send "mail" to its own bot.';
 
 export const mail: Block<never, never, never> = {
   name: 'mail',
@@ -65,7 +63,7 @@ function open(parts: OpenParts): Opened<never, never> {
   const { undoPath, mail: service, config } = parts;
   const record =
     service && undoPath !== undefined
-      ? recordOf(join(dirname(undoPath), FILE), service)
+      ? new MailStore(join(dirname(undoPath), FILE), service)
       : undefined;
   // Fixed now: the connection opens this mailbox until Inky restarts.
   const made = service?.address;
@@ -82,11 +80,10 @@ function open(parts: OpenParts): Opened<never, never> {
   /** What `mail` in the chat gets. */
   function asked(settings: Settings) {
     const { mail: named } = settings;
-    if (!record || !named) return { reply: 'Mail is not connected, so none is read.' };
+    if (!record || !named) return { reply: NOT_CONNECTED };
     if (moved(settings)) return { reply: CHANGED };
     if (!readable()) return { reply: 'Inky cannot read its mail records, so it reads no mail.' };
-    const policy = loadPolicy(config!.policyPath);
-    if (!policy.ok || !permitted(policy.policy)) return { reply: NO_POLICY };
+    if (!permittedNow(config!)) return { reply: NO_POLICY };
     if (consented(record, named.address)) {
       return { reply: `Inky reads the mailbox ${named.address} while you have its page open.` };
     }
@@ -122,30 +119,4 @@ function open(parts: OpenParts): Opened<never, never> {
     },
     tab: (stopped) => tab(parts, record, rounds?.sending, stopped, moved),
   };
-}
-
-function tab(
-  { config, clock }: OpenParts,
-  record: MailStore | undefined,
-  sending: string | undefined,
-  stopped: boolean,
-  moved: (settings: Settings) => boolean,
-): string[] {
-  const loaded = config && loadSettings(config.settingsPath);
-  const settings = loaded?.ok ? loaded.settings : undefined;
-  const named = settings?.mail;
-  if (!record || !named) return [INTRO, 'Mail is not connected, so none is read.'];
-  if (moved(settings)) return [INTRO, CHANGED];
-  let state;
-  try {
-    state = record.load();
-  } catch (error) {
-    return error instanceof Unusable ? [...UNREADABLE, REPAIR] : UNREADABLE;
-  }
-  if (state.damaged) return [...UNREADABLE, 'Send "mail" to Inky\'s own bot to agree again.'];
-  if (!consented(record, named.address)) return [INTRO, WAITING];
-  const policy = loadPolicy(config!.policyPath);
-  if (!policy.ok || !permitted(policy.policy)) return [INTRO, NO_POLICY];
-  const { timezone: timeZone } = settings;
-  return tabLines(state, { stopped, sending, now: clock.now(), timeZone });
 }

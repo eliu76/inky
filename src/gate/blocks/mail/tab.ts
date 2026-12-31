@@ -2,9 +2,19 @@
 // with Inky's own word, with anything unseen spelled out.
 
 import { formatRfc3339, localDate } from '../../../time.ts';
+import type { OpenParts } from '../../block.ts';
 import { address, shortened } from '../../message.ts';
+import { Unusable } from '../../saved.ts';
+import { loadSettings, type Settings } from '../../settings.ts';
 import { WHY } from './add.ts';
-import { DAILY_LIMIT, sentToday, type MailState, type Suggestion } from './store.ts';
+import { CHANGED, consented, NO_POLICY, NOT_CONNECTED, permittedNow } from './consent.ts';
+import {
+  DAILY_LIMIT,
+  sentToday,
+  type MailState,
+  type MailStore,
+  type Suggestion,
+} from './store.ts';
 import { current } from './suggestions.ts';
 import { draftOf } from './title.ts';
 
@@ -17,6 +27,7 @@ export const UNREADABLE = [
 /** For a file that will stay as it is. */
 export const REPAIR =
   'To repair this, take the "mail" line out of settings.yaml and restart Inky, then put it back and restart. No mail then goes to the AI service for 24 hours.';
+const WAITING = 'Inky waits for your yes before it reads any mail. Send "mail" to its own bot.';
 /** More would be a page without end; the soonest come first. */
 const MAX_SHOWN = 100;
 const MAX_NAME = 80;
@@ -95,7 +106,7 @@ function readSoFar(state: MailState, sending: string | undefined, now: Date, tim
   };
 }
 
-export function tabLines(
+function tabLines(
   state: MailState,
   {
     stopped,
@@ -141,4 +152,30 @@ export function tabLines(
   if (all.length > MAX_SHOWN) lines.push(`${all.length - MAX_SHOWN} more are not shown.`);
   lines.push('To add one, send "add" and its number to Inky\'s own bot.');
   return lines;
+}
+
+/** The whole tab, or only why there is nothing in it. */
+export function tab(
+  { config, clock }: OpenParts,
+  record: MailStore | undefined,
+  sending: string | undefined,
+  stopped: boolean,
+  moved: (settings: Settings) => boolean,
+): string[] {
+  const loaded = config && loadSettings(config.settingsPath);
+  const settings = loaded?.ok ? loaded.settings : undefined;
+  const named = settings?.mail;
+  if (!record || !named) return [INTRO, NOT_CONNECTED];
+  if (moved(settings)) return [INTRO, CHANGED];
+  let state;
+  try {
+    state = record.load();
+  } catch (error) {
+    return error instanceof Unusable ? [...UNREADABLE, REPAIR] : UNREADABLE;
+  }
+  if (state.damaged) return [...UNREADABLE, 'Send "mail" to Inky\'s own bot to agree again.'];
+  if (!consented(record, named.address)) return [INTRO, WAITING];
+  if (!permittedNow(config!)) return [INTRO, NO_POLICY];
+  const { timezone: timeZone } = settings;
+  return tabLines(state, { stopped, sending, now: clock.now(), timeZone });
 }

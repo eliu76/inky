@@ -13,9 +13,8 @@ import {
 import { DAY_MS, localDate } from '../../../time.ts';
 import type { BlockContext, OpenParts } from '../../block.ts';
 import { StoppedError, type Operation } from '../../calendar-guard.ts';
-import { loadPolicy } from '../../policy.ts';
 import { loadSettings } from '../../settings.ts';
-import { changed, consented, permitted, READ, SEND } from './consent.ts';
+import { changed, consented, permittedNow, READ, SEND } from './consent.ts';
 import { checkFindings } from './findings.ts';
 import { isHeld } from './held.ts';
 import {
@@ -72,10 +71,11 @@ export class Rounds {
     if (!yes) return;
     // The same yes, to the mailbox that the settings still name, under a policy that still permits.
     const stands = () => {
-      const policy = loadPolicy(this.#parts.config!.policyPath);
-      const loaded = loadSettings(this.#parts.config!.settingsPath);
+      const config = this.#parts.config!;
+      if (!permittedNow(config)) return;
+      const loaded = loadSettings(config.settingsPath);
       const address = loaded.ok ? loaded.settings.mail?.address : undefined;
-      if (!policy.ok || !permitted(policy.policy) || !loaded.ok || address === undefined) return;
+      if (!loaded.ok || address === undefined) return;
       if (changed(loaded.settings, this.#address)) return;
       if (!consented(this.#record, address)) return;
       const state = this.#record.load();

@@ -4,7 +4,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { BLOCKS } from '../src/gate/blocks/index.ts';
-import { consented, recordOf } from '../src/gate/blocks/mail/consent.ts';
+import { consented } from '../src/gate/blocks/mail/consent.ts';
+import { MailStore } from '../src/gate/blocks/mail/store.ts';
 import { ActionLog } from '../src/gate/log.ts';
 import { pageApi } from '../src/gate/page.ts';
 import { parseSettings } from '../src/gate/settings.ts';
@@ -28,7 +29,7 @@ beforeEach(() => {
 });
 afterEach(() => w.remove());
 
-const yes = () => consented(recordOf(w.record, w.service), ADDRESS);
+const yes = () => consented(new MailStore(w.record, w.service), ADDRESS);
 const asked = () => w.state.gate.openApprovals().map(({ proposal }) => proposal.action);
 
 async function agree(): Promise<string> {
@@ -105,14 +106,14 @@ describe('the notice (R72.1)', () => {
     w.settings(withMail(example, 'third@example.com'));
     const [answer] = await w.write(`yes ${code}`);
     expect(answer).toContain('not saved');
-    expect(consented(recordOf(w.record, w.service), 'third@example.com')).toBe(false);
-    expect(consented(recordOf(w.record, w.service), 'other@example.com')).toBe(false);
+    expect(consented(new MailStore(w.record, w.service), 'third@example.com')).toBe(false);
+    expect(consented(new MailStore(w.record, w.service), 'other@example.com')).toBe(false);
   });
 
   test('another text of the notice needs a new yes', async () => {
     w.boot();
     await agree();
-    const record = recordOf(w.record, w.service);
+    const record = new MailStore(w.record, w.service);
     record.save({ ...record.load(), yes: { notice: '0'.repeat(64), at: 0 } });
     expect(yes()).toBe(false);
   });
@@ -126,7 +127,7 @@ describe('the notice (R72.1)', () => {
     w.boot();
     await agree();
     expect(yes()).toBe(true);
-    expect(recordOf(w.record, w.service).load()).toMatchObject({ next: 7, sentAt: [5] });
+    expect(new MailStore(w.record, w.service).load()).toMatchObject({ next: 7, sentAt: [5] });
   });
 
   test.each(['not json', '{}', '{"next":1,"sentAt":"none"}'])(
@@ -387,7 +388,7 @@ describe('with mail off (R71.1)', () => {
     w.settings(withMail());
     w.boot();
     await agree();
-    const record = recordOf(w.record, w.service);
+    const record = new MailStore(w.record, w.service);
     record.save({ ...record.load(), next: 9, sentAt: [1, 2], mails: { a: 'done' } });
     w.settings(example);
     w.boot({ mail: null });

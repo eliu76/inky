@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { order } from '../fakes/mail.ts';
 import { MailError } from '../src/mail/types.ts';
-import { recordOf } from '../src/gate/blocks/mail/consent.ts';
+import { MailStore } from '../src/gate/blocks/mail/store.ts';
 import { example, shipped, withMail } from './support/mail-gate.ts';
 import { bill, billMail, DAY, mailReading, MINUTE, WORDS } from './support/mail-reading.ts';
 
@@ -297,7 +297,7 @@ describe('what changes during a round', () => {
     [
       'a new yes',
       () => {
-        const record = recordOf(w.record, w.connection);
+        const record = new MailStore(w.record, w.connection);
         const state = record.load();
         record.save({ ...state, yes: { ...state.yes!, at: state.yes!.at + 1 } });
       },
@@ -450,7 +450,7 @@ describe('what one conversation or a flood cannot do', () => {
   });
 
   test('the record keeps the newest and stays readable', () => {
-    const record = recordOf(w.record, w.connection);
+    const record = new MailStore(w.record, w.connection);
     const state = record.load();
     const long = (length: number) => '\u0001'.repeat(length);
     for (let number = 1; number <= 1800; number++) {

@@ -2,20 +2,21 @@
 // to the hash of the notice's text, so another mailbox, company or keeping time needs a new one.
 
 import { createHash } from 'node:crypto';
-import type { Seal } from '../../../mail/types.ts';
 import type { GateResponse, Refusal } from '../../../types.ts';
 import { UNCHANGED, type OpenParts } from '../../block.ts';
 import { decide } from '../../decide.ts';
-import type { Approved, AskRequest, Prepared } from '../../gate.ts';
+import type { Approved, AskRequest, ConfigPaths, Prepared } from '../../gate.ts';
 import type { Words } from '../../message.ts';
 import { loadPolicy, type Policy } from '../../policy.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
-import { MailStore } from './store.ts';
+import type { MailStore } from './store.ts';
 
 export const READ = 'read_email';
 export const SEND = 'send_email_to_reader';
 export const CHANGED =
   'The mailbox in the settings has changed. Restart Inky, then it asks you again.';
+export const NOT_CONNECTED = 'Mail is not connected, so none is read.';
+export const NO_POLICY = 'The policy does not allow reading email, so none is read.';
 
 /** True if the settings name another mailbox than the one the connection was made for. */
 export const changed = ({ mail }: Settings, made: string): boolean =>
@@ -34,8 +35,6 @@ const notice = (address: string) =>
 
 const hashOf = (address: string) => createHash('sha256').update(notice(address)).digest('hex');
 
-export const recordOf = (path: string, seal: Seal) => new MailStore(path, seal);
-
 /** False for a record that cannot be read. */
 export function consented(record: MailStore, address: string): boolean {
   try {
@@ -48,6 +47,12 @@ export function consented(record: MailStore, address: string): boolean {
 /** Whether the policy lets mail be read and sent to the reader, both without asking. */
 export const permitted = (policy: Policy): boolean =>
   [READ, SEND].every((action) => decide(policy, action, 'none').verdict === 'allow');
+
+/** The same of the policy file as it is now. */
+export function permittedNow({ policyPath }: ConfigPaths): boolean {
+  const loaded = loadPolicy(policyPath);
+  return loaded.ok && permitted(loaded.policy);
+}
 
 export const question = (actionId: string, address: string): AskRequest => ({
   actionId,
@@ -77,8 +82,7 @@ export function saveYes(
   const stop = (response: GateResponse): Prepared => ({ kind: 'stop', response });
   const refused = (reason: Refusal, message: string) =>
     stop({ status: 'refused', actionId, reason, message: `${message} ${UNCHANGED}` });
-  const policy = loadPolicy(config!.policyPath);
-  if (!policy.ok || !permitted(policy.policy)) {
+  if (!permittedNow(config!)) {
     return refused('policy', 'The policy does not allow reading email.');
   }
   const settings = loadSettings(config!.settingsPath);
