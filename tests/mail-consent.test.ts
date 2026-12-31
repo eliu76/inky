@@ -13,7 +13,7 @@ import { ADDRESS, example, mailGate, shipped, withMail } from './support/mail-ga
 
 const NOTICE = [
   `Inky wants to read the mailbox ${ADDRESS} to find dates and bills.`,
-  'It sends the subject, text and arrival date of each mail to Anthropic, an AI company in the US.',
+  'It sends the subject, text and arrival date of each mail, and your time zone, to Anthropic, an AI company in the US.',
   'Anthropic keeps them up to 30 days, and up to 2 years if its safety check flags them.',
   'Its terms say that it does not train its models on them.',
   'Inky leaves out mail that looks like a sign-in code or password reset, but can miss some.',
@@ -48,6 +48,17 @@ describe('the notice (R72.1)', () => {
     ]);
     expect(yes()).toBe(false);
     expect(w.used).toEqual([]);
+  });
+
+  test('with the longest address it is still one question in one message', async () => {
+    const label = 'a'.repeat(63);
+    const longest = `${'a'.repeat(64)}@${label}.${label}.${'a'.repeat(57)}.com`;
+    expect(longest).toHaveLength(254);
+    w.settings(withMail(example, longest));
+    w.boot();
+    await w.begin();
+    expect(w.state.chat.sent).toEqual([expect.stringContaining(longest)]);
+    expect(asked()).toEqual(['read_email']);
   });
 
   test('its yes is saved sealed, and it is not asked again, also after a restart', async () => {
@@ -180,6 +191,29 @@ describe('the notice (R72.1)', () => {
     const on = w.boot().listOperations();
     w.settings(example);
     expect(w.boot().listOperations()).toEqual(on);
+  });
+});
+
+describe('without the policy lines, the tab (R72)', () => {
+  const tab = () => w.state.gate.tabs().find(({ title }) => title === 'Mail')!.lines;
+  const refused = () => w.policy(shipped.replace(LINES, ''));
+
+  test('does not say to send "mail", which would refuse', () => {
+    refused();
+    w.boot();
+    const lines = tab()!.join('\n');
+    expect(lines).toContain('The policy does not allow reading email');
+    expect(lines).not.toContain('Send "mail"');
+  });
+
+  test('nor for damaged records', () => {
+    refused();
+    writeFileSync(w.record, '{"next":1,"sentAt":[],"sealed":"AAAA"}');
+    w.boot();
+    const lines = tab()!.join('\n');
+    expect(lines).toContain('cannot read its mail records');
+    expect(lines).toContain('The policy does not allow reading email');
+    expect(lines).not.toContain('Send "mail"');
   });
 });
 

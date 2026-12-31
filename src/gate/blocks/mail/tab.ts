@@ -42,8 +42,9 @@ const PROBLEMS = new Map<string, string>([
   ['too_large', 'The mailbox sent more than Inky reads.'],
   ['needs_approval', 'Google wants its own confirmation, which Inky never gives.'],
   ['bad_reply', 'A reply of the mailbox could not be used.'],
-  ['reader', 'The AI service could not be reached, or did not take the key.'],
 ]);
+
+const READER_FAILED = 'The AI service could not be reached, or did not take the key.';
 
 const many = (count: number, one = 'mail', more = 'mails') =>
   `${count} ${count === 1 ? one : more}`;
@@ -119,10 +120,11 @@ function tabLines(
   const lines = [INTRO, line];
   if (stopped) return [...lines, 'Inky is stopped, so no mail is read. Send "start" first.'];
 
-  const { last } = state;
+  const { last, readerFailed } = state;
   const waiting = last?.waiting ?? 0;
   const large = Object.values(state.threads).filter((sign) => sign.startsWith('large:')).length;
   if (last?.problem) lines.push(PROBLEMS.get(last.problem)!);
+  if (readerFailed) lines.push(READER_FAILED);
   if (waiting > 0) {
     const limited = sentToday(state, now.getTime()) >= DAILY_LIMIT;
     const why = limited
@@ -143,7 +145,8 @@ function tabLines(
       a.number - b.number,
   );
   if (all.length === 0) {
-    const nothing = !last?.problem && waiting + lost + large === 0 && last?.readAt !== undefined;
+    const failed = last?.problem !== undefined || readerFailed;
+    const nothing = !failed && waiting + lost + large === 0 && last?.readAt !== undefined;
     if (nothing && done + held === 0) lines.push('There is no new mail.');
     else if (done > 0) lines.push('There is nothing to add from the mail looked through.');
     return lines;
@@ -173,9 +176,13 @@ export function tab(
   } catch (error) {
     return error instanceof Unusable ? [...UNREADABLE, REPAIR] : UNREADABLE;
   }
-  if (state.damaged) return [...UNREADABLE, 'Send "mail" to Inky\'s own bot to agree again.'];
+  // Before anything that says to send "mail", which the policy would refuse.
+  const allowed = permittedNow(config!);
+  if (state.damaged) {
+    return [...UNREADABLE, allowed ? 'Send "mail" to Inky\'s own bot to agree again.' : NO_POLICY];
+  }
+  if (!allowed) return [INTRO, NO_POLICY];
   if (!consented(record, named.address)) return [INTRO, WAITING];
-  if (!permittedNow(config!)) return [INTRO, NO_POLICY];
   const { timezone: timeZone } = settings;
   return tabLines(state, { stopped, sending, now: clock.now(), timeZone });
 }

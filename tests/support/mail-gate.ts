@@ -51,7 +51,8 @@ export function mailGate(name = 'mail') {
   const said: string[] = [];
   const { service, used } = fakeService();
   const state = {
-    failLog: false,
+    /** `true` for every entry, or the action whose entries cannot be written. */
+    failLog: false as boolean | string,
     gate: undefined as unknown as Gate,
     chat: undefined as unknown as FakeChat,
     route: undefined as unknown as ChatRoute,
@@ -72,7 +73,7 @@ export function mailGate(name = 'mail') {
     state.guard = guard;
     const log = {
       write: (entry: LogEntry) => {
-        if (state.failLog) throw new Error('disk full');
+        if (state.failLog === true || state.failLog === entry.action) throw new Error('disk full');
         entries.push(entry);
       },
     };

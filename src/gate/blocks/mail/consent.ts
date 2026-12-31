@@ -25,7 +25,7 @@ export const changed = ({ mail }: Settings, made: string): boolean =>
 const notice = (address: string) =>
   [
     `Inky wants to read the mailbox ${address} to find dates and bills.`,
-    'It sends the subject, text and arrival date of each mail to Anthropic, an AI company in the US.',
+    'It sends the subject, text and arrival date of each mail, and your time zone, to Anthropic, an AI company in the US.',
     'Anthropic keeps them up to 30 days, and up to 2 years if its safety check flags them.',
     'Its terms say that it does not train its models on them.',
     'Inky leaves out mail that looks like a sign-in code or password reset, but can miss some.',

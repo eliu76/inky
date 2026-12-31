@@ -251,7 +251,6 @@ export class Rounds {
   ): Promise<void> {
     const { reader } = this.#service;
     const { clock } = context;
-    let problem: Problem;
     for (const mail of newest) {
       await turn();
       const now = stands();
@@ -277,12 +276,12 @@ export class Rounds {
         answer = await operation.run(() => reader.read({ subject, text, arrived, timeZone }));
       } catch (error) {
         this.#mark(since, ({ mails, arrived }, state) => {
+          if (operation.live) state.readerFailed = true;
           if (!unsent(error)) return void mails.set(mail.key, 'lost');
           mails.delete(mail.key);
           arrived.delete(mail.key);
           state.sentAt.splice(state.sentAt.lastIndexOf(sentAt), 1);
         });
-        if (operation.live) problem = 'reader';
         const kind = error instanceof MailError ? error.kind : 'internal_error';
         result(SEND, operation.live ? kind : 'stopped');
         break;
@@ -295,6 +294,7 @@ export class Rounds {
         ? checkFindings(answer, { subject, text }, clock.now(), timeZone)
         : undefined;
       this.#mark(since, ({ mails }, state) => {
+        delete state.readerFailed;
         mails.set(mail.key, findings ? 'done' : 'lost');
         if (findings) suggest(state, findings, mail, clock.now());
       });
@@ -309,7 +309,6 @@ export class Rounds {
       }
       if (!state.last) return;
       state.last.waiting = [...waiting].filter((id) => !mails.has(id)).length;
-      if (problem) state.last.problem = problem;
     });
   }
 }

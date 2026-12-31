@@ -113,6 +113,107 @@ describe('which mail is read (R71.4)', () => {
   });
 });
 
+describe('no log entry, no action (R78.2)', () => {
+  test('the mailbox is not read without the entry for reading', async () => {
+    mails(1);
+    w.state.failLog = 'read_email';
+    await w.look();
+    expect(w.hook.count).toBe(0);
+  });
+
+  test('no mail goes to the AI service without the entry for sending', async () => {
+    mails(1);
+    w.state.failLog = 'send_email_to_reader';
+    await w.look();
+    expect(w.hook.count).toBeGreaterThan(0);
+    expect(sent()).toEqual([]);
+    expect(JSON.parse(readFileSync(w.record, 'utf8')).sentAt).toEqual([]);
+    w.state.failLog = false;
+    await w.look();
+    expect(sent()).toEqual(['Mail 1']);
+  });
+});
+
+describe('a new yes (R72.2)', () => {
+  test('keeps nothing of the old mailbox', async () => {
+    w.box.add(billMail());
+    w.box.add({ text: 'Your verification code is 493 021' });
+    await w.look();
+    const record = () => new MailStore(w.record, w.connection).load();
+    const old = record();
+    expect(old.suggestions).toHaveLength(1);
+    for (const table of [old.mails, old.arrived!, old.threads]) {
+      expect(Object.keys(table)).not.toEqual([]);
+    }
+    new MailStore(w.record, w.connection).save({ ...old, floor: 1 });
+
+    w.settings(withMail(example, 'other@example.com'));
+    w.boot();
+    await w.begin();
+    await w.write(`yes ${w.code()}`);
+    expect(record()).toEqual({
+      next: old.next,
+      sentAt: old.sentAt,
+      yes: { notice: expect.any(String), at: w.clock.now().getTime() },
+      mails: {},
+      threads: {},
+      suggestions: [],
+    });
+    expect(record().yes!.notice).not.toBe(old.yes!.notice);
+    expect(numbers()).toEqual([]);
+  });
+});
+
+describe('a refused AI key stays said (R75.3)', () => {
+  const REASON = 'did not take the key';
+  const refuse = async (count: number) => {
+    w.reader.authExpired = true;
+    mails(count);
+    await w.look();
+    expect(tab()).toContain(REASON);
+  };
+
+  test('with nothing left that waits, over rounds and a restart', async () => {
+    await refuse(1);
+    await w.look();
+    expect(tab()).toContain(REASON);
+    w.boot();
+    await w.look();
+    expect(tab()).toContain(REASON);
+    expect(tab()).not.toContain('no new mail');
+  });
+
+  test('also past a round in which the mailbox failed', async () => {
+    await refuse(1);
+    w.box.offline = true;
+    await w.look();
+    expect(tab()).toContain('The mailbox could not be reached.');
+    expect(tab()).toContain(REASON);
+    w.box.offline = false;
+    await w.look();
+    expect(tab()).toContain(REASON);
+    expect(tab()).not.toContain('The mailbox could not be reached.');
+  });
+
+  test('until a call to the AI service succeeds', async () => {
+    await refuse(1);
+    w.reader.authExpired = false;
+    mails(1, 2);
+    await w.look();
+    expect(tab()).not.toContain(REASON);
+    await w.look();
+    expect(tab()).not.toContain(REASON);
+  });
+
+  test('and never says "no new mail", also when the mail is long gone', async () => {
+    await refuse(1);
+    w.clock.advance(17 * DAY);
+    await w.look();
+    expect(tab()).toContain(REASON);
+    expect(tab()).not.toContain('no new mail');
+  });
+});
+
 describe('never twice (R73.3)', () => {
   test('not again, however often it looks, also in a conversation that got a new mail', async () => {
     w.box.add({ subject: 'first', threadId: 't' });

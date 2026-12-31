@@ -46,7 +46,7 @@ const last = z.strictObject({
   /** When the mailbox was last read. */
   readAt: count.optional(),
   /** Why the last round did not do all of its work. */
-  problem: z.enum([...MAIL_ERROR_KINDS, 'reader']).optional(),
+  problem: z.enum(MAIL_ERROR_KINDS).optional(),
   /** Mails that have not gone to the reader yet. */
   waiting: count,
   /** There were more conversations than are looked at. */
@@ -66,6 +66,8 @@ const inner = z.strictObject({
   threads: z.record(z.string(), z.string()),
   suggestions: z.array(suggestion),
   last: last.optional(),
+  /** The last call to the reader failed. Outlasts rounds that make none. */
+  readerFailed: z.literal(true).optional(),
 });
 
 export type MailState = Pick<z.infer<typeof outer>, 'next' | 'sentAt'> & z.infer<typeof inner>;
