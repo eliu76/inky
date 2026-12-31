@@ -31,7 +31,7 @@ const PHRASES = new RegExp(
     '(bestae?tigungs|sicherheits|verifizierungs|anmelde|einmal|zugangs)[- ]?(code|pin|passwort|kennwort)',
     'zwei[- ]?faktor|(passwort|kennwort)[- ]?zurue?ck|konto[- ]?wiederherstellung|neue anmeldung',
     'sicherheits(warnung|hinweis|meldung)|verdae?chtige (aktivitae?t|anmeldung)',
-    'bestae?tigen sie ihre? (identitae?t|e-?mail)|magische[rn]? link|anmeldelink',
+    'magische[rn]? link|anmeldelink',
     // French
     'code (de )?(verification|securite|connexion|confirmation)|(code|mot de passe) a usage unique',
     'double authentification|deux facteurs|recuperation (de |du )?(votre )?compte|nouvelle connexion',
