@@ -2,7 +2,7 @@
 // to the hash of the notice's text, so another mailbox, company or keeping time needs a new one.
 
 import { createHash } from 'node:crypto';
-import type { MailService } from '../../../mail/types.ts';
+import type { Seal } from '../../../mail/types.ts';
 import type { GateResponse, Refusal } from '../../../types.ts';
 import { UNCHANGED, type OpenParts } from '../../block.ts';
 import { decide } from '../../decide.ts';
@@ -34,8 +34,7 @@ const notice = (address: string) =>
 
 const hashOf = (address: string) => createHash('sha256').update(notice(address)).digest('hex');
 
-export const recordOf = (path: string, seal: Pick<MailService, 'seal' | 'open'>) =>
-  new MailStore(path, seal);
+export const recordOf = (path: string, seal: Seal) => new MailStore(path, seal);
 
 /** False for a record that cannot be read. */
 export function consented(record: MailStore, address: string): boolean {

@@ -1,10 +1,10 @@
 // The tab "Mail" (R75). Text only: what others wrote stands between « and », on a line that begins
 // with Inky's own word, with anything unseen spelled out.
 
-import { DAY_MS, formatRfc3339, localDate } from '../../../time.ts';
+import { formatRfc3339, localDate } from '../../../time.ts';
 import { address, shortened } from '../../message.ts';
 import { WHY } from './add.ts';
-import { DAILY_LIMIT, type MailState, type Suggestion } from './store.ts';
+import { DAILY_LIMIT, sentToday, type MailState, type Suggestion } from './store.ts';
 import { current } from './suggestions.ts';
 import { draftOf } from './title.ts';
 
@@ -113,7 +113,7 @@ export function tabLines(
   const large = Object.values(state.threads).filter((sign) => sign.startsWith('large:')).length;
   if (last?.problem) lines.push(PROBLEMS.get(last.problem)!);
   if (waiting > 0) {
-    const limited = state.sentAt.filter((at) => at > now.getTime() - DAY_MS).length >= DAILY_LIMIT;
+    const limited = sentToday(state, now.getTime()) >= DAILY_LIMIT;
     const why = limited
       ? `: the limit of ${DAILY_LIMIT} mails in 24 hours is reached`
       : ' to be looked through';

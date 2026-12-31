@@ -5,7 +5,7 @@ import { fstatSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { READ, replaceFile, syncFolder, withFile } from '../files.ts';
 import { sealer, sealingKey } from './sealed.ts';
-import type { MailService } from './types.ts';
+import type { Seal } from './types.ts';
 
 export const SECRET_NAMES = {
   clientId: 'Google client ID',
@@ -45,7 +45,7 @@ export function saveSecrets(stateFolder: string, keyFolder: string, secrets: Mai
 export function loadMail(
   stateFolder: string,
   keyFolder: string,
-): { secrets: MailSecrets; records: Pick<MailService, 'seal' | 'open'> } {
+): { secrets: MailSecrets; records: Seal } {
   const file = secretsFile(stateFolder);
   const lacking = (names: string[]) =>
     new Error(`there is no ${names.join(', ')}. Add them ${ADD}`);

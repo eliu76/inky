@@ -6,7 +6,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { fstatSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { READ, syncFolder, withFile, writeNew } from '../files.ts';
-import type { MailService } from './types.ts';
+import type { Seal } from './types.ts';
 
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
@@ -66,7 +66,7 @@ export function sealingKey(folder: string, sealedFiles: readonly string[]): Buff
 export type Purpose = 'records' | 'secrets';
 
 /** A sealed file is the nonce, the tag and the text. */
-export function sealer(key: Buffer, purpose: Purpose): Pick<MailService, 'seal' | 'open'> {
+export function sealer(key: Buffer, purpose: Purpose): Seal {
   const bound = Buffer.from(`inky mail ${purpose}`);
   return {
     seal(plain) {

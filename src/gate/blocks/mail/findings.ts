@@ -2,10 +2,9 @@
 // only what stands here is kept. It catches invented words, not a mail that lies.
 
 import { z } from 'zod';
+import { FINDING_KINDS, SENT_LENGTH } from '../../../mail/types.ts';
 import { isDate, localDate } from '../../../time.ts';
 
-/** Of a mail's text, what is sent to the reader (R73.1). */
-const SENT_LENGTH = 10_000;
 const MAX_WORDS = 80;
 const CURRENCIES = new Set(
   'USD EUR GBP CHF CAD AUD NZD JPY CNY HKD SGD SEK NOK DKK PLN CZK HUF INR BRL MXN ZAR'.split(' '),
@@ -29,27 +28,23 @@ const CHANGES_AFTER =
   /^(?:[\p{Pd}−](?![\p{L}\p{N}])|[ \p{Pd}]?(?:k|m|mm|mn|mio|b|bn|mrd|tsd|grand|thousand|[mb]illion(?:s|en)?|milliard(?:s|en?)?|tausend|mille|mil|mill[oó]n(?:es)?|milion[ei]|mila|miliard[oi])(?!\p{L}))/iu;
 
 const text = z.string().nullable();
-const ANSWER = z.strictObject({
-  findings: z
-    .array(
-      z.strictObject({
-        kind: z.enum(['bill', 'appointment', 'booking', 'event', 'deadline']),
-        date: text,
-        start: text,
-        end: text,
-        amount: text,
-        currency: text,
-        otherZone: z.boolean(),
-        words: z.string(),
-      }),
-    )
-    .max(3),
+const RETURNED = z.strictObject({
+  kind: z.enum(FINDING_KINDS),
+  date: text,
+  start: text,
+  end: text,
+  amount: text,
+  currency: text,
+  otherZone: z.boolean(),
+  words: z.string(),
 });
+const ANSWER = z.strictObject({ findings: z.array(RETURNED).max(3) });
 
-type Read = z.infer<typeof ANSWER>['findings'][number];
+type Read = z.infer<typeof RETURNED>;
 
 /** `workedOut`: the day does not stand in the words as a number (R74.3). */
-export type Finding = Read & { workedOut: boolean };
+export const FINDING = RETURNED.extend({ workedOut: z.boolean() });
+export type Finding = z.infer<typeof FINDING>;
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** At most 99,999.99. */

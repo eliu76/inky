@@ -3,8 +3,10 @@
 // the rest without the key, and neither is lost with it.
 
 import { z } from 'zod';
-import type { MailService } from '../../../mail/types.ts';
+import { MAIL_ERROR_KINDS, type Seal } from '../../../mail/types.ts';
+import { DAY_MS } from '../../../time.ts';
 import { readSaved, Unusable, writeSaved } from '../../saved.ts';
+import { FINDING } from './findings.ts';
 
 /** A larger file is damaged. */
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -17,27 +19,21 @@ const MAX_THREADS = 1000;
 /** Of mails that go to the reader in any 24 hours (R73.4). */
 export const DAILY_LIMIT = 20;
 
+/** How many of the last sends still count towards it. */
+export const sentToday = ({ sentAt }: Pick<MailState, 'sentAt'>, now: number): number =>
+  sentAt.filter((at) => at > now - DAY_MS).length;
+
 const count = z.int().min(0);
 const outer = z.strictObject({
   next: z.int().min(1),
   sentAt: z.array(count),
   sealed: z.base64().optional(),
 });
-const text = z.string().nullable();
 /** A finding that passed the checks, with what the tab shows of its mail. */
-const suggestion = z.strictObject({
+const suggestion = FINDING.extend({
   number: z.int().min(1),
   /** When it was saved. */
   at: count,
-  kind: z.enum(['bill', 'appointment', 'booking', 'event', 'deadline']),
-  date: text,
-  start: text,
-  end: text,
-  amount: text,
-  currency: text,
-  otherZone: z.boolean(),
-  words: z.string(),
-  workedOut: z.boolean(),
   from: z.string(),
   fromName: z.string(),
   subject: z.string(),
@@ -50,18 +46,7 @@ const last = z.strictObject({
   /** When the mailbox was last read. */
   readAt: count.optional(),
   /** Why the last round did not do all of its work. */
-  problem: z
-    .enum([
-      'unreachable',
-      'auth_expired',
-      'wrong_mailbox',
-      'refused',
-      'too_large',
-      'needs_approval',
-      'bad_reply',
-      'reader',
-    ])
-    .optional(),
+  problem: z.enum([...MAIL_ERROR_KINDS, 'reader']).optional(),
   /** Mails that have not gone to the reader yet. */
   waiting: count,
   /** There were more conversations than are looked at. */
@@ -133,9 +118,9 @@ const write = (path: string, file: z.infer<typeof outer>) =>
 
 export class MailStore {
   #path: string;
-  #seal: Pick<MailService, 'seal' | 'open'>;
+  #seal: Seal;
 
-  constructor(path: string, seal: Pick<MailService, 'seal' | 'open'>) {
+  constructor(path: string, seal: Seal) {
     this.#path = path;
     this.#seal = seal;
   }

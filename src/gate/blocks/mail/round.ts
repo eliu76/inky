@@ -3,7 +3,13 @@
 // the mailbox, the policy and "stop" are looked at again. Nothing of a mail is logged.
 
 import { createHash } from 'node:crypto';
-import { MailError, type Listed, type Mail, type MailService } from '../../../mail/types.ts';
+import {
+  MailError,
+  SENT_LENGTH,
+  type Listed,
+  type Mail,
+  type MailService,
+} from '../../../mail/types.ts';
 import { DAY_MS, localDate } from '../../../time.ts';
 import type { BlockContext, OpenParts } from '../../block.ts';
 import { StoppedError, type Operation } from '../../calendar-guard.ts';
@@ -15,6 +21,7 @@ import { isHeld } from './held.ts';
 import {
   DAILY_LIMIT,
   keep,
+  sentToday,
   tablesOf,
   type MailState,
   type MailStore,
@@ -27,8 +34,6 @@ const WINDOW_MS = 14 * DAY_MS;
 const MAX_PAGES = 4;
 /** So many conversations in a row without an answer, and the mailbox is taken to be gone. */
 const MAX_UNANSWERED = 3;
-/** Of a mail's subject and text, what goes to the reader (R73.1). */
-const SENT_LENGTH = 10_000;
 
 type Context = BlockContext<never, never>;
 type Problem = NonNullable<MailState['last']>['problem'];
@@ -37,8 +42,6 @@ type Candidate = Mail & { key: string };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 /** Lets "stop" and everything else that waits have its turn. */
 const turn = () => new Promise((resolve) => setImmediate(resolve));
-const sentToday = (state: MailState, now: number) =>
-  state.sentAt.filter((at) => at > now - DAY_MS).length;
 /** True if the request certainly did not leave. */
 const unsent = (error: unknown) =>
   error instanceof StoppedError || (error instanceof MailError && !error.sent);
@@ -203,7 +206,7 @@ export class Rounds {
 
       const saved = this.#update(stands, (tables, state) => {
         const now = clock.now();
-        forget(tables, state, now.getTime() - WINDOW_MS);
+        forgetOld(tables, state, now.getTime() - WINDOW_MS);
         // Only after a whole listing is it known which conversations are gone.
         if (page === undefined) {
           const listed = new Set(threads.map(({ threadId }) => hash(threadId)));
@@ -302,7 +305,7 @@ export class Rounds {
 }
 
 /** Mails too old to be listed again. A clock set back must not bring one back, hence `floor`. */
-function forget({ mails, arrived }: Tables, state: MailState, before: number): void {
+function forgetOld({ mails, arrived }: Tables, state: MailState, before: number): void {
   for (const [id, at] of arrived) {
     if (at >= before) continue;
     mails.delete(id);

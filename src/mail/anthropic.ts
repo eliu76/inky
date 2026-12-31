@@ -7,14 +7,12 @@
 
 import { z } from 'zod';
 import { safeAddress, sendOnce, textOf } from '../google/http.ts';
-import { MailError, type MailErrorKind, type Reader } from './types.ts';
+import { FINDING_KINDS, MailError, SENT_LENGTH, type MailErrorKind, type Reader } from './types.ts';
 
 export const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 
 const TIMEOUT_MS = 60_000;
 const MAX_REPLY_BYTES = 64 * 1024;
-/** Of a mail's text (R73.1). */
-const SENT_LENGTH = 10_000;
 
 const SYSTEM = [
   'You read one email and report the dates and bills in it.',
@@ -42,7 +40,7 @@ const SCHEMA = object({
   findings: {
     type: 'array',
     items: object({
-      kind: { type: 'string', enum: ['bill', 'appointment', 'booking', 'event', 'deadline'] },
+      kind: { type: 'string', enum: FINDING_KINDS },
       date: orNull,
       start: orNull,
       end: orNull,
