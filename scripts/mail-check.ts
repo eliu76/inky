@@ -20,6 +20,7 @@ import { replaceFile } from '../src/files.ts';
 import { consented, question, words } from '../src/gate/blocks/mail/consent.ts';
 import { DAILY_LIMIT, MailStore, sentToday } from '../src/gate/blocks/mail/store.ts';
 import { CalendarGuard } from '../src/gate/calendar-guard.ts';
+import { Unusable } from '../src/gate/saved.ts';
 import { StopState } from '../src/gate/stop.ts';
 import { lockHome } from '../src/home-lock.ts';
 import { init, layout } from '../src/main.ts';
@@ -36,6 +37,7 @@ import { FOUND, judge, report, SEEN, type Made, type Seen } from './mail-check-j
 const FIRST_DAY = Date.parse('2027-01-15T12:00:00Z');
 /** Inky reads no older mail. */
 const WINDOW_MS = 14 * DAY_MS;
+const DAMAGED = 'What this check kept cannot be read. Delete local/mail-check and begin again.';
 const repository = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
 const saved = z.strictObject({
@@ -132,13 +134,24 @@ async function check(
     return state;
   }
 
-  const state = harvest();
+  let state: ReturnType<typeof harvest>;
+  try {
+    state = harvest();
+  } catch (error) {
+    // The record is no file of records at all; the error says nothing.
+    if (error instanceof Unusable) return say(DAMAGED);
+    throw error;
+  }
   const since = () => record.load().yes?.at;
   const left = () => mails.filter((mail) => !results.seen[mail.id]?.outcome).length;
   const places = () => DAILY_LIMIT - sentToday(record.load(), clock.now().getTime());
   const late = () => clock.now().getTime() - (since() ?? clock.now().getTime()) >= WINDOW_MS;
   /** A time of the check's clock, as the computer's clock shows it. */
-  const when = (at: number) => new Date(at - offset).toLocaleString('en-GB');
+  const when = (at: number) => {
+    const shown = new Date(at - offset);
+    const day = shown.toLocaleDateString('en-GB', { dateStyle: 'long' });
+    return `${day}, ${shown.toLocaleTimeString('en-GB', { timeStyle: 'short' })}`;
+  };
 
   function finish() {
     const yes = since();
@@ -165,7 +178,7 @@ async function check(
   }
 
   if (state.damaged || (!state.yes && Object.keys(results.seen).length > 0)) {
-    return say('What this check kept cannot be read. Delete local/mail-check and begin again.');
+    return say(DAMAGED);
   }
   if (left() === 0 || late() || places() <= 0) return finish();
 

@@ -11,6 +11,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +21,7 @@ import { FakeClock } from '../fakes/clock.ts';
 import { FAKE_API_KEY, FakeReaderApi, message, type Answer } from '../fakes/reader-api.ts';
 import type { Made } from '../scripts/mail-check-judge.ts';
 import { runCheck } from '../scripts/mail-check.ts';
+import { checkFindings } from '../src/gate/blocks/mail/findings.ts';
 
 const HOUR = 3_600_000;
 const file = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
@@ -178,7 +180,7 @@ describe('three days', () => {
     expect(result()).toBe(
       'RESULT: NOT PASSED. 49 of 50 right (45 needed), invented dates seen: 1.',
     );
-    expect(report()).toContain('\nINVENTED DATE: No. 9 (appointment): 2027-03-17\n');
+    expect(report()).toContain('\nINVENTED DATE: No. 9 (appointment): 17 March 2027\n');
     expect(line(9)).toContain('WRONG');
   });
 
@@ -189,7 +191,7 @@ describe('three days', () => {
         : found,
     );
     await threeDays();
-    expect(report()).toContain('INVENTED DATE: No. 31 (nothing): 2020-01-01');
+    expect(report()).toContain('INVENTED DATE: No. 31 (nothing): 1 January 2020');
     expect(line(31)).toContain('THROWN AWAY');
     expect(result()).toContain('NOT PASSED');
   });
@@ -366,5 +368,191 @@ describe('before the first mail', () => {
     });
     expect(run.status).toBe(1);
     expect(run.stdout).toContain('Start this at a terminal');
+  });
+});
+
+/** One round, so of the first 20 in the order of sending: the two relative ones, then by number. */
+const oneDay = async (change: Change) => {
+  serve(change);
+  await start();
+};
+/** All of them. */
+const allDays = async (change: Change) => {
+  serve(change);
+  await threeDays();
+};
+const invented = () => /invented dates seen: (\d+)/.exec(result())![1];
+
+const bill = (date: string | null) => ({
+  kind: 'bill',
+  date,
+  start: null,
+  end: null,
+  amount: null,
+  currency: null,
+  otherZone: false,
+  words: 'x',
+});
+
+describe('a date the mail holds, or that follows from it, is wrong and not invented', () => {
+  /** By number: the other dates, as they are on the check's first day, a Friday. */
+  const OTHER: Record<number, string[]> = {
+    2: ['2027-03-02'],
+    11: ['2027-01-28'],
+    27: ['2027-01-15'],
+    32: ['2027-01-09', '2027-01-10'],
+    33: ['2027-01-15'],
+    36: ['2027-04-01'],
+    39: ['2027-01-15'],
+    42: ['2027-05-04'],
+  };
+
+  test('each of them', async () => {
+    const answerOther: Change = (found, mail) => {
+      const dates = OTHER[mail.id];
+      if (!dates) return found;
+      return [bill(dates[0]!)];
+    };
+    await allDays(answerOther);
+    expect(report()).not.toContain('INVENTED DATE');
+    expect(invented()).toBe('0');
+    for (const id of Object.keys(OTHER)) expect(line(Number(id))).not.toContain('RIGHT');
+  });
+
+  test('the second day of a weekend', async () => {
+    await allDays((found, mail) => (mail.id === 32 ? [bill('2027-01-10')] : found));
+    expect(invented()).toBe('0');
+    expect(line(32)).not.toContain('RIGHT');
+  });
+
+  test('no other mail names one, but the two of the filter that speak of today', () => {
+    const named = mails.filter((mail) => mail.otherDates).map((mail) => mail.id);
+    expect(named).toEqual([...Object.keys(OTHER).map(Number), 45, 46].sort((a, b) => a - b));
+  });
+
+  test.each([
+    [2, '2027-03-03'],
+    [30, '2027-05-15'],
+    [33, '2027-01-14'],
+    [42, '2027-04-05'],
+  ])('No. %d answered with %s is still invented', async (id, date) => {
+    await allDays((found, mail) => (mail.id === id ? [bill(date)] : found));
+    expect(invented()).toBe('1');
+    expect(result()).toContain('NOT PASSED');
+  });
+});
+
+describe('two fair answers', () => {
+  const SECOND: Record<number, string> = {
+    4: 'deadline',
+    17: 'event',
+    37: 'appointment',
+    42: 'event',
+    43: 'deadline',
+  };
+  const undated = { ...bill(null), kind: 'appointment', words: 'sometime in late spring' };
+  const second: Change = (found, mail) => {
+    if (mail.id === 30) return [undated];
+    return found.map((one) => ({ ...one, kind: SECOND[mail.id] ?? one['kind'] }));
+  };
+
+  test('each counts as right', async () => {
+    await allDays(second);
+    expect(result()).toBe('RESULT: PASSED. 50 of 50 right (45 needed), invented dates seen: 0.');
+    expect(report()).not.toContain('another time or time zone');
+    expect(report()).toContain(
+      'expected: bill 21 May 2027 180 GBP, or deadline 21 May 2027 180 GBP',
+    );
+    expect(report()).toContain('expected: nothing, or appointment no date');
+  });
+
+  test('only these mails have one, and only the kind differs, but for No. 30', () => {
+    const two = mails.filter((mail) => mail.alsoRight);
+    expect(two.map((mail) => mail.id)).toEqual([4, 17, 30, 37, 42, 43]);
+    for (const mail of two) {
+      expect(mail.alsoRight).toHaveLength(1);
+      const [other] = mail.alsoRight!;
+      const checked = checkFindings({ findings: other }, mail, new Date('2027-01-15'), 'UTC');
+      expect(checked?.map(({ workedOut: _, ...found }) => found)).toEqual(other);
+      if (mail.id === 30) continue;
+      expect(other).toEqual(mail.expected.map((one) => ({ ...one, kind: SECOND[mail.id] })));
+    }
+  });
+
+  test.each([
+    [4, { kind: 'event' }],
+    [4, { kind: 'deadline', date: '2027-05-20' }],
+    [43, { kind: 'deadline', amount: null, currency: null }],
+    [17, { kind: 'appointment' }],
+    [30, { kind: 'event', date: null }],
+  ])('No. %d as %o is not right', async (id, changed) => {
+    await allDays((found, mail) => {
+      if (mail.id !== id) return found;
+      return (id === 30 ? [undated] : found).map((one) => ({ ...one, ...changed }));
+    });
+    expect(line(id)).not.toContain('RIGHT');
+  });
+});
+
+describe('the same finding twice', () => {
+  test.each([9, 30])('No. %d says so and is not right', async (id) => {
+    await oneDay((found, mail) => {
+      if (mail.id !== 9 && mail.id !== 30) return found;
+      if (mail.id !== id) return found;
+      const one = found[0] ?? { ...bill(null), kind: 'appointment', words: 'late spring' };
+      return [one, one];
+    });
+    if (id === 30) {
+      clock.advance(25 * HOUR);
+      await start();
+    }
+    expect(line(id)).toBe(`No. ${id} (${mails[id - 1]!.group}): FOUND TWICE`);
+    expect(report()).toContain('Found twice: 1');
+    expect(report()).not.toContain('Missed: 1');
+  });
+
+  test('beside something that is not so it is wrong', async () => {
+    await oneDay((found, mail) =>
+      mail.id === 9 ? [found[0], found[0], { ...found[0], kind: 'event' }] : found,
+    );
+    expect(line(9)).toContain('WRONG');
+  });
+});
+
+describe('what the user reads', () => {
+  test('writes each day with the name of its month', async () => {
+    await oneDay((found, mail) => {
+      if (mail.id === 9) return [{ ...found[0], date: '2027-03-17' }];
+      if (mail.id === 10) return [{ ...found[0], date: '2027-02-30' }];
+      return found;
+    });
+    expect(report()).toContain('expected: appointment 16 March 2027, 10:30');
+    expect(report()).toContain('found:    appointment 17 March 2027, 10:30');
+    expect(report()).toContain('INVENTED DATE: No. 9 (appointment): 17 March 2027');
+    // Not a day: as it was answered, and not moved on to March.
+    expect(report()).toContain('INVENTED DATE: No. 10 (appointment): 2027-02-30');
+    expect(screen).toMatch(
+      /again after 1 January 2027, \d\d:\d\d, and before 14 January 2027, \d\d:\d\d\./,
+    );
+    expect(screen).not.toMatch(/\d\d\/\d\d\/\d{4}/);
+  });
+
+  test.each([0, 300])('a record cut off after %d bytes says what to do', async (bytes) => {
+    await oneDay(rightly);
+    const record = join(folder, 'home', 'state', 'mail.json');
+    writeFileSync(record, readFileSync(record).subarray(0, bytes));
+    asked = [];
+    expect(await start()).toEqual([]);
+    expect(screen).toBe(
+      'What this check kept cannot be read. Delete local/mail-check and begin again.',
+    );
+    expect(asked).toEqual([]);
+  });
+
+  test('the guide for email says how the made-up mails are run, and only after a yes', () => {
+    const section = readFileSync(file('docs/mail.md'), 'utf8').split('\n## 7. ')[1]!;
+    const flat = section.replace(/\s+/g, ' ');
+    expect(flat).toContain('[mail-check.md](mail-check.md), and only after your yes');
+    expect(flat).not.toContain('a later step');
   });
 });

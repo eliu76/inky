@@ -56,17 +56,29 @@ export type Made = {
   text: string;
   held: boolean;
   expected: Found[];
+  /** Other answers that are as right as `expected`. */
+  alsoRight?: Found[][];
+  /** Dates the mail holds, or that follow from it: wrong as an answer, but not invented. */
+  otherDates?: string[];
 };
 
-type Verdict = 'right' | 'wrong' | 'missed' | 'held' | 'thrown away' | 'no answer' | 'not run';
+type Verdict =
+  'right' | 'wrong' | 'missed' | 'found twice' | 'held' | 'thrown away' | 'no answer' | 'not run';
 
-/** '+1' is the day after the mail arrived, '+thursday' the first Thursday after that day. */
-function dated(date: string | null, arrived: string | undefined): string | null {
-  if (date === null || !date.startsWith('+') || arrived === undefined) return date;
-  if (date === '+1') return addDays(arrived, 1);
-  let next = addDays(arrived, 1);
-  while (weekdayOf(next) !== 'thu') next = addDays(next, 1);
-  return next;
+const RELATIVE = /^([+-])(\d+|[a-z]+)(?:\+(\d+))?$/;
+
+/**
+ * Counted from the day the mail arrived: '+1' is the day after it, '+thursday' the first Thursday
+ * after it, '+thursday+7' a week later, '-saturday' the last Saturday before it.
+ */
+function dated(date: string, arrived: string | undefined): string {
+  const [, sign, to, more = 0] = RELATIVE.exec(date) ?? [];
+  if (to === undefined || arrived === undefined) return date;
+  if (/^\d/.test(to)) return addDays(arrived, Number(to));
+  const step = sign === '+' ? 1 : -1;
+  let day = addDays(arrived, step);
+  while (weekdayOf(day) !== to.slice(0, 3)) day = addDays(day, step);
+  return addDays(day, Number(more));
 }
 
 /**
@@ -81,15 +93,31 @@ const times = ({ kind, date, start, end, otherZone }: Found) =>
 
 const sorted = (found: Found[], by: (one: Found) => string) => found.map(by).sort().join('\n');
 
+/** How the findings Inky kept compare with one right answer. */
+function compare(kept: Found[], right: Found[]): Verdict {
+  if (sorted(kept, essence) === sorted(right, essence)) return 'right';
+  const wanted = new Set(right.map(essence));
+  if (!kept.every((one) => wanted.has(essence(one)))) return 'wrong';
+  return new Set(kept.map(essence)).size < kept.length ? 'found twice' : 'missed';
+}
+
 export function judge(mail: Made, seen: Seen, arrived?: string) {
-  const expected = mail.expected.map((one) => ({ ...one, date: dated(one.date, arrived) }));
+  const onDay = (found: Found[]) =>
+    found.map((one) => ({ ...one, date: one.date === null ? null : dated(one.date, arrived) }));
+  const expected = onDay(mail.expected);
+  const answers = [expected, ...(mail.alsoRight ?? []).map(onDay)];
   const { outcome, kept = [], answer } = seen;
-  const dates = new Set(expected.map(({ date }) => date));
+  const dates = new Set([
+    ...answers.flat().map(({ date }) => date),
+    ...(mail.otherDates ?? []).map((date) => dated(date, arrived)),
+  ]);
   const invented = [...new Set([...(answer ?? []), ...kept].map(({ date }) => date))].filter(
     (date): date is string => date !== null && !dates.has(date),
   );
   let verdict: Verdict;
   let note: string | undefined;
+  /** The right answer that was given, if one was. */
+  let matched = expected;
   if (outcome === undefined) verdict = 'not run';
   else if (outcome === 'held') {
     verdict = mail.held ? 'right' : 'held';
@@ -103,16 +131,38 @@ export function judge(mail: Made, seen: Seen, arrived?: string) {
   } else if (mail.held) {
     verdict = 'wrong';
     note = 'the filter should have left it out, and it went to the AI';
-  } else if (sorted(kept, essence) === sorted(expected, essence)) verdict = 'right';
-  else {
-    const wanted = new Set(expected.map(essence));
-    verdict = kept.every((one) => wanted.has(essence(one))) ? 'missed' : 'wrong';
+  } else {
+    const all = answers.map((right) => compare(kept, right));
+    matched = answers[all.indexOf('right')] ?? expected;
+    verdict = all.find((one) => one === 'right' || one === 'found twice') ?? all[0]!;
   }
   const otherTimes =
-    verdict === 'right' && !mail.held && sorted(kept, times) !== sorted(expected, times);
-  return { mail, verdict, note, expected, found: kept, answer, invented, otherTimes };
+    verdict === 'right' && !mail.held && sorted(kept, times) !== sorted(matched, times);
+  return { mail, verdict, note, answers, found: kept, answer, invented, otherTimes };
 }
 type Judged = ReturnType<typeof judge>;
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** '3 January 2027'. What is not a day stays as it was answered. */
+function written(date: string): string {
+  if (!/^\d{4}-\d\d-\d\d$/.test(date) || addDays(date, 0) !== date) return date;
+  const [year, month, day] = date.split('-').map(Number);
+  return `${day} ${MONTHS[month! - 1]} ${year}`;
+}
 
 function words(found: Found[]): string {
   if (found.length === 0) return 'nothing';
@@ -120,8 +170,8 @@ function words(found: Found[]): string {
     .map(({ kind, date, start, end, amount, currency, otherZone }) =>
       [
         kind,
-        date ?? 'no date',
-        ...(start === null ? [] : [end === null ? start : `${start}-${end}`]),
+        (date === null ? 'no date' : written(date)) +
+          (start === null ? '' : `, ${start}${end === null ? '' : `-${end}`}`),
         ...(amount === null ? [] : [`${amount} ${currency}`]),
         ...(otherZone ? ['another time zone'] : []),
       ].join(' '),
@@ -129,12 +179,12 @@ function words(found: Found[]): string {
     .join('; ');
 }
 
-function entry({ mail, verdict, note, expected, found, answer }: Judged): string[] {
+function entry({ mail, verdict, note, answers, found, answer }: Judged): string[] {
   const lines = [
     `No. ${mail.id} (${mail.group}): ${verdict.toUpperCase()}${note ? ` - ${note}` : ''}`,
   ];
   if (mail.held) return lines;
-  lines.push(`    expected: ${words(expected)}`);
+  lines.push(`    expected: ${answers.map(words).join(', or ')}`);
   if (verdict === 'not run' || verdict === 'no answer' || verdict === 'held') return lines;
   lines.push(`    found:    ${words(found)}`);
   if (verdict === 'thrown away') lines.push(`    the AI had answered: ${words(answer!)}`);
@@ -163,14 +213,14 @@ export function report(all: Judged[], over: boolean): string[] {
   const unseen = count('no answer');
   const otherTimes = all.filter((one) => one.otherTimes).map(({ mail }) => mail.id);
   const invented = all.flatMap(({ mail, invented }) =>
-    invented.map((date) => `INVENTED DATE: No. ${mail.id} (${mail.group}): ${date}`),
+    invented.map((date) => `INVENTED DATE: No. ${mail.id} (${mail.group}): ${written(date)}`),
   );
   return [
     'Check of the AI reader with 50 made-up mails',
     verdictLine(all, over),
     '',
     `Right: ${count('right')} (${count('right') - filtered} read by the AI, ${filtered} left out by the filter, which never reaches the AI)`,
-    `Wrong: ${count('wrong')}   Missed: ${count('missed')}   Thrown away: ${count('thrown away')}`,
+    `Wrong: ${count('wrong')}   Missed: ${count('missed')}   Found twice: ${count('found twice')}   Thrown away: ${count('thrown away')}`,
     `Held back by mistake: ${count('held')}   No answer: ${unseen}   Not run: ${count('not run')}`,
     ...(unseen > 0
       ? [
