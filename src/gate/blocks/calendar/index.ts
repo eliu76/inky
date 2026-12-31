@@ -4,6 +4,7 @@ import type { CalendarConnection } from '../../../calendar/types.ts';
 import type { Block, OperationSpec } from '../../block.ts';
 import { writeExecutor } from './approved.ts';
 import { comingOutbox } from './coming-outbox.ts';
+import { addFromOutside } from './from-outside.ts';
 import { descriptions, explain, schemas, type FrozenProposal } from './operations.ts';
 import { page } from './page.ts';
 import type { OneWrite } from './perform.ts';
@@ -46,6 +47,7 @@ export const calendar: Block<Connection, Reader, Writer> = {
     'read_calendar',
     'find_free_time',
     'create_event',
+    'add_event_from_email',
     'move_event',
     'cancel_event',
     'undo_create',
@@ -95,6 +97,7 @@ export const calendar: Block<Connection, Reader, Writer> = {
         recorder &&
         ((actionId, context) => runUndo({ ...context, recorder }, actionId, recorder, targets)),
       changed: recorder && ((actionId) => recorder.changed(actionId)),
+      adds: (given, context) => addFromOutside({ ...context, recorder }, given),
       approved: writeExecutor({
         ...parts,
         recorder,

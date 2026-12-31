@@ -19,6 +19,7 @@ export const page: PagePart<ReadOnlyCalendar> = {
     ['read_calendar', read('Read your calendar')],
     ['find_free_time', read('Find free time')],
     ['create_event', change('Create an event')],
+    ['add_event_from_email', change('Add an event from your mail')],
     ['move_event', change('Move an event')],
     ['cancel_event', change('Cancel an event')],
     ['undo_create', change('Undo a new event')],

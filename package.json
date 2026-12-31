@@ -16,6 +16,8 @@
     "init": "node src/main.ts init",
     "confirm": "node src/main.ts confirm",
     "page-link": "node src/main.ts page-link",
+    "mail-secrets": "node src/main.ts mail-secrets",
+    "mail-check": "node scripts/mail-check.ts",
     "u9": "node scripts/u9-gate.ts"
   },
   "dependencies": {

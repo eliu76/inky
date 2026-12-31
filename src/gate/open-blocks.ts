@@ -41,7 +41,7 @@ export function openBlocks(
     const checks: [part: string, passes: () => unknown][] = [
       ['name', () => said(block.name)],
       ['noun', () => said(block.noun)],
-      ['operations', () => block.operations.size > 0 && list([...block.operations.keys()])],
+      ['operations', () => list([...block.operations.keys()])],
       ['operations', () => !names.some((name) => block.operations.has(name))],
       ['operations', () => [...block.operations.values()].every((of) => said(of.description))],
       ['operations', () => [...block.operations.values()].every((of) => fixed(of.fields))],
@@ -62,6 +62,7 @@ export function openBlocks(
       ['connection', () => !block.connection || !others.some((other) => other.connection)],
       ['connection', () => readable(how.connection && block.connection?.id(how.connection))],
       ['open', () => opened.set(block, block.open(how.parts(block)))],
+      ['operations', () => block.operations.size > 0 || isFunction(opened.get(block)!.typed)],
       ['outbox', () => sendsOnOwnLines(block, opened.get(block)!)],
       // Beside another that can undo, it must say when its changes were made.
       ['undo', () => !opened.get(block)!.undo || opened.get(block)!.changed || undoers() <= 1],

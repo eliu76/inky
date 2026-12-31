@@ -9,7 +9,7 @@ import { limitRule, type Limited, type Place } from '../../limit.ts';
 import { limitReason } from '../../message.ts';
 import type { Settings } from '../../settings.ts';
 import { MAX_FIELD } from './bounds.ts';
-import type { Proposal } from './operations.ts';
+import { HIDDEN_TITLE, type Proposal } from './operations.ts';
 import { overlapNote, type Overlaps } from './overlaps.ts';
 import { withNote, type OneWrite } from './perform.ts';
 import type { Problem } from './problems.ts';
@@ -24,22 +24,31 @@ export type WriteContext = BlockContext<ReadOnlyCalendar, OneWrite> & {
   recorder?: UndoStore;
 };
 
+/** Why a create that the policy allows is asked about (R7.14). */
+export const UNLEARNED_RULE = 'unlearned_create';
+
 export type TakenPlace = Extract<Place, { ok: true }>;
 
 /**
  * For a change the policy allows: a place under the limit, and the decision on disk before anything
  * more happens (R6.3). Without a place, `limited` and `rule` say why the user is asked instead: the
  * limit only ever turns "allow" into "ask" (R1A.10). No `await` may stand between the policy's
- * decision and this (R1A.7).
+ * decision and this (R1A.7). With `repeat`, the user is asked anyway: no place is kept, and the
+ * limit is still named if it is reached.
  */
 export function takePlace(
   context: WriteContext,
   action: string,
   eventId: string | undefined,
   rule: string,
+  repeat = false,
 ): GateResponse | { place?: TakenPlace; limited?: Limited; rule: string } {
   const place = context.take();
   if (!place.ok) return { limited: place.limited, rule: limitRule(place.limited) };
+  if (repeat) {
+    place.giveBack();
+    return { rule: UNLEARNED_RULE };
+  }
   if (context.log({ action, decision: 'allow', rule, eventId })) return { place, rule };
   place.giveBack();
   const message = `The action log cannot be written, so this is refused. ${UNCHANGED}`;
@@ -65,6 +74,8 @@ export async function runDirect(
     /** Of the event as last read, for the gate's last look at the policy. */
     subject: Ruled['subject'];
     within: Ruled['within'];
+    again: Ruled['again'];
+    claim?: Ruled['claim'];
     eventId: string | undefined;
     proposal: Proposal;
     question: QuestionContext;
@@ -79,16 +90,16 @@ export async function runDirect(
   const what = summarise(proposal, question, settings.timezone);
   // Made before the write: nothing that can throw may come between a write and its reply.
   const overlapping = overlapNote(found, settings.timezone, false);
-  const overlaps = found.listed.map(({ id, title, start, end }) => ({
+  const overlaps = found.listed.map(({ id, title, fromMail, start, end }) => ({
     // Outside text: a longer one is no ID that could be used.
     eventId: id.length <= MAX_FIELD ? id : '',
     start,
     end,
-    untrusted: { title },
+    untrusted: { title: fromMail ? HIDDEN_TITLE : title },
   }));
   let called = false;
-  const { subject, within } = write;
-  const ruled = { action, subject, eventId, within };
+  const { subject, within, again, claim } = write;
+  const ruled = { action, subject, eventId, within, again, claim };
   let response = await context.send(what, ruled, (writer) => {
     called = true;
     return send(writer);

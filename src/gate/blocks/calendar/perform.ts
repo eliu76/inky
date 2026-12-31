@@ -3,10 +3,10 @@
 
 import { CalendarError, type CalendarConnection, type CalEvent } from '../../../calendar/types.ts';
 import type { GateResponse } from '../../../types.ts';
-import { UNCHANGED } from '../../block.ts';
+import { id, UNCHANGED } from '../../block.ts';
 import { StoppedError } from '../../calendar-guard.ts';
 import { ownTurn } from './bounds.ts';
-import type { FrozenProposal } from './operations.ts';
+import { addsEvent, type FrozenProposal } from './operations.ts';
 import { CALENDAR_FAILED, failed } from './problems.ts';
 import type { UndoStore } from './undo-store.ts';
 
@@ -32,9 +32,10 @@ export async function perform(
   onWritten?: (event: CalEvent) => void,
 ): Promise<GateResponse> {
   const { eventId, sendUpdates } = proposal;
+  const creates = addsEvent(proposal) || proposal.action === 'undo_cancel';
   try {
     let written: CalEvent | undefined;
-    if (proposal.action === 'create_event' || proposal.action === 'undo_cancel') {
+    if (creates) {
       const { timeZone, guests, visibility } = proposal;
       written = await writer.insertEvent(
         {
@@ -59,10 +60,12 @@ export async function perform(
     }
     // A reply that holds no event, or another one, confirms nothing.
     const deletes = proposal.action === 'cancel_event' || proposal.action === 'undo_create';
-    if (!deletes && written?.id !== eventId) throw new CalendarError('unknown_result');
+    // A new event has the ID the calendar gave it, which must be one that can be asked for.
+    const confirms = creates ? id.safeParse(written?.id).success : written?.id === eventId;
+    if (!deletes && !confirms) throw new CalendarError('unknown_result');
     if (written) onWritten?.(written);
     const times = 'start' in proposal ? { start: proposal.start, end: proposal.end } : {};
-    return { status: 'ok', actionId, result: { eventId, ...times } };
+    return { status: 'ok', actionId, result: { eventId: written?.id ?? eventId, ...times } };
   } catch (error) {
     if (!(error instanceof CalendarError)) throw error;
     return { status: 'failed', actionId, reason: error.kind, message: CALENDAR_FAILED[error.kind] };
@@ -79,8 +82,9 @@ export const withNote = (response: GateResponse, note: string): GateResponse => 
 
 /**
  * Call right before a write. The result tells of its answer, or of its error, whether the write
- * certainly was not sent: only if the guard has let no request out since. A connection asks the
- * guard immediately before each request. Of the errors, only a `StoppedError` can say so.
+ * certainly changed nothing: if the guard has let no request out since. A connection asks the
+ * guard immediately before each request. Of the errors, only a `StoppedError` can say so, and one
+ * marked `nothingDone` does, whatever went out before it.
  */
 export function unsentSince(requests: () => number) {
   const before = requests();
@@ -88,7 +92,8 @@ export function unsentSince(requests: () => number) {
   return {
     answered: (response: GateResponse): boolean =>
       noneOut() && response.status === 'failed' && response.reason !== 'unknown_result',
-    threw: (error: unknown): boolean => error instanceof StoppedError && noneOut(),
+    threw: (error: unknown): boolean =>
+      error instanceof StoppedError && (error.nothingDone === true || noneOut()),
   };
 }
 
@@ -126,7 +131,7 @@ export async function performRecorded(
     // For example access that could not be renewed: the write itself was never let out.
     if (unsent.answered(response)) notSent?.();
   } catch (error) {
-    // The guard refused the write itself, so it never went out. Anything else is in doubt.
+    // The guard refused the write itself, so nothing was changed. Anything else is in doubt.
     const nothing = unsent.threw(error);
     record?.({ sent: nothing ? 'nothing' : 'unknown' });
     if (nothing) notSent?.();

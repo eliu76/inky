@@ -88,6 +88,11 @@ test.each<[string, Line[], Shown | undefined]>([
     paint('failed', 'Failed', 'The service could not be reached.'),
   ],
   [
+    "Google's own confirmation wanted",
+    [['paint', 'result', 'failed', 'needs_approval']],
+    paint('failed', 'Failed', 'Google wants its own confirmation for this.'),
+  ],
+  [
     'refused result, block reason',
     [['paint', 'result', 'refused', 'wet']],
     paint('refused', 'Refused', 'The paint is wet.'),

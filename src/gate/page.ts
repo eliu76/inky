@@ -1,6 +1,7 @@
 // What the web page is given (plan section 14.3): the state, the open questions, the day, the log's
-// rows and the blocks' tabs, and nothing by which anything could be done. It only looks. The one
-// thing it starts is the reading of the day, which the gate decides like any read.
+// rows and the blocks' tabs, and nothing by which anything could be done. It only looks. What it
+// starts is reading: of the day, and of what a block reads while the page is open. The gate and the
+// policy decide each like any read.
 
 import { formatRfc3339, localDate } from '../time.ts';
 import type { Verdict } from '../tool-limit/types.ts';
@@ -158,6 +159,7 @@ export function pageApi(parts: {
 
   return Object.freeze({
     view(opened: boolean): View {
+      gate.lookTabs(opened);
       const at = clock.monotonicMs();
       // Not one from before a "stop", also if "start" has followed.
       const fresh = answer && at - answer.at < ANSWER_MS && answer.stopped === gate.stopped;

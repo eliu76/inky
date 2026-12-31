@@ -316,6 +316,10 @@ export class ChatRoute {
       this.#start(this.#answer(answer[2], verdict));
       return;
     }
+    const taken = this.#gate.typed?.(message.text);
+    if (taken) {
+      return this.#start(taken.then(async (reply) => void (reply && (await this.say(reply)))));
+    }
     this.#note('chat_message', 'refuse', 'not_an_answer');
     this.#start(this.say(this.#openQuestions()));
   }

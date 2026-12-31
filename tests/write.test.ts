@@ -632,13 +632,23 @@ describe('when the calendar fails (R7.10, R7.11)', () => {
   });
 
   test('a reply about another event confirms nothing', async () => {
-    const insert = calendar.insertEvent.bind(calendar);
-    calendar.insertEvent = async (event, options) => ({
-      ...(await insert(event, options)),
-      id: 'other',
-    });
-    expect(await create()).toMatchObject({ status: 'failed', reason: 'unknown_result' });
+    seed('mine');
+    const patch = calendar.patchEventTime.bind(calendar);
+    calendar.patchEventTime = async (...args) => ({ ...(await patch(...args)), id: 'other' });
+    expect(await move('mine')).toMatchObject({ status: 'failed', reason: 'unknown_result' });
   });
+
+  test.each(['', 'two words', 'x'.repeat(1025), undefined])(
+    'a new event without a usable ID is not confirmed: %j',
+    async (made) => {
+      const insert = calendar.insertEvent.bind(calendar);
+      calendar.insertEvent = async (event, options) => ({
+        ...(await insert(event, options)),
+        id: made as string,
+      });
+      expect(await create()).toMatchObject({ status: 'failed', reason: 'unknown_result' });
+    },
+  );
 
   test('raw error text goes nowhere', async () => {
     seed('meeting', withSam);

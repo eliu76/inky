@@ -32,7 +32,7 @@ import { UNCHANGED } from '../../block.ts';
 import { located } from '../../log.ts';
 import { MAX_UNDO_BYTES, oversized } from './bounds.ts';
 import { fingerprint, instant, isSolo, text } from './event.ts';
-import type { FrozenProposal } from './operations.ts';
+import { addsEvent, isFromMail, type FrozenProposal } from './operations.ts';
 import { refused, type Problem } from './problems.ts';
 
 /** How long an action can be undone. At exactly this age it no longer can. */
@@ -68,6 +68,21 @@ const record = z
     involvedOthers: z.boolean(),
     organizerIsUser: z.boolean(),
     before: snapshot.nullable(),
+    /**
+     * The event that a create, or the undo of a cancel, was to make. Kept while it is not known
+     * whether it did. `at` is when an undo was claimed.
+     */
+    asked: z
+      .strictObject({
+        title: z.string(),
+        start: time,
+        end: time,
+        guests: z.array(z.string()),
+        at: z.int().optional(),
+      })
+      .optional(),
+    /** Set if the event came from a mail: its title must not be confirmed to the assistant. */
+    fromMail: z.literal(true).optional(),
     /** The fingerprint of the event as the action left it. A cancel leaves none. */
     after: z.string().nullable(),
   })
@@ -94,6 +109,9 @@ const LASTING = new Set(['EACCES', 'EPERM', 'ELOOP', 'EISDIR']);
 export type Outcome = { sent: 'nothing' | 'unknown' } | { sent: 'done'; written?: CalEvent };
 
 const expired = ({ at }: UndoRecord, now: number) => !(now - at < UNDO_WINDOW_MS);
+
+/** When the event it was to make was last asked for. */
+export const attemptedAt = ({ at, asked }: UndoRecord) => asked?.at ?? at;
 
 const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = constants;
 
@@ -157,6 +175,8 @@ export class UndoStore {
   #unsaved: UndoRecord[] = [];
   /** Changes that were never made. Their records are left out, also while the file keeps them. */
   #unsent = new Set<string>();
+  /** Changes being sent now: their result is still to come. */
+  #sending = new Set<string>();
   /** The bytes the file had when last read or written, and the records they hold. */
   #known?: { bytes: Buffer; records: readonly UndoRecord[] };
   #json = new WeakMap<UndoRecord, string>();
@@ -220,6 +240,24 @@ export class UndoStore {
   }
 
   /**
+   * The changes and undos whose result was never learned, not those still being sent. If the file
+   * cannot be read, only those that could not be saved are known.
+   */
+  unlearned(): readonly UndoRecord[] {
+    let all: readonly UndoRecord[];
+    try {
+      all = this.read();
+    } catch {
+      all = this.#unsaved;
+    }
+    return all.filter(
+      ({ actionId, state }) =>
+        !this.#sending.has(actionId) &&
+        (state === 'unknown' || state === 'unrecorded' || state === 'undoing'),
+    );
+  }
+
+  /**
    * Records a change that is about to be sent. Nothing means that the record could not be saved, and
    * "full" that the file has no room for it: the change must then not be sent. Otherwise the result
    * must be told what became of it; it answers false if a change that was made cannot be undone.
@@ -231,12 +269,12 @@ export class UndoStore {
     before: CalEvent | undefined,
     userZone: string,
   ): ((outcome: Outcome) => boolean) | 'full' | undefined {
-    const kind =
-      proposal.action === 'create_event'
-        ? 'create'
-        : proposal.action === 'move_event'
-          ? 'move'
-          : 'cancel';
+    const kind = addsEvent(proposal)
+      ? 'create'
+      : proposal.action === 'move_event'
+        ? 'move'
+        : 'cancel';
+    const fromMail = proposal.action === 'add_event_from_email' || isFromMail(before?.description);
     let entry: UndoRecord = {
       actionId,
       kind,
@@ -248,7 +286,12 @@ export class UndoStore {
       organizerIsUser: kind === 'create' || before?.organizer?.self === true,
       before: null,
       after: null,
+      ...(fromMail && { fromMail }),
     };
+    if (addsEvent(proposal)) {
+      const { title, start, end, guests } = proposal;
+      entry.asked = { title, start, end, guests: guests.map(({ email }) => email) };
+    }
     let saved = false;
     try {
       entry = frozen({ ...entry, before: before ? snapshotOf(before, userZone) : null });
@@ -264,13 +307,16 @@ export class UndoStore {
         return undefined;
       }
     }
+    this.#sending.add(actionId);
     return (outcome) => {
+      this.#sending.delete(actionId);
       if (outcome.sent === 'nothing') {
         if (saved) this.#discard(actionId);
         return true;
       }
       if (!saved) {
-        this.#remember({ ...entry, state: 'unrecorded', before: null });
+        const asked = outcome.sent === 'unknown' ? entry.asked : undefined;
+        this.#remember({ ...entry, state: 'unrecorded', before: null, asked });
         return false;
       }
       if (outcome.sent !== 'done') return false;
@@ -280,6 +326,9 @@ export class UndoStore {
         const after = !written ? null : oversized(written) ? '' : fingerprint(written, userZone);
         return this.#update(actionId, (one) => {
           one.state = 'done';
+          delete one.asked;
+          // The calendar says which ID the event it made has.
+          if (written) one.eventId = written.id;
           one.after = after;
           one.involvedOthers ||= written !== undefined && !isSolo(written);
         });
@@ -382,8 +431,19 @@ export class UndoStore {
   claim(actionId: string): Problem | null {
     const found = this.choose(actionId);
     if ('status' in found) return found;
+    const at = this.#clock.now().getTime();
+    const take = (one: UndoRecord) => {
+      one.state = 'undoing';
+      // Only the undo of a cancel makes an event.
+      if (one.kind !== 'cancel') return;
+      const { title, start, end, guests } = one.before!;
+      one.asked = { title, start, end, guests, at };
+    };
     try {
-      if (this.#update(actionId, (one) => void (one.state = 'undoing'))) return null;
+      if (this.#update(actionId, take)) {
+        this.#sending.add(actionId);
+        return null;
+      }
     } catch {
       // Said below. The file may have been replaced all the same, and nothing was sent.
       this.release(actionId);
@@ -403,10 +463,18 @@ export class UndoStore {
     this.#try(actionId, 'undone');
   }
 
+  /** The claimed undo is no longer on its way, whether or not its result was learned. */
+  settled(actionId: string): void {
+    this.#sending.delete(actionId);
+  }
+
   /** A failure leaves the record claimed, which allows no second undo. */
   #try(actionId: string, state: 'done' | 'undone'): void {
     try {
-      this.#update(actionId, (one) => void (one.state = state));
+      this.#update(actionId, (one) => {
+        one.state = state;
+        delete one.asked;
+      });
     } catch {
       // As above.
     }
@@ -458,7 +526,7 @@ export class UndoStore {
     const all = this.read();
     const result = edit(all);
     const now = this.#clock.now().getTime();
-    const kept = all.findIndex((one) => !expired(one, now));
+    const kept = all.findIndex((one) => now - attemptedAt(one) < UNDO_WINDOW_MS);
     const left = kept < 0 ? [] : all.slice(kept);
     const each = left.map((one) => this.#jsonOf(one));
     const body = Buffer.from(`{"version":1,"records":[${each.join(',')}]}\n`);

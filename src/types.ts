@@ -49,6 +49,7 @@ export type Failure =
   | 'not_found'
   | 'conflict'
   | 'duplicate'
+  | 'needs_approval'
   | 'unknown_result'
   | 'stopped'
   | 'not_connected'

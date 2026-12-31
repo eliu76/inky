@@ -8,6 +8,8 @@ confirmed, and where to look.
 
 Use made-up events only, until every check has passed.
 
+Reading email for dates and bills has a guide of its own, [mail.md](mail.md). Read its warning first.
+
 ## What you need
 
 - A computer with Linux, or Windows with WSL2. On Windows, type every command in the Linux
@@ -55,6 +57,11 @@ U9).
 line, or Inky refuses everything:
 
     limits: { changes_without_code_per_hour: 20 }
+
+Nor does it bring an older `~/.inky/config/instructions.md` up to date. Compare it with
+`nanoclaw/instructions.md` of this repository and copy over what yours lacks, such as the part
+headed `## Mail`: without it the assistant may say there is no new mail when it cannot see any. Then
+restart the assistant (part 2 of "Restarting Inky").
 
 ## 2. Make Inky's own bot
 

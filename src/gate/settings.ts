@@ -64,6 +64,8 @@ const settings = z.strictObject({
   eventReminderMinutes: z.number().int().min(5).max(120).optional(),
   // Own reminders are on only with `true`.
   reminders: z.boolean().optional(),
+  // Reading email is on only with this: the one mailbox it may open.
+  mail: z.strictObject({ address }).optional(),
   // The web page is on only with this.
   webPage: z.strictObject({ port: z.number().int().min(1024).max(65535) }).optional(),
 });

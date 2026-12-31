@@ -3,7 +3,9 @@
 // It alone holds a block's connection.
 
 import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
 import { z } from 'zod';
+import type { MailService } from '../mail/types.ts';
 import type { Look } from '../tool-limit/types.ts';
 import { localDate } from '../time.ts';
 import type { Clock, GateApi, GateResponse, OperationDef, Refusal, Subject } from '../types.ts';
@@ -28,9 +30,10 @@ import {
 import { CalendarGuard, type Operation } from './calendar-guard.ts';
 import { decide } from './decide.ts';
 import { ChangeLimit, countPathBeside, type Limited } from './limit.ts';
-import { entryAbout, type ActionLog, type LogEntry } from './log.ts';
+import { entryAbout, resultAbout, type ActionLog, type LogEntry } from './log.ts';
 import { MAX_MESSAGE_LENGTH, type Context, type Words } from './message.ts';
 import { openBlocks } from './open-blocks.ts';
+import { OwnCalls } from './own-calls.ts';
 import type { LogWords } from './page-log.ts';
 import { loadPolicy, type Policy } from './policy.ts';
 import { operationsOf, parseRequest, whyInvalid, type Operations } from './requests.ts';
@@ -55,6 +58,8 @@ export type Approved = Readonly<{
  * `claim`, if given, is called right before it: a response from it means nothing may be sent.
  * `subject` is that of the event as just read, for the last look at the policy. Without it, the
  * action must be refused for neither.
+ * `again`, if given, is a second look at what is changed: a response from it means nothing may be
+ * sent.
  * `stop` says nothing was sent.
  */
 export type Prepared =
@@ -62,6 +67,7 @@ export type Prepared =
       kind: 'send';
       subject?: Exclude<Subject, 'none'>;
       claim?: () => GateResponse | null;
+      again?: () => Promise<GateResponse | null>;
       send: (writer: Writer) => Promise<GateResponse>;
     }
   | { kind: 'stop'; response: GateResponse };
@@ -145,6 +151,10 @@ export type Ruled = Omit<
   subject: Exclude<Subject, 'none'>;
   /** Whether the place taken for this change is still within a limit of so many (R1A). */
   within(limit: number): boolean;
+  /** A second look at what is changed, before the policy's. A response means nothing is sent. */
+  again?: () => Promise<GateResponse | null>;
+  /** Takes what may be sent once only, after the policy's look. A response means nothing is sent. */
+  claim?: () => GateResponse | null;
 };
 
 /** `what` is in gate words only: it is shown to the user. */
@@ -257,6 +267,8 @@ export class Gate implements GateApi {
   #limit?: ChangeLimit;
   /** By action: why a question was asked about a change the policy allows. In memory, too. */
   #limited = new Map<string, Limited>();
+  #mail?: MailService;
+  #own: OwnCalls;
   /** The requests of the assistant and the reads for the web page that are not yet done. */
   #handling = new Set<Promise<unknown>>();
 
@@ -279,6 +291,8 @@ export class Gate implements GateApi {
     blocks?: readonly AnyBlock[];
     /** The names of the blocks that are on. Without it, all are. */
     on?: readonly string[];
+    /** The connection for reading email. Its requests must pass the guard's `beforeRequest`. */
+    mail?: MailService;
     /** Writes one line to the gate's window. */
     say?: (line: string) => void;
     /** Looked at before every request of the assistant. Only direct tests leave it out. */
@@ -297,6 +311,7 @@ export class Gate implements GateApi {
     this.#toolLimit = parts.toolLimit;
     this.#approvals = new Approvals(clock);
     this.#connection = parts.calendar;
+    this.#mail = parts.mail;
     this.#listed = parts.blocks ?? BLOCKS;
     // Once: a block is switched on or off from the next start.
     const atStart = config && loadSettings(config.settingsPath);
@@ -322,6 +337,7 @@ export class Gate implements GateApi {
         hasChat: () => this.#chat !== undefined,
         startedAt: () => guard.state.startedAt(),
         say: parts.say ?? console.error,
+        mail: block.usesMail && parts.mail,
         tellAssistant: (conversation, text) => this.#keepNotice(conversation, text),
       }),
       say: parts.say ?? console.error,
@@ -332,6 +348,37 @@ export class Gate implements GateApi {
     this.#blocks = [...opened.keys()];
     this.#owner = this.#blocks.find((block) => block.connection);
     this.#operations = operationsOf(this.#blocks);
+    if (atStart?.ok && undoPath !== undefined) {
+      for (const block of off) {
+        try {
+          if (block.switchedOn?.(atStart.settings) === false) {
+            block.switchedOff?.(dirname(undoPath), clock.now());
+          }
+        } catch {
+          const say = parts.say ?? console.error;
+          say(`The ${block.name} ability is off, but what it kept could not be deleted.`);
+        }
+      }
+    }
+    this.#own = new OwnCalls({
+      clock,
+      config,
+      opened,
+      stopped: () => this.stopped,
+      hasChat: () => this.#chat !== undefined,
+      source: (block) => (block === this.#owner ? this.#source() : undefined),
+      unfit: (block, settings) => block.refuses?.(this.#connectedTo(), settings),
+      ask: (block, request, about) => this.#askInChat(block, request, about),
+      open: () => [...this.openApprovals(), ...this.#approvals.running()],
+      tell: (text) => this.#chat?.tell(text),
+      log: (entry) => this.#tryWrite(entry),
+      requests: () => guard.requests,
+      limited: this.#limited,
+      track: (work) => {
+        this.#handling.add(work);
+        void work.finally(() => this.#handling.delete(work));
+      },
+    });
     if (undoPath !== undefined) this.#limit = new ChangeLimit(countPathBeside(undoPath), clock);
     this.#execute =
       parts.execute ??
@@ -408,7 +455,9 @@ export class Gate implements GateApi {
 
   /** What the blocks change, as the gate's own sentences name it. */
   get noun(): string {
-    return this.#blocks.map((block) => block.noun).join(' or ');
+    // Without those that have no operation: they change nothing.
+    const changing = this.#blocks.filter((block) => block.operations.size > 0);
+    return changing.map((block) => block.noun).join(' or ');
   }
 
   /** What the questions about this action say. Throws if no block has it. */
@@ -446,6 +495,8 @@ export class Gate implements GateApi {
    */
   close(): void {
     this.#connection?.close?.();
+    this.#mail?.box.close();
+    this.#mail?.reader.close();
   }
 
   /** Resolves when every request and read for the page has been answered, and so logged. */
@@ -455,6 +506,21 @@ export class Gate implements GateApi {
 
   connectChat(chat: ChatHooks): void {
     this.#chat = chat;
+  }
+
+  /** A message the user typed in the gate's own chat. See `OwnCalls.typed`. */
+  typed(text: string): Promise<string> | undefined {
+    return this.#own.typed(text);
+  }
+
+  /** Once the chat is connected. */
+  begin(): void {
+    this.#own.begin();
+  }
+
+  /** While the web page is open. */
+  lookTabs(opened: boolean): void {
+    this.#own.look(opened);
   }
 
   /**
@@ -605,8 +671,8 @@ export class Gate implements GateApi {
   offTabs(): string[] {
     return this.#off.flatMap((block) => {
       try {
-        const title = block.page?.tab?.title;
-        return title === undefined ? [] : [title];
+        const tab = block.page?.tab;
+        return !tab || tab.hiddenWhenOff ? [] : [tab.title];
       } catch {
         return [];
       }
@@ -742,7 +808,8 @@ export class Gate implements GateApi {
             const write = { actionId, what, tellsUnknown: true };
             const { within } = mine;
             const { conversation } = entry;
-            const before = this.#guard.requests;
+            // Requests of the second look come before it and could change nothing.
+            let before: number | undefined;
             // From here on the gate settles the place. What the block gives back is only noted, and
             // only from the block with the connection, before any request went out (R24.1).
             let unchanged = false;
@@ -754,6 +821,7 @@ export class Gate implements GateApi {
               { ...write, ruled: { ...ruled, action, within, conversation } },
               (writer) => {
                 used.add(mine);
+                before = this.#guard.requests;
                 return send(block === this.#owner ? writer : NONE);
               },
             );
@@ -862,7 +930,9 @@ export class Gate implements GateApi {
       return refuse('log_unavailable');
     }
     // Without the lines of what is switched off: they permit nothing now.
-    const unused = new Set(this.#off.flatMap((block) => block.actions));
+    const unused = new Set(
+      this.#off.flatMap((block) => [...block.actions, ...(block.alsoUnused ?? [])]),
+    );
     const coming = this.coming();
     if (coming && settings.eventReminderMinutes === undefined) unused.add(coming.outbox.action);
     const actions = structuredClone(
@@ -955,7 +1025,10 @@ export class Gate implements GateApi {
       outbox.drop(this.#clock.now(), loaded.settings.timezone);
     }
     const result = state.start();
-    if (result.started) return { outcome: 'started' };
+    if (result.started) {
+      this.#own.started();
+      return { outcome: 'started' };
+    }
     this.#tryWrite({ ...entry, decision: 'refuse', rule: 'not_saved' });
     return { outcome: 'not_saved', staysStopped: result.staysStopped };
   }
@@ -971,18 +1044,27 @@ export class Gate implements GateApi {
   ): Promise<GateResponse> {
     const state = this.#guard.state;
     const { actionId, what } = write;
-    // No `await` from here to the call of `send`.
     if (!operation.live) {
       return { status: 'failed', actionId, reason: 'stopped', message: STOPPED_UNSENT };
     }
     const generation = state.generation;
     const entry = { actionId, what };
-    this.#direct.add(entry);
+    let begun = false;
+    // Only now can a "stop" no longer recall it, and only now does a "stop" name it (R5.5).
+    const begin = () => {
+      if (operation.live) {
+        this.#direct.add(entry);
+        begun = true;
+      }
+      return true;
+    };
     try {
-      const look = { ...write.ruled, approved: false };
-      const { response } = await sendNow(this.#sending, actionId, operation, send, '', look);
+      const look = { ...write.ruled, approved: false, begin };
+      // Never null: this `begin` always says yes.
+      const done = await sendNow(this.#sending, actionId, operation, send, '', look);
+      const { response } = done!;
       const unknown = response.status === 'failed' && response.reason === 'unknown_result';
-      if (state.generation !== generation && !(unknown && write.tellsUnknown)) {
+      if (begun && state.generation !== generation && !(unknown && write.tellsUnknown)) {
         this.#lateResult?.(what, response);
       }
       return response;
@@ -1083,6 +1165,7 @@ export class Gate implements GateApi {
     if (verdict === 'no') {
       this.#approvals.decline(code);
       this.#tryWrite(entryFor(approval, 'declined', 'user'));
+      this.#own.settled(actionId, 'declined');
       return { outcome: 'declined', actionId };
     }
 
@@ -1096,8 +1179,18 @@ export class Gate implements GateApi {
       const done = await runApproved(this.#sending, approval, operation);
       if (done === null) return { outcome: 'not_run', actionId, reason: 'approval_ended' };
       const { outcome, response } = done;
+      const unknown = response.status === 'failed' && response.reason === 'unknown_result';
+      if (outcome === 'ran' && (response.status === 'ok' || unknown)) {
+        this.#own.settled(actionId, 'added');
+      }
       const result = 'reason' in response ? response.reason : response.status;
-      const logged = this.#tryWrite({ ...entryFor(approval, 'result', response.status), result });
+      const about = resultAbout(approval, response);
+      const logged = this.#tryWrite({
+        ...about,
+        decision: 'result',
+        rule: response.status,
+        result,
+      });
       return { outcome, actionId, response, logged };
     } finally {
       this.#approvals.finish(code);

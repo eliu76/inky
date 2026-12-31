@@ -9,6 +9,7 @@ import { decide } from '../../decide.ts';
 import type { Ruled } from '../../gate.ts';
 import type { Limited } from '../../limit.ts';
 import type { Settings } from '../../settings.ts';
+import { secondLook } from './again.ts';
 import type { UndoCheck } from './approved.ts';
 import { ownTurn } from './bounds.ts';
 import {
@@ -106,7 +107,8 @@ async function inspect(
 /** The visibility of a copy. Where the old one cannot be restored, the copy shows the least. */
 function restoring(was: string | undefined): Restoring {
   if (was === 'default') return {};
-  if (was === 'public' || was === 'private' || was === 'confidential') return { visibility: was };
+  if (was === 'public' || was === 'private') return { visibility: was };
+  // "confidential" too: what Google offers now for making an event has no such value.
   return { visibility: 'private', visibilityLost: { was: was ?? null } };
 }
 
@@ -184,10 +186,12 @@ async function performUndo(
       store.release(original);
       notSent?.();
     }
+    store.settled(original);
     throw error;
   }
   // As for a change: the claim stays taken until this is saved.
   await ownTurn();
+  store.settled(original);
   if (response.status !== 'ok') {
     if (response.status === 'failed' && response.reason !== 'unknown_result') {
       store.release(original);
@@ -295,17 +299,17 @@ export async function runUndo(
     return askFor(context, asking);
   }
   const { giveBack, within } = place;
-  // No `await` from the claim to the send, so a second undo finds it taken.
-  const taken = store.claim(entry.actionId);
-  if (taken) {
-    giveBack();
-    return end(taken);
-  }
   const etag = found.target?.event.etag;
   return runDirect(context, {
     action,
     subject: found.subject,
+    again: found.target && secondLook(actionId, source, found.target, settings.timezone),
     within,
+    // Taken by the gate right before the send, as after a "yes" (R8.5).
+    claim: () => {
+      const taken = store.claim(entry.actionId);
+      return taken && { actionId, ...taken };
+    },
     eventId,
     proposal,
     question,
@@ -328,9 +332,7 @@ export async function runUndo(
       if (lost && response.status === 'ok') context.tell(visibilityLost(lost));
       return response;
     },
-    notCalled: () => {
-      giveBack();
-      store.release(entry.actionId);
-    },
+    // Nothing was claimed, and another undo's claim is not this one's to give back.
+    notCalled: giveBack,
   });
 }

@@ -38,6 +38,8 @@ export const CALENDAR_FAILED: Record<Exclude<Failure, 'stopped' | 'internal_erro
   not_found: `The event or the calendar was not found. ${UNCHANGED}`,
   conflict: `The event was changed just before, so nothing was changed.`,
   duplicate: `The calendar says this event is there already, so nothing new was created.`,
+  needs_approval:
+    'Google wants its own confirmation for this, so nothing was changed. Do it in your calendar yourself.',
   unknown_result:
     'The change was sent but its result is unknown. Check your calendar. Inky will not try again.',
   not_connected: `No calendar is connected. ${UNCHANGED}`,

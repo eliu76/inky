@@ -14,6 +14,9 @@ import type { StopState } from './stop.ts';
 
 /** Thrown instead of sending a request: that request did not go out. */
 export class StoppedError extends Error {
+  /** Set if an earlier request of the same change went out and certainly changed nothing. */
+  nothingDone?: boolean;
+
   constructor() {
     super('stopped');
     this.name = 'StoppedError';
@@ -77,12 +80,13 @@ export class CalendarGuard {
 
   /**
    * For the connection's constructor. Synchronous; throws rather than let a request go. Only a
-   * request that cannot read or change the calendar is named `token_refresh`.
+   * request that cannot read or change the calendar is named: `token_refresh`, or `not_calendar`
+   * for one of another service.
    */
-  readonly beforeRequest = (kind?: 'token_refresh'): void => {
+  readonly beforeRequest = (kind?: 'token_refresh' | 'not_calendar'): void => {
     const operation = this.#current.getStore();
     if (!operation) throw new Error('a calendar request outside an operation');
     operation.assertLive();
-    if (kind !== 'token_refresh') this.#requests++;
+    if (kind === undefined) this.#requests++;
   };
 }

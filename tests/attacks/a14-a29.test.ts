@@ -1611,8 +1611,8 @@ describe('attacks', () => {
     'send many solo changes at the same moment, just below the limit (R1A.7)',
     async () => {
       const rush = created({ summary: 'Rush' });
-      const create = (by?: Awaited<ReturnType<typeof w.client>>) =>
-        w.call('create_event', { title: 'Rush', ...LATER, guests: [] }, by);
+      const create = (by?: Awaited<ReturnType<typeof w.client>>, title = 'Rush') =>
+        w.call('create_event', { title, ...LATER, guests: [] }, by);
       const asked = { action: 'create_event', decision: 'ask', rule: LIMIT } as const;
       const ran = (responses: Response[], expected: number) => {
         const done = responses.filter((response) => response.status !== 'pending_approval');
@@ -1661,9 +1661,11 @@ describe('attacks', () => {
         ran([await first, ...rest], 1);
       });
       await fresh(19);
-      await blocked({ added: [rush], counted: 1, entry: asked }, async () => {
+      // Its own title: what may have been made is asked about for a day (R7.14).
+      const lost = created({ summary: 'Lost' });
+      await blocked({ added: [lost], counted: 1, entry: asked }, async () => {
         w.calendar.lostReply();
-        const responses = await together(clients);
+        const responses = await Promise.all(clients.map((one) => create(one, 'Lost')));
         ran(responses, 1);
         expect(responses).toContainEqual(expect.objectContaining({ reason: 'unknown_result' }));
       });

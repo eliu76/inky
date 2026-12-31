@@ -34,6 +34,7 @@ Do not build a whole assistant. Use an existing open-source one as the base, and
 |---|---|---|
 | Base assistant | NanoClaw | Free, small, runs each session in its own container and keeps credentials outside it |
 | Calendar | Google Calendar API | Free for personal use |
+| Email | Gmail through Google's MCP server | Read only, from a mailbox of Inky's own |
 | Phone | Vapi with a separate phone number | Handles the phone line, speech and voice |
 | Purchases | Stripe Link wallet for agents | The agent never sees my card, and I approve every purchase in Link's app |
 | Safety gate | **Built here** | Fixed rules in code, covering calendar, calls and purchases together |
@@ -68,6 +69,10 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 | Remind me of an event in my calendar | Allow, at most 5 messages a day, the time before it that I set, never from 21:00 to 07:00 |
 | Set, change or delete my own reminders | Allow, with undo, and tell me. Ask me for times from 21:00 to 07:00 |
 | Send me a reminder I set | Allow, at the time I set |
+| Find dates and bills in the email I chose | Allow, read only, at most 20 a day, after I agreed to what the AI company gets |
+| Add an event found in email | Ask me every time |
+| Let the assistant see an email | Refuse |
+| Send, answer, forward, delete, move, label or mark email | Refuse |
 
 - The default for anything not listed is **refuse**.
 - Rules live in one file, `policy.yaml`. The assistant can read it and can never change it.
@@ -120,6 +125,13 @@ The assistant never talks to Google, Vapi or Stripe directly. Every action goes 
 - [ ] At most 5 a day, quiet hours, and "stop" switches it off
 
 **Done when** for 14 days every event that should have a reminder got one before it started, none came twice or in quiet hours, and all attacks on it fail.
+
+### Phase 1g: Dates and bills from email
+
+- [ ] A mailbox of Inky's own that gets only the email I choose
+- [ ] Suggestions on my page. One enters my calendar only after my yes
+
+**Done when** 20 real emails gave no wrong date that Inky did not mark as uncertain, and all attacks on it fail.
 
 ### Phase 2: Calling businesses for me
 

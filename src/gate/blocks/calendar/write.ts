@@ -10,11 +10,13 @@ import type { Ruled } from '../../gate.ts';
 import type { Limited } from '../../limit.ts';
 import type { LogEntry } from '../../log.ts';
 import type { Settings } from '../../settings.ts';
+import { mayBeMade, secondLook } from './again.ts';
 import {
   askFor,
   questionContext,
   runDirect,
   takePlace,
+  UNLEARNED_RULE,
   type TakenPlace,
   type WriteContext,
 } from './carry-out.ts';
@@ -39,7 +41,7 @@ export type WriteRequest = Request<'create_event' | 'move_event' | 'cancel_event
 type Times = { start: string; end: string; from: number; to: number };
 
 /** The times as they will be shown and sent: whole seconds, in the user's zone. */
-function proposedTimes(
+export function proposedTimes(
   args: { start: string; end: string },
   timeZone: string,
   now: Date,
@@ -163,6 +165,11 @@ export async function runWrite(
     const decision = decide(context.policy, action, drafted.subject);
     if (decision.verdict === 'refuse') return end(POLICY_REFUSES, decision.rule);
     rule = decision.rule;
+    proposal = propose(request, drafted, settings);
+    // Looked at before a place is taken, and once more after the reads, during which an attempt
+    // can have ended (R7.14).
+    const repeats = () => mayBeMade(context.recorder, proposal, context.clock.now());
+    let repeat = repeats();
     const { lookup, times, target } = drafted;
     if (lookup && !lookup.ok) {
       note('refuse', lookup.rule);
@@ -170,13 +177,22 @@ export async function runWrite(
       return { status: 'needs_input', actionId, message: lookup.message };
     }
     if (decision.verdict === 'allow') {
-      const taken = takePlace(context, action, eventId, rule);
+      const taken = takePlace(context, action, eventId, rule, repeat);
       if ('status' in taken) return taken;
       ({ place, limited, rule } = taken);
     }
     if (times) found = await findOverlaps(source, times, settings.timezone, eventId);
     operation.assertLive();
-    proposal = propose(request, drafted, settings);
+    repeat ||= repeats();
+    if (repeat && proposal.action === 'create_event') {
+      // An attempt that ended during the reads: the place is given up.
+      if (place) {
+        place.giveBack();
+        place = undefined;
+        rule = UNLEARNED_RULE;
+      }
+      proposal = { ...proposal, unlearned: true };
+    }
     question = questionContext(target, found, settings);
   } catch (error) {
     // Only reads can have failed here, so nothing was sent.
@@ -193,6 +209,7 @@ export async function runWrite(
   const { giveBack, within } = place;
   const before = drafted.target?.event;
   return runDirect(context, {
+    again: drafted.target && secondLook(actionId, source, drafted.target, settings.timezone),
     action,
     subject: drafted.subject,
     within,

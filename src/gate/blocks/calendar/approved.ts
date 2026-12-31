@@ -8,9 +8,10 @@ import { decide } from '../../decide.ts';
 import type { Approved, Executor, Prepared, Ruled } from '../../gate.ts';
 import { loadPolicy, type Policy } from '../../policy.ts';
 import { loadSettings, type Settings } from '../../settings.ts';
+import { mayBeMade, secondLook } from './again.ts';
 import { questionContext } from './carry-out.ts';
 import { fingerprint } from './event.ts';
-import type { FrozenProposal, Proposal } from './operations.ts';
+import { addsEvent, type FrozenProposal, type Proposal } from './operations.ts';
 import { findOverlaps, NO_OVERLAPS, overlapNote, type Overlaps } from './overlaps.ts';
 import { performRecorded, withNote, type OneWrite } from './perform.ts';
 import {
@@ -53,6 +54,7 @@ export type UndoCheck = (
 const WHY = {
   changed: 'the event was changed after you were asked',
   busy: 'another event now takes that time',
+  unlearned: 'Inky never learned whether the same event was made before',
 };
 
 /** The policy and the settings as they are now, if the proposal can still be carried out by them. */
@@ -88,10 +90,12 @@ async function askAgain(
     subject: Ruled['subject'];
     found: Overlaps;
     settings: Settings;
+    repeat: boolean;
   },
 ): Promise<Prepared> {
-  const { why, target, subject, found, settings } = now;
+  const { why, target, subject, found, settings, repeat } = now;
   const fresh = structuredClone(proposal) as Proposal;
+  if (repeat && addsEvent(fresh)) fresh.unlearned = true;
   if (target && 'fingerprint' in fresh) {
     fresh.fingerprint = fingerprint(target.event, settings.timezone);
     fresh.sendUpdates = subject === 'solo' ? 'none' : 'all';
@@ -180,7 +184,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
         if ('status' in undoing) return stop(undoing);
         undo = undoing;
         ({ subject, target } = undoing);
-      } else if (proposal.action === 'create_event') {
+      } else if (addsEvent(proposal)) {
         subject = proposal.guests.length === 0 ? 'solo' : 'others';
       } else {
         const read = await readTarget(source, proposal.eventId, timezone);
@@ -200,7 +204,11 @@ export function writeExecutor(parts: ExecutorParts): Executor {
     const changed = 'fingerprint' in proposal && proposal.fingerprint !== print;
     const seen = new Set(shownOverlapIds);
     const busy = found.ids.some((id) => !seen.has(id));
-    if (!changed && !busy) {
+    // A question that did not say so yet is no "yes" to making it a second time (R7.14).
+    const repeat =
+      !(addsEvent(proposal) && proposal.unlearned) &&
+      mayBeMade(parts.recorder, proposal, parts.clock.now());
+    if (!changed && !busy && !repeat) {
       const etag = target?.event.etag;
       // Made before the write: nothing that can throw may come between a write and its reply.
       const overlapping = overlapNote(found, timezone, true);
@@ -209,6 +217,11 @@ export function writeExecutor(parts: ExecutorParts): Executor {
       return {
         kind: 'send',
         subject,
+        ...(target
+          ? {
+              again: secondLook(actionId, source, target, timezone, (p) => stop(p).response),
+            }
+          : {}),
         // Taken by the gate right before the send, so that a second undo finds it gone (R8.5).
         ...(claim
           ? {
@@ -241,7 +254,7 @@ export function writeExecutor(parts: ExecutorParts): Executor {
     }
 
     operation.assertLive();
-    const why = changed ? 'changed' : 'busy';
-    return askAgain(parts, approved, { why, target, subject, found, settings });
+    const why = changed ? 'changed' : repeat ? 'unlearned' : 'busy';
+    return askAgain(parts, approved, { why, target, subject, found, settings, repeat });
   };
 }

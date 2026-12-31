@@ -3,6 +3,7 @@
 // blocks/index.ts.
 
 import { z } from 'zod';
+import type { MailService } from '../mail/types.ts';
 import type { Clock, Failure, GateResponse, Refusal } from '../types.ts';
 import type { DayEvent } from '../web/types.ts';
 import type { FrozenProposal } from './approvals.ts';
@@ -113,9 +114,20 @@ export type OpenParts = {
   startedAt(): number | undefined;
   /** Writes one line to the gate's window. */
   say(line: string): void;
+  /** Only for a block with `usesMail`, and only if mail is connected. */
+  mail?: MailService;
   /** Told to the assistant with its next response: it has no other way to learn it. */
   tellAssistant(conversation: string | undefined, text: string): void;
 };
+
+/** An event that one block found and another is to ask the user about. */
+export type Draft = { title: string; start: string; end: string; assumedEnd: boolean };
+
+/**
+ * What a block makes of a message of the user: an answer, a question, or a draft for the block that
+ * adds. `ref` is the block's own name for the draft.
+ */
+export type Typed = { reply: string } | { ask: AskRequest } | { draft: Draft; ref: number };
 
 export type Opened<R, W> = {
   /** A request for one of the block's operations that is no read. */
@@ -136,6 +148,19 @@ export type Opened<R, W> = {
   outbox?: Outbox;
   /** Messages about what the block first has to read. */
   coming?: Outbox;
+  /**
+   * A message the user typed in the gate's own chat that is neither "stop", "start" nor an answer.
+   * Nothing: it is not the block's. It only looks: the gate does the asking.
+   */
+  typed?(text: string, settings: Settings): Typed | undefined;
+  /** What became of the draft `ref`: it may be in the calendar, or the user said "no". */
+  settled?(ref: number, how: 'added' | 'declined'): void;
+  /** Asks about a draft of another block. It writes nothing: `context` cannot send. */
+  adds?(draft: Draft, context: BlockContext<R, W>): Promise<GateResponse>;
+  /** Once the chat is connected, unless stopped. `context` cannot send. */
+  begin?(context: BlockContext<R, W>): void;
+  /** While the web page is open, unless stopped; `opened` if it was just opened. */
+  look?(opened: boolean, context: BlockContext<R, W>): Promise<void>;
 };
 
 /** `unknown`: the message may have arrived. */
@@ -200,7 +225,7 @@ export type PagePart<R> = Readonly<{
    * Text only, from memory: no connection and no file. Without `lines`, the opened block's `tab`
    * gives them. The title also names the tab of a block that is switched off.
    */
-  tab?: Readonly<{ title: string; lines?(): string[] }>;
+  tab?: Readonly<{ title: string; lines?(): string[]; hiddenWhenOff?: true }>;
 }>;
 
 /** `C` is the connection to the block's service, `R` and `W` what of it reads and writes. */
@@ -210,7 +235,15 @@ export type Block<C, R, W> = Readonly<{
   noun: string;
   /** Without it, the block is always on. Read once, when Inky starts. */
   switchedOn?(settings: Settings): boolean;
-  /** In the order they are listed to the assistant. */
+  /** Called at the start if valid settings leave it off. `folder` is where the state is kept. */
+  switchedOff?(folder: string, now: Date): void;
+  usesMail?: true;
+  /** Policy lines of other blocks that permit nothing while this one is off. */
+  alsoUnused?: readonly string[];
+  /**
+   * In the order they are listed to the assistant. None: the block is reached only by what the
+   * user types, and needs `typed`.
+   */
   operations: ReadonlyMap<string, OperationSpec<R>>;
   /** The lines it needs in `policy.yaml`. It cannot add one. */
   actions: readonly string[];

@@ -20,6 +20,7 @@ NanoClaw, Telegram, Google Calendar and a real model have not been tried with it
 ## Where to look
 
 - [docs/setup.md](docs/setup.md): how to set it up, and the checks to run with real accounts.
+- [docs/mail.md](docs/mail.md): reading email for dates and bills. Not for a real mailbox yet.
 - [docs/publish.md](docs/publish.md): how to put the public page online, and take it off again.
 - [BRIEF.md](BRIEF.md): the goal, the rules of the gate and the phases.
 - [tests/](tests/): the tests. `pnpm test` runs them, `pnpm attacks` tries to get past the gate.

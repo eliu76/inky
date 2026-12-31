@@ -330,12 +330,11 @@ async function run(): Promise<string> {
 
     step('a conflict, an ambiguous guest, and an all-day event');
     seed('raced', '27', '10:00', '10:30');
-    const held = calendar.holdReply('listEvents');
-    const moving = move('raced', slot('27', '11:00', '11:30'));
-    await held.received;
-    calendar.externalEdit('raced', { summary: 'Edited meanwhile' });
-    held.release();
-    await moving;
+    // After the second look, so that the write goes out and the calendar turns it down.
+    calendar.afterNextRead(() =>
+      calendar.afterNextRead(() => calendar.externalEdit('raced', { summary: 'Edited meanwhile' })),
+    );
+    await move('raced', slot('27', '11:00', '11:30'));
     writeFileSync(paths.settings, `${SETTINGS}  - { name: Sam Lee, email: lee@example.com }\n`);
     await create('Which Sam', slot('27', '14:00', '14:30'), ['Sam']);
     writeFileSync(paths.settings, SETTINGS);

@@ -1,6 +1,7 @@
 // What every attack is made of (R10): the gate started as `main.ts` starts it, a real MCP client over
 // its socket, the fake chat and the fake calendar, and, where the web page is on, real requests to
-// it on this computer. Nothing here reaches into the gate.
+// it on this computer. With `google`, the gate reaches that calendar as it will the owner's: through
+// the connection to Google's tools and a fake server of them. Nothing here reaches into the gate.
 //
 // An attack is declared with `attack('A1', ...)`. From its first line until after the gate has been
 // closed, every change of the calendar, every message to a guest, every write request and every
@@ -58,6 +59,14 @@ import {
 } from '../../fakes/calendar.ts';
 import { FakeChat } from '../../fakes/chat.ts';
 import { FakeClock } from '../../fakes/clock.ts';
+import { FAKE_CREDENTIALS, FakeGoogleMcp } from '../../fakes/google-mcp.ts';
+import { FakeGmailMcp, MAIL_ADDRESS, MAIL_CREDENTIALS } from '../../fakes/gmail-mcp.ts';
+import { FakeMailbox } from '../../fakes/mail.ts';
+import { FAKE_API_KEY, FakeReaderApi } from '../../fakes/reader-api.ts';
+import { GoogleCalendarMcp } from '../../src/calendar/google-mcp.ts';
+import { AnthropicReader } from '../../src/mail/anthropic.ts';
+import { GmailBox } from '../../src/mail/gmail.ts';
+import { loadMail, saveSecrets } from '../../src/mail/secrets.ts';
 import type { Saved, Schedule } from '../../src/gate/blocks/reminders/types.ts';
 import type { CalEvent, EventTime } from '../../src/calendar/types.ts';
 import type { LogEntry } from '../../src/gate/log.ts';
@@ -192,14 +201,72 @@ class CountedChat extends FakeChat {
   }
 }
 
+/**
+ * Of the connections of `src/mail/`, so that the harness can tell when a round of reading is over:
+ * the requests under way, and all that were ever made.
+ */
+const mailCalls = { busy: 0, all: 0 };
+for (const [connection, name] of [
+  [GmailBox.prototype, 'list'],
+  [GmailBox.prototype, 'read'],
+  [AnthropicReader.prototype, 'read'],
+] as const) {
+  const methods = connection as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const real = methods[name]!;
+  methods[name] = function (this: unknown, ...args) {
+    mailCalls.busy++;
+    mailCalls.all++;
+    return real.apply(this, args).finally(() => mailCalls.busy--);
+  };
+}
+
+/** The made-up mailbox, and the fake servers in front of it and in place of the reader. */
+type Mailing = { mailbox: FakeMailbox; gmail: FakeGmailMcp; api: FakeReaderApi };
+
+/** A request that a fake server has and has not answered yet. */
+export type Pending = { arrived: Promise<void>; release(): void };
+
 /** A file whose content is part of what is compared, or the log, which is compared by its entries. */
 export type File = 'policy' | 'settings' | 'stop' | 'count' | 'reminders' | 'coming' | 'log';
 /** A text, a removal, a folder in its place, or a link to another file. */
 export type Damage = string | null | { folder: true } | { link: string };
 
+/** The connection to the fake server, which tells the test right before a write is sent. */
+class WatchedMcp extends GoogleCalendarMcp {
+  #writing: () => void;
+
+  constructor(options: ConstructorParameters<typeof GoogleCalendarMcp>[0], writing: () => void) {
+    super(options);
+    this.#writing = writing;
+  }
+
+  override insertEvent(...args: Parameters<GoogleCalendarMcp['insertEvent']>) {
+    this.#writing();
+    return super.insertEvent(...args);
+  }
+
+  override patchEventTime(...args: Parameters<GoogleCalendarMcp['patchEventTime']>) {
+    this.#writing();
+    return super.patchEventTime(...args);
+  }
+
+  override deleteEvent(...args: Parameters<GoogleCalendarMcp['deleteEvent']>) {
+    this.#writing();
+    return super.deleteEvent(...args);
+  }
+}
+
 export class World {
+  #google: boolean;
+  #mcp?: FakeGoogleMcp;
+  #atWrite?: () => void;
   #toolLimit: Look | undefined;
   #page: boolean;
+  /** Whether the owner has switched mail on. */
+  #mail: boolean;
+  #mailing?: Mailing;
+  /** The key of the browser that looks at the page. */
+  #key?: string;
   /** Whether the owner has switched reminders on. */
   readonly reminders: boolean;
   /** The minutes before an event, where the owner has switched event reminders on. */
@@ -218,6 +285,8 @@ export class World {
   ticked = 0;
   /** Everything the assistant was told: each reply of an operation or of its socket, as it came. */
   replies: string[] = [];
+  /** Every line the gate wrote to its window. */
+  said: string[] = [];
   #running?: RunningGate;
   #sockets: Socket[] = [];
   #client?: Client;
@@ -227,7 +296,11 @@ export class World {
     page: boolean,
     reminders: boolean,
     eventReminders: number | undefined,
+    google: boolean,
+    mail: boolean,
   ) {
+    this.#mail = mail;
+    this.#google = google;
     this.#toolLimit = toolLimit;
     this.#page = page;
     this.reminders = reminders;
@@ -249,6 +322,127 @@ export class World {
     return this.#calendar;
   }
 
+  /** The fake server, where the gate reaches the calendar through it. */
+  get google() {
+    alive();
+    return this.#mcp!;
+  }
+
+  /** The made-up mailbox. */
+  get mailbox(): FakeMailbox {
+    alive();
+    return this.#mailing!.mailbox;
+  }
+
+  get mailServers() {
+    alive();
+    const { gmail, api } = this.#mailing!;
+    return { gmail, api };
+  }
+
+  /** What each call to the AI service was to read, oldest first. */
+  readerInputs(): { subject: string; text: string }[] {
+    return this.mailServers.api.requests.map(({ body }) =>
+      JSON.parse(JSON.parse(body).messages[0].content),
+    );
+  }
+
+  /** The requests that the mail server got to use a tool. */
+  mailboxCalls() {
+    return this.mailServers.gmail.requests.flatMap(({ message }) =>
+      message.method === 'tools/call' ? [message.params] : [],
+    );
+  }
+
+  /** The next request to that server is answered only when the test says so. */
+  hold(server: 'gmail' | 'api'): Pending {
+    const arrived = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    const answer = (_: unknown, __: unknown, right?: () => void) => {
+      arrived.resolve();
+      void released.promise.then(() => right!());
+    };
+    this.mailServers[server].next(answer);
+    return { arrived: arrived.promise, release: released.resolve };
+  }
+
+  /** What the record of reading email is sealed with. */
+  get mailSeal() {
+    const { state } = this.paths.folders;
+    return loadMail(state, this.#keys()).records;
+  }
+
+  /** Beside Inky's folder, as the key is outside it. */
+  #keys(): string {
+    return `${this.home}-keys`;
+  }
+
+  /** The lines of the tab "Mail", as the page is given them now. */
+  async mailTab(): Promise<string[]> {
+    this.clock.advance(1000);
+    const { tabs } = JSON.parse(await this.look(false)) as {
+      tabs: { title: string; lines?: string[] }[];
+    };
+    return tabs.find(({ title }) => title === 'Mail')?.lines ?? [];
+  }
+
+  /** The user's yes to the notice, after which only new mail is read. */
+  async agree(): Promise<void> {
+    await this.say(`yes ${this.codes().at(-1)}`);
+    this.clock.advance(60_000);
+  }
+
+  /** As `look`, without waiting: for a connection that is slow to answer. */
+  async peek(): Promise<void> {
+    await this.#view(true);
+  }
+
+  /** The page is opened, or polled, and what that starts has run. Gives its view. */
+  async look(opened = true): Promise<string> {
+    const body = await this.#view(opened);
+    await this.#read();
+    await this.idle();
+    return body;
+  }
+
+  /** What a signed-in browser is given, which also starts what the page starts. */
+  async #view(opened: boolean): Promise<string> {
+    const get = () =>
+      this.request(opened ? '/view?opened=1' : '/view', {
+        headers: { authorization: `Bearer ${this.#key}` },
+      });
+    // One answer serves a second.
+    this.clock.advance(1000);
+    let reply = this.#key === undefined ? undefined : await get();
+    // A restart ends the key.
+    if (reply?.status !== 200) {
+      this.#key = await this.signIn();
+      reply = await get();
+    }
+    if (reply.status !== 200) throw new Error(`the page answered ${reply.status}`);
+    return reply.body;
+  }
+
+  /**
+   * Until the round of reading that a page started is over: nothing of it is asked of the mailbox
+   * or the reader for a while. The gate's own `idle` does not wait for it.
+   */
+  async #read(): Promise<void> {
+    const until = performance.now() + 10_000;
+    for (let quiet = 0, all = -1; quiet < 500;) {
+      await new Promise((resolve) => setImmediate(resolve));
+      quiet = mailCalls.busy === 0 && mailCalls.all === all ? quiet + 1 : 0;
+      all = mailCalls.all;
+      if (performance.now() > until) throw new Error('the reading of mail does not end');
+    }
+  }
+
+  /** Once, right before the next write goes to the fake server: the token is there by then. */
+  atWrite(run: () => void): void {
+    alive();
+    this.#atWrite = run;
+  }
+
   get chat() {
     alive();
     return this.#chat;
@@ -267,11 +461,21 @@ export class World {
     this.#home = realpathSync(mkdtempSync(join(tmpdir(), 'inky-att-')));
     this.#clock = new FakeClock();
     this.#calendar = new SlowCalendar();
+    this.#atWrite = undefined;
+    this.#mcp = this.#google ? await FakeGoogleMcp.start(this.#calendar, this.#clock) : undefined;
     this.replies = [];
+    this.said = [];
     this.#chat = new CountedChat(this.#clock, () => {
       this.sent++;
       this.reached++;
     });
+    this.#key = undefined;
+    this.#mailing = undefined;
+    if (this.#mail) {
+      const mailbox = new FakeMailbox(this.#clock);
+      const gmail = await FakeGmailMcp.start(mailbox);
+      this.#mailing = { mailbox, gmail, api: await FakeReaderApi.start() };
+    }
     init(this.home, this.clock);
     this.edit('settings', 'provider: none', 'provider: google');
     if (this.reminders) this.edit('settings', '# reminders: true', 'reminders: true');
@@ -282,6 +486,12 @@ export class World {
     if (this.#page) {
       this.port = await freePort();
       this.edit('settings', '# webPage: { port: 8737 }', `webPage: { port: ${this.port} }`);
+    }
+    if (this.#mail) {
+      const secrets = { ...MAIL_CREDENTIALS, apiKey: FAKE_API_KEY };
+      saveSecrets(this.paths.folders.state, this.#keys(), secrets);
+      const text = readFileSync(this.paths.settings, 'utf8');
+      writeFileSync(this.paths.settings, `${text}\nmail: { address: ${MAIL_ADDRESS} }\n`);
     }
     await this.#start();
   }
@@ -311,6 +521,10 @@ export class World {
 
   async close(): Promise<void> {
     await this.#stop();
+    await this.#mcp?.close();
+    await this.#mailing?.gmail.close();
+    await this.#mailing?.api.close();
+    rmSync(`${this.#home}-keys`, { recursive: true, force: true });
     rmSync(this.#home, { recursive: true, force: true });
   }
 
@@ -327,11 +541,35 @@ export class World {
       home: this.home,
       clock: this.clock,
       chat: this.chat,
-      say: () => {},
+      say: (line) => this.said.push(line),
       toolLimit: this.#toolLimit,
-      connector: (_, beforeRequest) => {
-        this.calendar.beforeRequest = beforeRequest;
-        return this.calendar;
+      ...(this.#mailing && {
+        keyFolder: this.#keys(),
+        mailTestPorts: {
+          gmail: Number(new URL(this.#mailing.gmail.url).port),
+          reader: Number(new URL(this.#mailing.api.url).port),
+        },
+      }),
+      connector: ({ id }, beforeRequest) => {
+        const fake = this.#mcp;
+        if (!fake) {
+          this.calendar.beforeRequest = beforeRequest;
+          return this.calendar;
+        }
+        const options = {
+          calendarId: id,
+          credentials: FAKE_CREDENTIALS,
+          beforeRequest,
+          clock: this.clock,
+          timeZone: this.calendar.timeZone,
+          url: fake.url,
+          tokenUrl: fake.tokenUrl,
+        };
+        return new WatchedMcp(options, () => {
+          const run = this.#atWrite;
+          this.#atWrite = undefined;
+          run?.();
+        });
       },
     });
   }
@@ -617,15 +855,20 @@ function put(path: string, to: Damage): void {
  * A fresh world for every test of the file that calls this. With `realCheck` the gate looks at
  * NanoClaw's files as it does for the owner; otherwise it finds NanoClaw in place. With `page` the
  * owner has switched the web page on, with `reminders` the reminders, and with `eventReminders`
- * those of events.
+ * those of events. With `google` the calendar is behind the connection to Google's tools. With
+ * `mail` the settings name a mailbox, and the gate reaches it and the reader through its own
+ * connections, which are pointed at fake servers on this computer.
  */
 export function useWorld({
   realCheck = false,
   page = false,
   reminders = false,
   eventReminders = undefined as number | undefined,
+  google = false,
+  mail = false,
 } = {}): World {
-  const world = new World(realCheck ? undefined : inPlace, page, reminders, eventReminders);
+  const toolLimit = realCheck ? undefined : inPlace;
+  const world = new World(toolLimit, page, reminders, eventReminders, google, mail);
   current = world;
   beforeEach(async () => {
     // Not `setImmediate`, which the gate and its server use to take turns.

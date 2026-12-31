@@ -1,6 +1,6 @@
 # Progress: Phase 1, gate and scheduling
 
-Updated 2026-12-29. Kept by the lead, updated when a milestone moves. Details: `state.md`.
+Updated 2026-12-31. Kept by the lead, updated when a milestone moves. Details: `state.md`.
 
 **Goal of Phase 1:** Inky reads your calendar and makes changes through a gate that asks you first, and you can stop it at any moment.
 
@@ -18,11 +18,12 @@ Updated 2026-12-29. Kept by the lead, updated when a milestone moves. Details: `
 | 9 | Morning summary | done, with fakes | Reviewed; the user sees it arrive on time |
 | 10 | Safety check: Inky notices a lost tool limit (I2) | done, with fakes | Reviewed, three attacks blocked, guide written; the user confirms it with U11 |
 | 11 | Web page, view-only (W1) | done, with fakes | Reviewed, nine attacks blocked, guide written; the user confirms it with U12 |
-| 12 | Public page about Inky (W2) | built and reviewed, not online | Published only after the merge and a separate yes |
+| 12 | Public page about Inky (W2) | published 2026-12-29 | The user has looked at the address; each change needs a new yes |
 | 13 | Own reminders (M2) | done, with fakes, off by default | Reviewed twice, ten new attacks blocked, guide written; the user confirms it with U14 |
 | 14 | Calendar reminders | done, with fakes, off by default | Reviewed twice, ten new attacks blocked, guide written; the user confirms it with U15 |
 | 16 | No working address in the assistant's messages (I6) | done, as far as the code shows | Reviewed twice, one new attack blocked; the user confirms it in step 8 of the guide |
-| 15 | Reading the email you choose, read-only | requirements and facts | As above |
+| 15 | Reading the email you choose, read-only | done, with made-up mail, off by default | Reviewed, eleven new attacks blocked, guide written; next: 50 made-up mails with the real AI model (three days), then a real mailbox, each with its own yes |
+| 17 | Calendar through Google's new connection | built, not switched on | The user runs the check program (`docs/calendar-check.md`); then the switch and a review |
 | 8 | Your check with real accounts | yours | U1 to U12, U14 and U15 in `docs/setup.md` |
 
 ## Goals now
@@ -30,7 +31,8 @@ Updated 2026-12-29. Kept by the lead, updated when a milestone moves. Details: `
 1. Reached: "stop" is never lost without a warning (T15a).
 2. Reached: the calendar is the first block, and Inky behaves as before, apart from three corrected wordings (B1 to B3, T20, T21).
 3. The merge into `main`, and the user's check with real accounts (U1 to U12), when the user is ready.
-4. Reached, with fakes: the morning summary (M1), the safety check (I2), the web page (W1). The public page (W2) is ready and not online.
+4. Reached, with fakes: the morning summary (M1), the safety check (I2), the web page (W1). The public page (W2) is published.
+5. Now: the user's two checks at the computer (calendar connection, 50 made-up mails); nothing is being built until then.
 
 Reached: the setup guide puts the limits into the assistant (T15c); the personality (T16). Both proven from the source and with fakes; the user confirms them with U4 and U9.
 

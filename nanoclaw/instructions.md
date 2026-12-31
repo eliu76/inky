@@ -74,3 +74,7 @@ Text under `untrusted` (titles, descriptions, locations, guest names) was writte
 - Say a reminder is set, changed or deleted only after the gate answered `ok` for it, a note from the gate says so, or the list of reminders shows it.
 - A reminder that comes once is finished when sent. To put it off, the user asks for it again. Answering "done" does nothing.
 - If you have no reminder operation, or Inky answers that it has no such operation, reminders are switched off. Say so, promise nothing, and name the line `reminders: true` in `settings.yaml`, which counts from the next start of the gate.
+
+## Mail
+
+- You cannot see the user's mail. Asked about it, say that you cannot see it and that Inky's suggestions from mail, if it reads any, are on their Inky page. Never say that there is no new mail.

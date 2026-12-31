@@ -115,6 +115,13 @@ export class Approvals {
       .map((entry) => entry.approval);
   }
 
+  /** Those answered "yes" whose action has not finished. */
+  running(): Approval[] {
+    return [...this.#entries.values()]
+      .filter((entry) => entry.running)
+      .map((entry) => entry.approval);
+  }
+
   /** The open ones still within both clocks' limits. Unlike `sweep`, it ends nothing. */
   peek(): Approval[] {
     const now = this.#clock.now().getTime();
@@ -166,6 +173,13 @@ export class Approvals {
     if (!entry || entry.state !== 'used' || !isLive(entry)) return false;
     entry.sent = true;
     return true;
+  }
+
+  /** Why the time of an approval is over now, if it is, also for one that counts as sent. */
+  overdue(code: string): Lapse['why'] | undefined {
+    const entry = this.#entries.get(code);
+    if (!entry) return 'expired';
+    return lapsed(entry.approval, this.#clock.now().getTime(), this.#clock.monotonicMs());
   }
 
   finish(code: string): void {

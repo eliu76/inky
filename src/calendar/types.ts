@@ -45,6 +45,13 @@ export type NewEvent = Pick<
 
 export type SendUpdates = 'all' | 'none';
 
+/**
+ * The gate alone gives `confirmed`, for a change the user said "yes" to. A connection calls it
+ * synchronously right before it answers its service's own approval form, and sends no answer if it
+ * throws. Without it no form is answered.
+ */
+export type WriteOptions = { sendUpdates: SendUpdates; confirmed?: () => void };
+
 export type ListQuery = { timeMin: string; timeMax: string; pageToken?: string };
 export type ListPage = { events: CalEvent[]; nextPageToken?: string };
 export type TimeChange = { start: string; end: string; timeZone: string };
@@ -59,13 +66,13 @@ export interface CalendarConnection {
   readonly calendarId: string;
   listEvents(query: ListQuery): Promise<ListPage>;
   getEvent(id: string): Promise<CalEvent | null>;
-  insertEvent(event: NewEvent, options: { sendUpdates: SendUpdates }): Promise<CalEvent>;
+  insertEvent(event: NewEvent, options: WriteOptions): Promise<CalEvent>;
   patchEventTime(
     id: string,
     time: TimeChange,
-    options: { ifMatch: string; sendUpdates: SendUpdates },
+    options: WriteOptions & { ifMatch: string },
   ): Promise<CalEvent>;
-  deleteEvent(id: string, options: { ifMatch: string; sendUpdates: SendUpdates }): Promise<void>;
+  deleteEvent(id: string, options: WriteOptions & { ifMatch: string }): Promise<void>;
   /** Ends what is being sent and sends nothing more. For the end of the gate. */
   close?(): void;
 }
@@ -84,6 +91,7 @@ export type CalendarErrorKind =
   | 'not_found'
   | 'conflict'
   | 'duplicate'
+  | 'needs_approval'
   | 'unknown_result';
 
 export class CalendarError extends Error {

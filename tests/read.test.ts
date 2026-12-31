@@ -342,6 +342,12 @@ describe('the calendar fails (R7.10)', () => {
   test.each<[string, () => void, string, string]>([
     ['offline', () => (calendar.offline = true), 'unreachable', 'could not be reached'],
     ['expired', () => (calendar.authExpired = true), 'auth_expired', 'has expired'],
+    [
+      'asking for its own confirmation',
+      () => (calendar.listEvents = () => Promise.reject(new CalendarError('needs_approval'))),
+      'needs_approval',
+      'before Inky may read your calendar. Nothing was changed.',
+    ],
   ])('%s gives a plain message', async (_, breaks, reason, words) => {
     breaks();
     for (const [name, args] of OPERATIONS) {
