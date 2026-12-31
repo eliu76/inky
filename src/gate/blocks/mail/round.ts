@@ -41,6 +41,15 @@ type Candidate = Mail & { key: string };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 /** Lets "stop" and everything else that waits have its turn. */
 const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+/** A request within the operation, whose reply is thrown away after "stop". */
+async function request<T>(operation: Operation, work: () => Promise<T>): Promise<T> {
+  operation.assertLive();
+  const reply = await operation.run(work);
+  operation.assertLive();
+  return reply;
+}
+
 /** True if the request certainly did not leave. */
 const unsent = (error: unknown) =>
   error instanceof StoppedError || (error instanceof MailError && !error.sent);
@@ -116,6 +125,20 @@ export class Rounds {
     this.#record.save(state);
   }
 
+  /** The conversations of the inbox, and whether there are more. Nothing if the round ends here. */
+  async #list(operation: Operation, stands: Round['stands'], from: string) {
+    const threads: Listed[] = [];
+    let page: string | undefined;
+    for (let pages = 0; pages < MAX_PAGES; pages++) {
+      if (!stands()) return;
+      const listed = await request(operation, () => this.#service.box.list(from, page));
+      threads.push(...listed.threads);
+      page = listed.next;
+      if (page === undefined) break;
+    }
+    return { threads, more: page !== undefined };
+  }
+
   /**
    * Lists the inbox and reads what is new. Nothing if the round ends here. Only the newest mails
    * that may still go today are held on to.
@@ -124,25 +147,12 @@ export class Rounds {
     const { box } = this.#service;
     const { clock } = context;
     const oldest = () => Math.max(since, clock.now().getTime() - WINDOW_MS);
-    /** A request within the operation, whose reply is thrown away after "stop". */
-    const request = async <T>(work: () => Promise<T>): Promise<T> => {
-      operation.assertLive();
-      const reply = await operation.run(work);
-      operation.assertLive();
-      return reply;
-    };
     try {
       // A day earlier, so that no time zone of the service leaves a mail out. The filter is exact.
       const from = new Date(oldest() - DAY_MS).toISOString().slice(0, 10).replaceAll('-', '/');
-      const threads: Listed[] = [];
-      let page: string | undefined;
-      for (let pages = 0; pages < MAX_PAGES; pages++) {
-        if (!stands()) return;
-        const listed = await request(() => box.list(from, page));
-        threads.push(...listed.threads);
-        page = listed.next;
-        if (page === undefined) break;
-      }
+      const listed = await this.#list(operation, stands, from);
+      if (!listed) return;
+      const { threads, more } = listed;
 
       /** By hash of its conversation: what was listed, and the mails of it that are to go. */
       const seen = new Map<string, { sign: string; mails: string[] }>();
@@ -160,7 +170,7 @@ export class Rounds {
         if (known === sign || known === `large:${sign}`) continue;
         let mails: Mail[];
         try {
-          mails = await request(() => box.read(thread.threadId));
+          mails = await request(operation, () => box.read(thread.threadId));
           unanswered = 0;
         } catch (error) {
           if (!(error instanceof MailError)) throw error;
@@ -208,17 +218,17 @@ export class Rounds {
         const now = clock.now();
         forgetOld(tables, state, now.getTime() - WINDOW_MS);
         // Only after a whole listing is it known which conversations are gone.
-        if (page === undefined) {
-          const listed = new Set(threads.map(({ threadId }) => hash(threadId)));
+        if (!more) {
+          const still = new Set(threads.map(({ threadId }) => hash(threadId)));
           for (const key of tables.threads.keys()) {
-            if (!listed.has(key)) tables.threads.delete(key);
+            if (!still.has(key)) tables.threads.delete(key);
           }
         }
         state.suggestions = current(state.suggestions, now, context.settings.timezone);
         state.last = {
           readAt: now.getTime(),
           waiting: waiting.size,
-          more: page !== undefined,
+          more,
           ...(problem ? { problem } : {}),
         };
       });
