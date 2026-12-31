@@ -1,19 +1,22 @@
 // The guide for email, docs/mail.md, and the made-up mails of examples/mails.json, held to the code.
 
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { words } from '../src/gate/blocks/mail/consent.ts';
+import { CHANGED, words } from '../src/gate/blocks/mail/consent.ts';
 import { checkFindings, type Finding } from '../src/gate/blocks/mail/findings.ts';
 import { isHeld } from '../src/gate/blocks/mail/held.ts';
-import { INTRO } from '../src/gate/blocks/mail/tab.ts';
+import { INTRO, REPAIR, UNREADABLE } from '../src/gate/blocks/mail/tab.ts';
 import { parseSettings } from '../src/gate/settings.ts';
+import { loadMail, SECRET_NAMES, secretsFile } from '../src/mail/secrets.ts';
 
 const file = (path: string) =>
   readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
 const guide = file('docs/mail.md');
 const flat = guide.replace(/\s+/g, ' ');
-/** The made-up address the guide shows, read from it. */
+/** What the guide shows in place of Inky's address, read from it. */
 const address = /wants to read the mailbox (\S+) to find/.exec(guide)![1]!;
 
 describe('the guide for email', () => {
@@ -46,11 +49,48 @@ describe('the guide for email', () => {
     for (const line of lines) expect(guide).toContain(`    ${line}\n`);
   });
 
-  test('gives a settings line that Inky takes', () => {
+  test('gives a settings line that Inky takes, with an address put in', () => {
     const line = /^ {4}(mail: .*)$/m.exec(guide)![1]!;
     const settings = file('config.example/settings.example.yaml');
-    const parsed = parseSettings(`${settings}\n${line}\n`);
-    expect(parsed.ok && parsed.settings.mail?.address).toBe(address);
+    const parse = (shown: string) => parseSettings(`${settings}\n${shown}\n`);
+    const parsed = parse(line.replace(address, 'inky@example.com'));
+    expect(parsed.ok && parsed.settings.mail?.address).toBe('inky@example.com');
+    // Nobody's address, and Inky says so to one who copies it as it stands.
+    expect(address).not.toContain('@');
+    expect(parse(line).ok).toBe(false);
+  });
+
+  test('shows the four questions as Inky asks them', () => {
+    const asked = Object.values(SECRET_NAMES).map((name) => `    ${name}:\n`);
+    expect(guide).toContain(asked.join(''));
+  });
+
+  test('gives the words for a changed address, a damaged record and a lost key', () => {
+    for (const [source, said] of [
+      ['src/main.ts', 'Mail secrets are saved already. Replace them? (yes/no)'],
+      ['src/gate/blocks/mail/tab.ts', 'The sign-in opened the wrong mailbox, so nothing is read.'],
+      ['src/mail/secrets.ts', 'cannot be opened'],
+    ] as const) {
+      expect(flat).toContain(said);
+      expect(file(source)).toContain(said);
+    }
+    for (const said of [CHANGED, UNREADABLE[1]!, REPAIR]) expect(flat).toContain(said);
+    const folder = mkdtempSync(join(tmpdir(), 'inky-guide-'));
+    try {
+      writeFileSync(secretsFile(folder), 'made up');
+      let why = '';
+      try {
+        loadMail(folder, join(folder, 'keys'));
+      } catch (error) {
+        why = (error as Error).message;
+      }
+      const shown = why
+        .replace(join(folder, 'keys'), '/home/NAME/.config/inky')
+        .replace(secretsFile(folder), '/home/NAME/.inky/state/mail-secrets');
+      expect(guide).toContain(`    Mail is not connected, so none is read: ${shown}\n`);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   test('asks for no permission that can change mail', () => {

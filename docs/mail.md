@@ -48,9 +48,9 @@ assistant sees its title.
 
 ### The notice
 
-Before Inky reads anything, its own bot sends you this, with your address in it, and a code:
+Before Inky reads anything, its own bot sends you this, with Inky's address where `<inky-address>` stands here, and a code:
 
-    Inky wants to read the mailbox inky.example@gmail.com to find dates and bills.
+    Inky wants to read the mailbox <inky-address> to find dates and bills.
     It sends the subject, text and arrival date of each mail to Anthropic, an AI company in the US.
     Anthropic keeps them up to 30 days, and up to 2 years if its safety check flags them.
     Its terms say that it does not train its models on them.
@@ -225,17 +225,36 @@ The line ends in `~/inky$`.
 
     pnpm run mail-secrets
 
-It asks for the client ID, client secret, refresh token and API key. Paste each and press Enter.
-They are saved sealed (step 4). Then close the pages that showed them.
+It asks these four, one after the other:
+
+    Google client ID:
+    Google client secret:
+    Google refresh token:
+    Anthropic API key:
+
+Paste each and press Enter. **Nothing appears while you do**, not even stars. Backspace takes back
+one character and Ctrl+U the whole line. Ctrl+C breaks off and saves nothing. If values were saved
+before, it first asks `Mail secrets are saved already. Replace them? (yes/no)`, and only `yes`
+replaces them.
+
+You should see a line that starts `Saved, sealed, in` and names `~/.inky/state/mail-secrets` in full,
+and `~/.config/inky` as the folder of the key (step 4). If it says instead that a value is empty, too
+long, or has a character that no key or token has, run the command again and copy that value anew.
+Then close the pages that showed them.
 
 ### Switch it on
 
     nano ~/.inky/config/settings.yaml
 
-Add this on a line of its own, with no spaces in front and with Inky's address. Save with Ctrl+O and
-Enter, leave with Ctrl+X.
+Add this on a line of its own, with no spaces in front, and with Inky's address in place of
+`<inky-address>`. Save with Ctrl+O and Enter, leave with Ctrl+X.
 
-    mail: { address: inky.example@gmail.com }
+    mail: { address: <inky-address> }
+
+If you change the address while Inky runs, it says
+`The mailbox in the settings has changed. Restart Inky, then it asks you again.` and reads nothing.
+For another account, also get its refresh token and run `pnpm run mail-secrets` again: with the old
+one, the tab says `The sign-in opened the wrong mailbox, so nothing is read.`
 
 An older version of Inky refuses a settings file with this line, and then refuses everything. Take
 it out before you go back to one.
@@ -270,7 +289,8 @@ A suggestion goes away when added, when you answer `no`, when its date has passe
 `stop` to Inky's bot stops the reading too, and takes the suggestions off the page until `start`.
 
 **If the sign-in ends** (you changed that account's password, removed the access, or it was unused
-for six months), get a new refresh token and run `pnpm run mail-secrets` again.
+for six months), get a new refresh token, run `pnpm run mail-secrets` again (it asks all four values)
+and restart Inky.
 
 ## 4. The key file
 
@@ -290,8 +310,12 @@ Ubuntu files). Keep its recovery key somewhere else than the computer.
 **Do not copy or send the key file**, and do not back it up beside `~/.inky`.
 
 **If the key file is lost,** what it sealed cannot be opened again: the sign-in, the AI key, your
-yes and the suggestions. Inky then says that the key is gone and names files to delete (**Check
-this:** its words). With the gate stopped, delete them:
+yes and the suggestions. When the gate starts, it then says, with your own name in place of `NAME`:
+
+    Mail is not connected, so none is read: the key for the sealed mail files cannot be used: /home/NAME/.config/inky/key is gone. Delete what it sealed and set mail up again: /home/NAME/.inky/state/mail-secrets
+
+It names only that file, but the record of mail was sealed with the same key. With the gate stopped,
+delete both:
 
     rm ~/.inky/state/mail-secrets
 
@@ -301,6 +325,17 @@ Nothing is shown.
 
 Nothing is shown. Then make a new client secret or client, a new refresh token and a new AI key, run
 `pnpm run mail-secrets`, start Inky and answer the notice again.
+
+**If the file of the four values is damaged,** the gate says at its start that
+`~/.inky/state/mail-secrets` (in full) `cannot be opened`. Run `pnpm run mail-secrets` again, answer
+`yes`, and restart Inky.
+
+**If the record of mail is damaged,** the tab says
+`Inky cannot read its mail records, so it reads and sends no mail.` Below it stands what to do:
+
+- `Send "mail" to Inky's own bot to agree again.`
+- or `To repair this, take the "mail" line out of settings.yaml and restart Inky, then put it back and
+  restart. No mail then goes to the AI service for 24 hours.` Then answer the notice again.
 
 ## 5. Switch off and delete
 
