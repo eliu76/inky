@@ -44,8 +44,8 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T15 | done | reviewer | 5 | T15a (adapter): review 4 FAIL: all flood targets met, but an update without a number can hold up "stop" without end; rework 4 finished, lead's run in a clean copy: 2639 pass, 1 skipped, 29 of 29 blocked; review 5 FAIL on one point: with no number known, a "stop" can be dropped untold (needs updates without numbers); rework 5 built, lead's run: 2707 pass, 1 skipped, 29 of 29 blocked; done, PASS (6th review). T15b (wiring in `main.ts`, stop socket, `gate/chat.ts`): done, PASS (1st review), 2533 pass, 29 of 29 blocked, "stop" answered in at most 20 ms. T15c (NanoClaw files, setup guide): built and simplified, lead's run without tests/telegram.test.ts: 2410 pass, both patches apply to a clean copy; review 1 FAIL on the guide only (three steps); patches and relay hold; done, PASS (2nd review), 2633 pass, 29 of 29 blocked |
 | T17 | done | backend-dev | 0 | `simplifier` installed, identical to the draft; `orchestrator.md` names it. Diff read by the lead |
 | T18 | done | lead | 0 | Cleanup of the code, as B0 to B3 and C1 to C6. Open only: the guard against slow trimming (C1, user) |
-| FINAL | rework | backend-dev | 1 | Final review of the whole branch: FAIL, two small repairs (the guide leaves an older `instructions.md`; no test for "no log entry, no sending"): T102. R72, R74, R75, R76 PASS; R71, R73 pass on fakes, UNVERIFIED with real services; R77, R78 after T102 |
-| T102 | doing | backend-dev | 0 | Email: repairs after the final review (tasks/t102.md) |
+| FINAL | done | reviewer | 1 | Final review of the whole branch: two small repairs, made in T102 and checked by the lead. R72, R74 to R78 PASS on fakes; R71 and R73 pass on fakes, UNVERIFIED with real Google and the real AI model (U16) |
+| T102 | done | lead | 0 | Email: repairs after the final review: read, applied and run by the lead: 5201 pass, 1 skipped, 85 of 85 blocked, 51 browser checks ok; the test for the log entry fails without the check |
 | F1 | done | lead | 0 | Time zone the same on both sides (guide and instructions), README, no "Overlaps: none" for `undo_create`. Checked against the source of NanoClaw and applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | F2 | done | lead | 0 | Outdated comments and unused imports. Applied: 2830 pass, 1 skipped, 29 of 29 blocked |
 | M1 | done | lead | 0 | Morning summary (T23 to T27). Built and reviewed with fakes; U10 with real accounts is the user's |
@@ -113,7 +113,7 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T89 | done | lead | 0 | I6: repaired. Small change, read and applied by the lead: 3687 pass, 1 skipped, 68 of 68 blocked |
 | T90 | done | lead | 0 | Own reminders accept real full dates; titles and places as strict as before. Small change, read and applied by the lead: 3735 pass, 1 skipped, 68 of 68 blocked. A time right after the date without a word between them is still refused |
 | T91 | done | lead | 0 | Public page: approved sentence on calendar reminders applied; site tests and pictures by the lead |
-| EM | doing | lead | 0 | Reading email: plan section 18 read by the lead. Round 1: T92, T93, T94, T95; round 2: T96, T97, T98; round 3: T99, T100. T95 waits for the user (18.11) |
+| EM | blocked | the user | 0 | Reading email: built and reviewed with made-up mail, off by default. Waits for the user's yes to the check with the real AI model (docs/mail-check.md), then for a separate yes to a real mailbox |
 | T92 | done | lead | 0 | Email: fake mailbox and reader, `mail/types.ts`: read, applied and run by the lead |
 | T93 | done | backend-dev | 1 | Email: seams, switch, policy lines, notice and yes, store: review FAIL: after "yes" the page says "Refused", repaired by T93b. Otherwise good: nothing writes without the gate, mail off changes nothing |
 | T93b | done | lead | 0 | Email: a saved yes looks done everywhere; the notice once after "start": read, applied and run by the lead: 4399 pass, 1 skipped, A16 over its time limit (see log), 74 of 74 blocked |
@@ -127,11 +127,11 @@ Branch: `claude/stoic-shannon-t4bcq6`
 | T98b | done | the user | 0 | Email: hide the typing of the secrets: evidence and draft; decided by the user, finished by T98c |
 | T98c | done | reviewer | 0 | Email: `mail-secrets` finished, guide matched: read, applied and run by the lead: 5146 pass, 1 skipped, 85 of 85 blocked, 51 browser checks ok |
 | T99 | done | reviewer | 0 | Email: attacks A75 to A85: applied, all blocked in the lead's run |
-| T100 | rework | reviewer | 0 | Email: guide docs/mail.md and 50 made-up mails: read, applied, its tests run by the lead. Matched with the program by T98c; for the final review |
+| T100 | done | reviewer | 0 | Email: guide docs/mail.md and 50 made-up mails: read, applied, its tests run by the lead. Matched with the program by T98c; for the final review |
 | EM-S | done | reviewer | 0 | Email: tidied: read, applied and run by the lead: 5146 pass, 1 skipped, 85 of 85 blocked, as before |
 | FINAL | doing | reviewer | 0 | Final review of the whole branch against main (tasks/final-review.md) |
 | T101 | done | reviewer | 0 | Email: program for U16, `pnpm run mail-check`: PASS: sends 20, 20 and 4, none twice, key nowhere; no way to a false "passed" found. Not to be started before the user's yes |
-| T101b | doing | backend-dev | 0 | Email: fair scoring of the 50 mails, fixed before any real answer is seen; dates nobody misreads (tasks/t101b.md) |
+| T101b | done | lead | 0 | Email: fair scoring, settled on 2026-12-31 before any real answer was seen; not to change after the first real run |
 | T95 | done | reviewer | 0 | Email: the connections to Gmail and the AI service, sealing: PASS |
 | CM | blocked | the user | 0 | Calendar through Google's MCP server: built and reviewed, not switched on. Waits for the user's report from docs/calendar-check.md (U17); then CM7 |
 | CM1 | done | lead | 0 | Shared sign-in and sender for Google: applied after the user's yes, review PASS |
